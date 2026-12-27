@@ -29,10 +29,6 @@ Q_SIGNALS:
     void paletteChanged();
     void visibilityChanged(bool visible);
     void queryInjected(const QString &text, bool submit);
-
-private:
-    QString m_searchPosition;
-    int m_maxVisibleRows;
 };
 
 extern "C" GuiBackend *create_gui_backend();

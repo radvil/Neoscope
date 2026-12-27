@@ -1,7 +1,136 @@
 use std::ffi::{c_char, CStr, CString};
+use std::sync::{Mutex, OnceLock};
+use std::time::SystemTime;
 
+use neoscope_core::config::{load_user_map, save_user_map, Config};
 use neoscope_core::ipc;
+use neoscope_core::palette::{self, Palette};
+use neoscope_core::paths;
 use serde_json::json;
+
+struct GuiState {
+    config: Config,
+    schemes: std::collections::BTreeMap<String, Palette>,
+    system_palette: Palette,
+    kdeglobals_mtime: Option<SystemTime>,
+}
+
+fn load_state() -> GuiState {
+    let config = Config::load();
+    let schemes = palette::load_builtin_themes(&paths::schemes_dir());
+    let system_palette = palette::read_kde_palette(&paths::kdeglobals_path());
+    let kdeglobals_mtime = std::fs::metadata(paths::kdeglobals_path())
+        .and_then(|m| m.modified())
+        .ok();
+    GuiState {
+        config,
+        schemes,
+        system_palette,
+        kdeglobals_mtime,
+    }
+}
+
+fn state() -> &'static Mutex<GuiState> {
+    static STATE: OnceLock<Mutex<GuiState>> = OnceLock::new();
+    STATE.get_or_init(|| Mutex::new(load_state()))
+}
+
+fn palette_to_json(p: &Palette) -> String {
+    json!({
+        "name": p.name,
+        "bg": p.bg,
+        "surface": p.surface,
+        "fg": p.fg,
+        "muted": p.muted,
+        "accent": p.accent,
+        "border": p.border,
+    })
+    .to_string()
+}
+
+fn cstring(s: String) -> *mut c_char {
+    CString::new(s)
+        .unwrap_or_else(|_| CString::new("").unwrap())
+        .into_raw()
+}
+
+#[no_mangle]
+pub extern "C" fn neoscope_gui_palette_json() -> *mut c_char {
+    let st = match state().lock() {
+        Ok(s) => s,
+        Err(_) => return cstring(palette_to_json(&palette::default_palette())),
+    };
+    let p = palette::effective_palette(&st.config, &st.schemes, &st.system_palette);
+    cstring(palette_to_json(&p))
+}
+
+#[no_mangle]
+pub extern "C" fn neoscope_gui_search_position() -> *mut c_char {
+    let st = match state().lock() {
+        Ok(s) => s,
+        Err(_) => return cstring("center".to_string()),
+    };
+    cstring(st.config.search_position.as_str().to_string())
+}
+
+#[no_mangle]
+pub extern "C" fn neoscope_gui_max_visible_rows() -> i32 {
+    let st = match state().lock() {
+        Ok(s) => s,
+        Err(_) => return 6,
+    };
+    st.config.max_visible_rows.unwrap_or(6) as i32
+}
+
+#[no_mangle]
+pub extern "C" fn neoscope_gui_cycle_colorscheme(delta: i32) -> bool {
+    let mut st = match state().lock() {
+        Ok(s) => s,
+        Err(_) => return false,
+    };
+    let names: Vec<String> = st.schemes.keys().cloned().collect();
+    let Some(next) =
+        palette::cycle_colorscheme(&names, &st.config.active_colorscheme, delta as i64)
+    else {
+        return false;
+    };
+    st.config.follow_system = false;
+    st.config.active_colorscheme = next.clone();
+
+    // BUG-04 safe save: mutate only user map keys.
+    let path = paths::config_path();
+    let mut map = match load_user_map(&path) {
+        Ok(m) => m,
+        Err(e) => {
+            eprintln!("neoscope-gui: failed to load config for save: {e}");
+            return true;
+        }
+    };
+    map.insert("followSystem".to_string(), json!(false));
+    map.insert("activeColorscheme".to_string(), json!(next));
+    if let Err(e) = save_user_map(&path, &map) {
+        eprintln!("neoscope-gui: failed to save config: {e}");
+    }
+    true
+}
+
+#[no_mangle]
+pub extern "C" fn neoscope_gui_poll_kdeglobals() -> bool {
+    let mut st = match state().lock() {
+        Ok(s) => s,
+        Err(_) => return false,
+    };
+    let mtime = std::fs::metadata(paths::kdeglobals_path())
+        .and_then(|m| m.modified())
+        .ok();
+    if mtime != st.kdeglobals_mtime {
+        st.kdeglobals_mtime = mtime;
+        st.system_palette = palette::read_kde_palette(&paths::kdeglobals_path());
+        // Only signal visible change when following system.
+        return st.config.follow_system;
+    }
+    false
+}
 
 #[no_mangle]
 pub extern "C" fn neoscope_gui_search(query: *const c_char) -> *mut c_char {
