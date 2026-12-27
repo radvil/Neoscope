@@ -4,7 +4,7 @@
 
 | Date | Branch | Summary | Commit |
 | --- | --- | --- | --- |
-| 2026-12-28 | `p6-t1/qml-shell` | P6-T01 CXX-Qt GUI shell loading src/ui/Main.qml with stub backend/image provider (no daemon wiring yet); in progress | `` |
+| 2026-12-28 | `p6-t1/qml-shell` | P6-T01 CXX-Qt GUI shell loading src/ui/Main.qml with stub backend/image provider; owner-confirmed, approved Round 1 | `` |
 | 2026-12-28 | `p5-t6/daemon-plugin-search` | P5-T06 daemon plugin-search integration (apps+plugin JSONL results, errors isolated); approved Round 1, merged to main | `0d38785` |
 | 2026-12-28 | `p5-t5/command-ipc` | P5-T05 minimal commands/command/arm_command IPC surface; approved Round 1, merged to main | `6492355` |
 | 2026-12-28 | `p5-t4/cache-reload-ipc` | P5-T04 reload/clear-cache IPC+CLI (BUG-02 stopped-daemon clear-cache) ; approved Round 1, merged to main | `fb2155d` |

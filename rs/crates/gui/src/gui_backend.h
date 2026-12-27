@@ -1,0 +1,39 @@
+#pragma once
+
+#include <QObject>
+#include <QVariant>
+#include <QString>
+#include <QVariantList>
+#include <QVariantMap>
+#include <QQmlApplicationEngine>
+
+class GuiBackend final : public QObject
+{
+    Q_OBJECT
+
+public:
+    explicit GuiBackend(QObject *parent = nullptr);
+
+    Q_INVOKABLE QString searchPosition() const;
+    Q_INVOKABLE int maxVisibleRows() const;
+    Q_INVOKABLE QVariantMap currentPalette() const;
+    Q_INVOKABLE QVariantMap uiSlotForResult(const QVariantMap &result, const QString &slot) const;
+    Q_INVOKABLE QVariantList search(const QString &text) const;
+    Q_INVOKABLE QString keybindingAction(const QVariantMap &result, const QString &combo) const;
+    Q_INVOKABLE bool activateAction(const QVariantMap &result, const QString &action) const;
+    Q_INVOKABLE void notifyHidden();
+    Q_INVOKABLE void launchResult(const QVariantMap &result, bool secondary) const;
+    Q_INVOKABLE void cycleColorscheme(int delta);
+
+Q_SIGNALS:
+    void paletteChanged();
+    void visibilityChanged(bool visible);
+    void queryInjected(const QString &text, bool submit);
+
+private:
+    QString m_searchPosition;
+    int m_maxVisibleRows;
+};
+
+extern "C" GuiBackend *create_gui_backend();
+extern "C" void install_backend(QQmlApplicationEngine *engine, GuiBackend *backend);
