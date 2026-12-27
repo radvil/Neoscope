@@ -64,6 +64,24 @@ fn run() -> Result<(), String> {
             let child = neoscope_core::apps::launch_entry(&entry)?;
             println!("pid={}", child.id());
         }
+        [cmd] if cmd == "--list-plugins" => {
+            let cfg = Config::load();
+            let plugins = neoscope_core::plugins::discover_plugins(&cfg);
+            println!("plugins={}", plugins.len());
+            for p in &plugins {
+                println!(
+                    "plugin: {} name={:?} version={} api={} source={} manifest_enabled={} exec={} dir={}",
+                    p.manifest.id,
+                    p.manifest.name,
+                    p.manifest.version,
+                    neoscope_core::plugins::PLUGIN_API,
+                    p.source.as_str(),
+                    p.manifest.enabled,
+                    p.manifest.exec.as_deref().unwrap_or("-"),
+                    p.dir.display()
+                );
+            }
+        }
         [] => {
             let cfg = Config::load();
             print_summary(&cfg, &schemes);
@@ -90,7 +108,7 @@ fn run() -> Result<(), String> {
         }
         _ => {
             return Err(format!(
-                "usage: {} [--set-colorscheme <name> | --cycle-colorscheme [delta] | --list-apps | --search-apps <query> [limit] | --launch-argv <file.desktop> | --launch <file.desktop>]",
+                "usage: {} [--set-colorscheme <name> | --cycle-colorscheme [delta] | --list-apps | --search-apps <query> [limit] | --launch-argv <file.desktop> | --launch <file.desktop> | --list-plugins]",
                 neoscope_core::PROGRAM_NAME
             ));
         }

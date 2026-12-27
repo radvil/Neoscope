@@ -14,6 +14,8 @@ pub mod config;
 pub mod palette;
 /// Shared filesystem locations.
 pub mod paths;
+/// Plugin manifest discovery/validation.
+pub mod plugins;
 
 /// Display/program name shared by the daemon and CLI.
 pub const PROGRAM_NAME: &str = "neoscope";

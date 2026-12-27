@@ -44,3 +44,32 @@ pub fn kdeglobals_path() -> PathBuf {
         None => PathBuf::from(".config/kdeglobals"),
     }
 }
+
+/// Bundled extras/plugins directory (`./extras/` in dev layout).
+/// `NEO_SCOPE_EXTRAS_DIR` overrides for manual checks.
+pub fn extras_dir() -> PathBuf {
+    if let Ok(path) = std::env::var("NEO_SCOPE_EXTRAS_DIR") {
+        if !path.is_empty() {
+            return PathBuf::from(path);
+        }
+    }
+    let cwd = PathBuf::from("extras");
+    if cwd.is_dir() {
+        return cwd;
+    }
+    base_dir().join("extras")
+}
+
+/// User plugins directory (`~/.config/neoscope/plugins/`).
+/// `NEO_SCOPE_USER_PLUGINS_DIR` overrides for manual checks.
+pub fn user_plugins_dir() -> PathBuf {
+    if let Ok(path) = std::env::var("NEO_SCOPE_USER_PLUGINS_DIR") {
+        if !path.is_empty() {
+            return PathBuf::from(path);
+        }
+    }
+    match std::env::var_os("HOME") {
+        Some(home) => PathBuf::from(home).join(".config/neoscope/plugins"),
+        None => PathBuf::from(".config/neoscope/plugins"),
+    }
+}
