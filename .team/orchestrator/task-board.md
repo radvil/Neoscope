@@ -4,18 +4,19 @@
 
 ## Active Task
 
-- **Branch:** `p6-t6/gui-plugin-activate`
-- **Goal:** P6 task 6 — activate plugin/app results from GUI (Enter/action path) with daemon-side handling.
-- **Scope:** Add daemon IPC for result activation (app exec launch already exists; add plugin activate path for copy/payload actions via plugin host where possible). Wire GUI `launchResult`/`activateAction` to daemon so calculator/plugin results can be activated safely. No QML changes.
-- **Acceptance criteria:** `cargo fmt --check`/`clippy -D warnings` pass. Manual owner check (temp runtime): calculator result Enter copies/activates without crash; app launch still works. `src/` unchanged; no unit tests.
+- **Branch:** `p7-t1/google-plugin`
+- **Goal:** P7 task 1 — port `google` web-search plugin as Rust extra plugin (search + activate, private mode).
+- **Scope:** New Rust plugin crate + `extras/google/plugin.json` implementing v4 JSONL `init/search/activate/shutdown`; open URL in default browser, Alt/secondary opens private window (best-effort browser flag detection like Python). No QML slot port in this task except manifest/icon copy as needed.
+- **Acceptance criteria:** `cargo fmt --check`/`clippy -D warnings` pass. Manual owner check (temp runtime/extras, no real browser launch required if using safe command stub env?): plugin returns "Search Google for ..." result; activate builds correct URL/argv logic (verified by safe dry-run/log/manual method). `src/` unchanged; no unit tests.
 - **Unit tests:** not required
-- **Out of scope:** full command palette/arm_command UI, real evdev capture, QML changes.
+- **Out of scope:** youtube plugin (next), plugin QML searchbar slot, clipboard/color/tmux extras, real destructive/system actions.
 
 ## Backlog
 
-1. P7: port remaining plugins.
-2. P8: theme plugin data model / apply wallpaper+neovim reload.
-3. P9: switchover (owner approval required).
+1. P7-T02: youtube plugin (extra-style port).
+2. P7-T03+: emoji/converter/window/audio/theme/commandline/qmlslot-demo per roadmap; `clipboard`, `color`, `tmux` as extras (optional).
+3. P8: theme plugin data model / apply wallpaper+neovim reload.
+4. P9: switchover (owner approval required).
 
 ## Known Flakes
 
@@ -41,3 +42,4 @@
 | 2026-12-28 | P2 split: T01 config loading, T02 colorschemes/kdeglobals (BUG-10), T03 apply/cycle + safe saving (BUG-04). |
 | 2026-12-28 | Developer said "Approved, pls continue" for P2-T01; this session committed (`6605961`) and merged to `main` fast-forward under the standing in-session merge allowance, then started P2-T02. |
 | 2026-12-28 | Packaging/layout adjustment (owner-confirmed): repo-root `plugins/` (currently theme-* extras) is legacy and stays untouched until P9 cleanup; new shipped optional plugins for the Rust version live under `./extras/` (not `./plugins/`). User override dir remains `~/.config/neoscope/plugins/`. For dev testing, new `./extras` may be linked/copied into `~/.config/neoscope/plugins/`. `rs/plugins/<id>/` remains Rust plugin crate source, distinct from shipped runtime plugin folders. |
+| 2026-12-29 | `clipboard`, `color`, `tmux` are extra (optional) plugins (shipped under `extras/`, not core). Still supported; ported/packaged as extras (owner direction). |

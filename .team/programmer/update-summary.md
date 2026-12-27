@@ -11,25 +11,26 @@
 
 ## Recent Changes Summary
 
-**Branch:** `p6-t6/gui-plugin-activate`
+**Branch:** `p7-t1/google-plugin`
 **Round:** 1
 
 ### Contract Compliance
 
 - Project Contract: `none`; following "Rules for the Programmer" in PROJECT.md (none).
-- P6-T06 scope only: daemon IPC for result activation (plugin activate/action path via plugin host) and GUI wiring for `launchResult`/`activateAction`; no QML changes, no command palette/arm_command UI, no real evdev capture.
-- `src/` unchanged; no unit tests added/run (`reviewer.unitTests: disabled`). Testing policy is `shared` (ran fmt/clippy).
+- P7-T01 scope only: ported `google` as Rust extra plugin (`rs/plugins/google` + `extras/google/plugin.json` + icon copy) with v4 JSONL init/search/activate/shutdown; search + activate + private mode (Alt/secondary). No QML slot port, no youtube/clipboard/color/tmux work.
+- `src/` unchanged; no unit tests added/run (`reviewer.unitTests: disabled`). Testing policy is `shared` (ran fmt/clippy/build).
 
 ### Changes
 
-- `rs/crates/core/src/plugin_host.rs`: added `PluginProcess::activate(...)` and `PluginProcess::action(...)` JSONL helpers (same timeout/error isolation pattern as search).
-- `rs/crates/core/src/ipc.rs`: added daemon IPC commands `activate` and `action` (lookup plugin by id, spawn/init/call/shutdown via plugin host). Existing `launch`/app path unchanged.
-- `rs/crates/gui/src/ipc_bridge.rs`: added FFI `neoscope_gui_activate(plugin,payload_json,secondary)` and `neoscope_gui_action(plugin,action,payload_json)` sending daemon IPC.
-- `rs/crates/gui/src/gui_backend.cpp`: wired `launchResult` to keep exec->launch path, else plugin->activate (passes payload+secondary, hides on success); wired `activateAction` to daemon action IPC. No QML changes.
-- `rs/plugins/calculator/src/main.rs`: added `activate` handler (copies result, or `expression = value` when secondary) with wl-copy/xclip/xsel clipboard fallback (no shell). Rebuilt extras binary locally via `scripts/dev-plugins.sh` (binary is gitignored).
+- `rs/plugins/google/` (new): Rust plugin crate `neoscope-plugin-google` (bin `google`). Implements v4 JSONL `init/search/activate/shutdown`; returns "Search Google for ..." result (`showWhen` remains manifest-driven: `no_results`); activate builds URL from options template (`{query}` URL-encoded, quote_plus style) and opens via resolved browser argv (BROWSER env / xdg-settings default desktop Exec, fallback xdg-open). Secondary=true adds private flag for Firefox/Chromium-family browsers (best-effort, same mapping as Python). Supports `NEOSCOPE_PLUGIN_DRY_RUN=1` to skip real browser launch and return resolved argv/url for safe manual verification.
+- `extras/google/plugin.json`: v4 manifest (`exec: "google"`, `showWhen: "no_results"`, url option) + copied `google.svg` icon.
+- `rs/Cargo.toml`: added `plugins/google` workspace member.
+- `scripts/dev-plugins.sh`: build/copy includes `neoscope-plugin-google`.
+- `.gitignore`: ignore built `/extras/*/google` binary (same as calculator).
 
 ### Notes for the Reviewer
 
 - Verify (from `rs/`): `cargo fmt --all -- --check` pass; `cargo clippy --manifest-path Cargo.toml --workspace -- -D warnings` pass.
-- Smoke (no GUI): calculator plugin stdio JSONL `init/search/activate(shutdown)` returned `{"ok":true,"copied":"4"}` for `2+2` activate.
-- Manual owner check required (temp runtime): calculator result Enter copies/activates without crash; app launch still works. `src/` unchanged.
+- Safe smoke (no real browser launch): `printf '{"id":1,"method":"init","params":{"pluginDir":"/tmp","config":{},"options":{"url":"https://www.google.com/search?q={query}"}}}\n{"id":2,"method":"search","params":{"query":"rust programming","config":{},"options":{},"commands":[]}}\n{"id":3,"method":"activate","params":{"payload":{"query":"rust programming"},"secondary":false}}\n{"id":4,"method":"activate","params":{"payload":{"query":"rust programming"},"secondary":true}}\n{"id":5,"method":"shutdown","params":{}}\n' | NEOSCOPE_PLUGIN_DRY_RUN=1 ./extras/google/google` -> search returns `Search Google for "rust programming"`; activate normal argv ended with `https://www.google.com/search?q=rust+programming`; secondary added `--incognito` for detected Brave browser.
+- Manual owner check required (temp runtime/extras): plugin returns "Search Google for ..." result; activate URL/argv logic verified by safe dry-run/log/manual method. `src/` unchanged.
+- Orchestrator-owned planning docs already modified on this branch (task board/history/roadmap note) — left untouched; include in task commit as appropriate when approved.

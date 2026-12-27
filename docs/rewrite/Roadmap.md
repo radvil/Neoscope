@@ -117,7 +117,7 @@ Check `kdeglobals` about once a second. Keep slow work off the screen thread (BU
 
 ### P7: Other plugins
 
-One task group per plugin, in this order: google, youtube; emoji; color; converter; clipboard, tmux, window, audio; theme, commandline; qmlslot-demo (stays off by default).
+One task group per plugin, in this order: google, youtube; emoji; converter; window, audio; theme, commandline; qmlslot-demo (stays off by default). `clipboard`, `color`, and `tmux` are **extra (optional) plugins** (shipped under `extras/`, not built into core) — still supported, but packaged/ported as extras.
 
 - Run other programs with timeouts. `window` can keep using `busctl`.
 - `emoji`: the Rust crate `emojis` uses different names from Python. Show the owner examples before choosing.

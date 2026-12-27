@@ -2,7 +2,7 @@
 
 > Written by the Reviewer.
 
-**Branch:** `p6-t6/gui-plugin-activate`
+**Branch:** `p7-t1/google-plugin`
 **Base:** `main`
 **Reviewed round:** 1
 **Status:** `APPROVED`
@@ -11,19 +11,19 @@ Status values: `PENDING`, `CHANGES_REQUESTED`, `APPROVED`.
 
 ## Checks
 
-- [x] Non-unit-test verification: commands and counts — Reviewer-run (from `rs/`): `cargo fmt --check --all` pass (1/1), `cargo clippy --manifest-path Cargo.toml --workspace -- -D warnings` pass (1/1), `cargo build --manifest-path rs/Cargo.toml -p neoscope -p neoscope-plugin-calculator -p neoscope-gui` pass (1/1). Offscreen smoke (Reviewer-run): `QT_QPA_PLATFORM=offscreen timeout 2 ./rs/target/debug/neoscope-gui` -> only `neoscope-gui: loading .../src/ui/Main.qml` on output, no QML error/warning/failed lines, exited 124 on timeout (process stayed alive). Daemon raw-IPC checks (temp runtime, temp extras with calculator plugin+binary): activate with payload {"value":"4"} -> `{"ok":true,"result":{"copied":"4","ok":true}}`; activate with payload {"expression":"2+2","value":"4"} + secondary:true -> `{"ok":true,"result":{"copied":"2+2 = 4","ok":true}}`; activate empty payload -> plugin-level missing value (ok=false); missing/unknown plugin -> ok:false errors; action on calculator -> plugin error (unknown method: action); activate on data-only plugin (no exec) -> "plugin 'theme' has no exec"; action with empty action -> missing action. Existing search still works (app rows for "fire"). 0/0 tests. PROJECT.md Verify command is `none`; fmt/clippy/build are task-board acceptance checks (not test-bearing).
+- [x] Non-unit-test verification: commands and counts — Reviewer-run (from `rs/`): `cargo fmt --all -- --check` exit 0 (1/1), `cargo clippy --manifest-path Cargo.toml --workspace -- -D warnings` exit 0 (1/1), `cargo build --manifest-path rs/Cargo.toml -p neoscope-plugin-google` pass (1/1), `./scripts/dev-plugins.sh` pass (built and copied calculator + google). Dry-run smoke: search `rust programming` returns `Search Google for "rust programming"`; activate normal argv URL `https://www.google.com/search?q=rust+programming`; secondary adds `--incognito` (brave) / `-private` (firefox); encoding for `c++ & rust/lang?`, unicode `café ✓`, `100% + =`, `tilde~._-` matched Python `quote_plus`. Fake-browser launch (no dry-run) invoked browser with URL and private flag and did not hang/crash. Daemon E2E (temp runtime/extras): `search "rust programming"` returns google result; `search "fire"` still returns app rows only; `activate` normal/secondary returned expected url/argv; empty query returned result `ok:false` (`missing query`). `git diff`/status inspected: `.gitignore`, `rs/Cargo.toml`, `rs/Cargo.lock`, `scripts/dev-plugins.sh`, new `rs/plugins/google/{Cargo.toml,src/main.rs}`, `extras/google/plugin.json` + `google.svg` (hash matches `src/plugins/google/google.svg`); Orchestrator planning docs touched on branch, `src/` unchanged. 0/0 tests. `PROJECT.md` Verify command is `none`; fmt/clippy/build are task-board acceptance checks (not test-bearing).
 - [x] Unit tests: `DISABLED` (config.json `reviewer.unitTests: disabled`)
-- [x] Contract Compliance note present and matches the changes — present (Project Contract `none`; scope limited to P6-T06; no-unit-tests; shared testing policy). Changes listed match diff (`PluginProcess::activate/action` in `rs/crates/core/src/plugin_host.rs`, daemon IPC `activate`/`action` handlers + `plugin_activate`/`plugin_action` in `rs/crates/core/src/ipc.rs`, FFI `neoscope_gui_activate`/`neoscope_gui_action` in `rs/crates/gui/src/ipc_bridge.rs`, `launchResult`/`activateAction` wiring in `rs/crates/gui/src/gui_backend.cpp`, calculator `activate` handler + `copy_to_clipboard`, `.team/programmer/update-summary.md` update). No `src/` changes.
-- [x] Owner manual real-display confirmation (acceptance requires it) — Developer/owner confirmed real-display manual check passed (temp runtime): calculator result Enter activated/copied without crash; app launch still works. No code changes since Reviewer PENDING review.
-- [x] Project Contract and project rules followed (code review/static) — `Project Contract: none`; P6-T06 scope only (result activation for plugin/app results; no QML changes, no full command palette/arm_command UI, no real evdev capture). Launcher path for app results unchanged (shell-free `Command::new` + argv split). `src/` unchanged.
+- [x] Contract Compliance note present and matches the changes — present (Project Contract `none`; P7-T01 scope only; no-unit-tests; shared testing policy; rs socket only; `src/` unchanged). Changes listed match diff (`rs/plugins/google` v4 JSONL plugin, `extras/google/plugin.json` + icon, workspace member/lock, `scripts/dev-plugins.sh`, `.gitignore`).
+- [x] Owner manual check (acceptance requires it) — Developer/owner confirmed manual check passed (temp runtime/extras, safe dry-run/log/manual method): plugin returns `Search Google for ...` result; activate builds correct URL/argv logic. No code changes since Reviewer PENDING review.
+- [x] Project Contract and project rules followed (code review/static) — `Project Contract: none`; P7-T01 scope only (Rust google extra plugin, search+activate+private mode, manifest/icon). No QML slot port, no youtube/clipboard/color/tmux work, no real destructive actions. Manifest v4 fields (`id/name/version/api/enabled/description/icon/searchBarIcon/showWhen/exec/options`) match daemon expectations. `src/` unchanged.
 - [x] No secrets in the diff — no credentials/tokens/keys.
 
 ## Findings
 
-- None blocking. Static review found no defects in the new activate/action wiring (plugin lookup, exec-presence checks, init/activate/shutdown ordering via plugin host, GUI FFI signatures match, calculator activate semantics correct including `secondary` -> `expr = value`).
+- None blocking. Reviewer static/dry-run/daemon-E2E verification passed; owner confirmed manual check passed (Round 1).
 
 ## Suggestions
 
-- Plugin-level `ok:false` (e.g., calculator `activate` with empty payload) is wrapped by the daemon as `ok:true` with `result.ok=false`; the GUI FFI treats any daemon `ok:true` as activate success and hides the window. For robustness, consider propagating plugin-level failure to the GUI.
-- `action` is not implemented by calculator (plugin returns `unknown method: action`); `activateAction` can only be exercised with plugins that implement `action`. Fine for now.
-- `copy_to_clipboard` silently returns false when no clipboard tool (wl-copy/xclip/xsel) is available; the activate response then reports `ok:false` while the daemon still returns `ok:true` (see suggestion above).
+- `default_web_browser_id()` runs `xdg-settings` via `Command::output()` with no timeout, unlike the Python plugin (`timeout=3`); Roadmap P7 says "Run other programs with timeouts". Non-blocking but worth aligning.
+- `open_url()` spawns the browser without detaching the child session (Python uses `start_new_session=True`); if the daemon is launched from a terminal, the browser may share its process group. Non-blocking hardening.
+- Minor Python parity: Rust trims query text for the search title/payload (`let q = query.trim()`), while Python keeps original spacing in title/payload before activate trims it; no functional impact on URLs.

@@ -38,7 +38,7 @@ fi
 
 echo "== build plugin crates =="
 # Build known plugin crates in workspace (add new ones here as they are ported).
-cargo build --manifest-path "$MANIFEST" -p neoscope-plugin-calculator $CARGO_ARGS
+cargo build --manifest-path "$MANIFEST" -p neoscope-plugin-calculator -p neoscope-plugin-google $CARGO_ARGS
 
 echo "== copy binaries into extras =="
 for manifest in "$ROOT"/extras/*/plugin.json; do

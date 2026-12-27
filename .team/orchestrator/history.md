@@ -4,6 +4,7 @@
 
 | Date | Branch | Summary | Commit |
 | --- | --- | --- | --- |
+| 2026-12-28 | `p6-t6/gui-plugin-activate` | P6-T06 GUI plugin/app result activation via daemon IPC; owner-confirmed, approved Round 1, merged to main | `ff35905` |
 | 2026-12-28 | `p6-t5/gui-buffer-inject` | P6-T05 GUI buffer/seed injection from daemon state; Round 2 fix, owner-confirmed, approved, merged to main | `b8ad9ae` |
 | 2026-12-28 | `p6-t4/gui-daemon-visibility` | P6-T04 GUI visibility/seed wired to rs daemon state polling; owner-confirmed, approved Round 1, merged to main | `707e3c3` |
 | 2026-12-28 | `p6-t3/gui-palette-config` | P6-T03 GUI palette/config/layout/cycle-colorscheme + kdeglobals poll; owner-confirmed, approved Round 1, merged to main | `624d21b` |

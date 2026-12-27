@@ -9,3 +9,4 @@ AGENTS.md
 
 # Built plugin binaries (dev script output)
 /extras/*/calculator
+/extras/*/google
