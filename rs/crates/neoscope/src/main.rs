@@ -54,6 +54,26 @@ fn run() -> Result<(), String> {
                 serde_json::to_string(&resp).unwrap_or_else(|_| "{}".to_string())
             );
         }
+        [cmd] if cmd == "flush" => {
+            let resp = ipc::send_request(
+                &neoscope_core::paths::socket_path(),
+                &json!({"cmd":"flush"}),
+            )?;
+            println!(
+                "{}",
+                serde_json::to_string(&resp).unwrap_or_else(|_| "{}".to_string())
+            );
+        }
+        [cmd, key] if cmd == "buffer-key" => {
+            let resp = ipc::send_request(
+                &neoscope_core::paths::socket_path(),
+                &json!({"cmd":"buffer_key","key": key}),
+            )?;
+            println!(
+                "{}",
+                serde_json::to_string(&resp).unwrap_or_else(|_| "{}".to_string())
+            );
+        }
 
         // Manual/debug commands
         [cmd] if cmd == "--list-apps" => {
@@ -201,7 +221,7 @@ fn run() -> Result<(), String> {
         }
         _ => {
             return Err(format!(
-                "usage: {} [daemon|ping|open [text]|toggle [text]|hide | --set-colorscheme <name> | --cycle-colorscheme [delta] | --list-apps | --search-apps <query> [limit] | --launch-argv <file.desktop> | --launch <file.desktop> | --list-plugins | --plugin-search <id> <query>]",
+                "usage: {} [daemon|ping|open [text]|toggle [text]|hide|flush|buffer-key <key> | --set-colorscheme <name> | --cycle-colorscheme [delta] | --list-apps | --search-apps <query> [limit] | --launch-argv <file.desktop> | --launch <file.desktop> | --list-plugins | --plugin-search <id> <query>]",
                 neoscope_core::PROGRAM_NAME
             ));
         }
