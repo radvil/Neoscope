@@ -388,6 +388,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "neoscope-plugin-youtube"
+version = "0.1.0"
+dependencies = [
+ "neoscope-plugin-sdk",
+ "serde_json",
+]
+
+[[package]]
 name = "proc-macro2"
 version = "1.0.112"
 source = "registry+https://github.com/rust-lang/crates.io-index"

@@ -6,6 +6,7 @@ members = [
     "crates/gui",
     "plugins/calculator",
     "plugins/google",
+    "plugins/youtube",
 ]
 resolver = "2"
 

@@ -4,17 +4,17 @@
 
 ## Active Task
 
-- **Branch:** `p7-t1/google-plugin`
-- **Goal:** P7 task 1 — port `google` web-search plugin as Rust extra plugin (search + activate, private mode).
-- **Scope:** New Rust plugin crate + `extras/google/plugin.json` implementing v4 JSONL `init/search/activate/shutdown`; open URL in default browser, Alt/secondary opens private window (best-effort browser flag detection like Python). No QML slot port in this task except manifest/icon copy as needed.
-- **Acceptance criteria:** `cargo fmt --check`/`clippy -D warnings` pass. Manual owner check (temp runtime/extras, no real browser launch required if using safe command stub env?): plugin returns "Search Google for ..." result; activate builds correct URL/argv logic (verified by safe dry-run/log/manual method). `src/` unchanged; no unit tests.
+- **Branch:** `p7-t2/youtube-plugin`
+- **Goal:** P7 task 2 — port `youtube` web-search plugin as Rust extra plugin (search + activate, private mode).
+- **Scope:** New Rust plugin crate + `extras/youtube/plugin.json` implementing v4 JSONL `init/search/activate/shutdown`; open YouTube results URL in default browser, Alt/secondary opens private window (best-effort browser flag detection like Python/google). No QML slot port in this task except manifest/icon copy as needed.
+- **Acceptance criteria:** `cargo fmt --check`/`clippy -D warnings` pass. Manual owner check (temp runtime/extras, safe fake-browser dry-run): plugin returns "Search YouTube for ..." result; activate builds correct URL/argv logic (normal + private). `src/` unchanged; no unit tests.
 - **Unit tests:** not required
-- **Out of scope:** youtube plugin (next), plugin QML searchbar slot, clipboard/color/tmux extras, real destructive/system actions.
+- **Out of scope:** emoji plugin (next), plugin QML searchbar slot, clipboard/color/tmux extras, real destructive/system actions.
 
 ## Backlog
 
-1. P7-T02: youtube plugin (extra-style port).
-2. P7-T03+: emoji/converter/window/audio/theme/commandline/qmlslot-demo per roadmap; `clipboard`, `color`, `tmux` as extras (optional).
+1. P7-T03: emoji plugin (names differ in Rust crate; show owner examples before choosing).
+2. P7-T04+: converter/window/audio/theme/commandline/qmlslot-demo per roadmap; `clipboard`, `color`, `tmux` as extras (optional).
 3. P8: theme plugin data model / apply wallpaper+neovim reload.
 4. P9: switchover (owner approval required).
 
