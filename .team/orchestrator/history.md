@@ -4,6 +4,7 @@
 
 | Date | Branch | Summary | Commit |
 | --- | --- | --- | --- |
+| 2026-12-28 | `p4-t5/plugin-dev-script` | P4-T05 dev plugin build/copy script (+ --install-user) and host relative-exec fix; approved Round 1, merged to main | `0294687` |
 | 2026-12-28 | `p4-t4/calculator-plugin` | P4-T04 calculator plugin (v4 JSONL, safe whitelist eval) + extras manifest; verified through host; approved Round 1, merged to main | `eba9676` |
 | 2026-12-28 | `p4-t3/plugin-host-sdk` | P4-T03 plugin-sdk v4 JSONL types + minimal host (init/search/shutdown, timeout/isolation) proven by temp fake plugin; approved Round 1, merged to main | `86231a5` |
 | 2026-12-28 | `p4-t2/plugin-manifest-discovery` | P4-T02 plugin manifest discovery/validation (extras+user override, config enabled gate, warnings; disabled user override hides bundled) ; approved Round 2, merged to main | `d61f78d` |

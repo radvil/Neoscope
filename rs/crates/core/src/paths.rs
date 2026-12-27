@@ -73,3 +73,38 @@ pub fn user_plugins_dir() -> PathBuf {
         None => PathBuf::from(".config/neoscope/plugins"),
     }
 }
+
+/// Runtime dir for sockets/buffer files.
+pub fn runtime_dir() -> PathBuf {
+    if let Ok(path) = std::env::var("NEO_SCOPE_RUNTIME_DIR") {
+        if !path.is_empty() {
+            return PathBuf::from(path);
+        }
+    }
+    if let Ok(path) = std::env::var("XDG_RUNTIME_DIR") {
+        if !path.is_empty() {
+            return PathBuf::from(path);
+        }
+    }
+    std::env::temp_dir()
+}
+
+/// IPC socket path for the Rust rewrite (separate from live Python socket).
+pub fn socket_path() -> PathBuf {
+    if let Ok(path) = std::env::var("NEO_SCOPE_SOCKET") {
+        if !path.is_empty() {
+            return PathBuf::from(path);
+        }
+    }
+    runtime_dir().join("neoscope-rs.sock")
+}
+
+/// Buffer file path for the Rust rewrite.
+pub fn buffer_path() -> PathBuf {
+    if let Ok(path) = std::env::var("NEO_SCOPE_BUFFER_PATH") {
+        if !path.is_empty() {
+            return PathBuf::from(path);
+        }
+    }
+    runtime_dir().join("neoscope-rs-buffer")
+}

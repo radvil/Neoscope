@@ -11,21 +11,21 @@
 
 ## Recent Changes Summary
 
-**Branch:** `p4-t5/plugin-dev-script`
+**Branch:** `p5-t1/ipc-basic`
 **Round:** 1
 
 ### Contract Compliance
 
-- Project Contract is `none`; work follows Roadmap P4-T05 scope on the task board and the no-unit-tests decision (`reviewer.unitTests` disabled). Testing policy is `shared`, so fmt/clippy/build/run checks are permitted; the Reviewer still decides approval (separate session — no self-review). Script is dev convenience only (no sudo, no deletes outside target dirs). `src/` untouched.
+- Project Contract is `none`; work follows Roadmap P5-T01 scope on the task board and the no-unit-tests decision (`reviewer.unitTests` disabled). Testing policy is `shared`, so fmt/clippy/build/run checks are permitted; the Reviewer still decides approval (separate session — no self-review). Uses separate Rust socket (`neoscope-rs.sock`) / runtime overrides; no live socket/buffer touched.
 
 ### Changes
 
-- Added `scripts/dev-plugins.sh`: builds workspace plugin crates (`neoscope-plugin-calculator`), copies built exec into matching `extras/<id>/` (from manifest `exec`), optional `--install-user` copies extras into `${XDG_CONFIG_HOME:-~/.config}/neoscope/plugins/` (dev-testing link/install path per decision). Supports `--release`.
-- Added `.gitignore` rule for built plugin binaries (`/extras/*/calculator`).
-- Small host fix discovered during acceptance check: `plugin_host` now canonicalizes relative plugin exec paths before spawn (prevents cwd+relative-path double-join failure when running against `./extras`).
+- Added `neoscope-core::ipc`: minimal Unix-socket JSON IPC (`send_request`, `DaemonState`, `serve`) handling `ping/open/toggle/hide` with Audit-shaped JSON responses; stale-socket probe/cleanup on bind; server logs commands/state to stderr.
+- Added core path helpers for runtime/socket/buffer (`NEO_SCOPE_RUNTIME_DIR` / `NEO_SCOPE_SOCKET` / `NEO_SCOPE_BUFFER_PATH` overrides).
+- Wired `neoscope` CLI commands: `daemon`, `ping`, `open [text]`, `toggle [text]`, `hide` (plus existing manual commands). No QML/UI. No changes to `src/`.
 
 ### Notes for the Reviewer
 
-- Verification (shared policy, no unit tests run): `cargo fmt --check --all` pass; `cargo clippy --manifest-path rs/Cargo.toml --workspace -- -D warnings` pass.
-- Manual: `./scripts/dev-plugins.sh` built calculator and copied `extras/calculator/calculator`; `./rs/target/debug/neoscope --list-plugins` shows bundled calculator from `extras/calculator`; `./rs/target/debug/neoscope --plugin-search calculator "2+2"` returned `= 4` through JSONL host (no manual copy). `--install-user` with temp `XDG_CONFIG_HOME` copied extras to temp config plugins dir.
-- Note: script uses `rm -rf` only inside the explicit install target `<config>/neoscope/plugins/<id>` when `--install-user` is passed (optional mode). Binary in extras is gitignored.
+- Verification (shared policy, no unit tests run): `cargo fmt --check --all` pass; `cargo clippy --manifest-path rs/Cargo.toml --workspace -- -D warnings` pass; `cargo build --manifest-path rs/Cargo.toml -p neoscope` pass.
+- Manual (temp `NEO_SCOPE_RUNTIME_DIR=/tmp/opencode/p5t1`): started `neoscope daemon` (listening on `neoscope-rs.sock`); `ping` -> `{"ok":true,"visible":false}`; `open hello` -> visible true; `toggle` -> false; `toggle world` -> true; `hide` -> false; server log showed each cmd+visible state. Client with no server (`NEO_SCOPE_RUNTIME_DIR=/tmp/opencode/p5t1-noserver`) -> clear connect error, exit 1.
+- Notes: no QML, no buffer-key/flush timeout, no search/launch/command IPC (out of scope). Socket is removed only by stale-probe on next start / not on SIGKILL; same local-socket limitation as Python.

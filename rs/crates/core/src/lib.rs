@@ -10,6 +10,8 @@
 pub mod apps;
 /// User settings (`config.json`) loading.
 pub mod config;
+/// Unix-socket IPC for daemon/CLI.
+pub mod ipc;
 /// Colorschemes and the system palette from `kdeglobals`.
 pub mod palette;
 /// Shared filesystem locations.

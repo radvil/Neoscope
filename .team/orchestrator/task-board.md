@@ -4,17 +4,17 @@
 
 ## Active Task
 
-- **Branch:** `p4-t5/plugin-dev-script`
-- **Goal:** P4 task 5 — add a dev script that builds plugin binaries and copies them (and manifest assets) into `./extras/` for local testing; optionally links/copies extras into `~/.config/neoscope/plugins/`.
-- **Scope:** `scripts/` (or `rs/`-adjacent) script (fish/sh) that builds workspace plugin crates, copies built executables into matching `extras/<id>/`, and can optionally install/symlink into `~/.config/neoscope/plugins/` for dev testing (per decision). Keep safe (no sudo, no deletes outside target dirs).
-- **Acceptance criteria:** Manual run builds calculator plugin and places executable at `extras/calculator/calculator` (matching manifest exec); `--plugin-search calculator "2+2"` works against `./extras` without manual copying. Optional dev-link mode documented. No unit tests; `src/` untouched.
+- **Branch:** `p5-t1/ipc-basic`
+- **Goal:** P5 task 1 — minimal IPC daemon server + basic CLI/IPC commands (ping/open/toggle/hide) over the Rust socket.
+- **Scope:** `rs/crates/core/` IPC protocol types + socket path helpers (use `neoscope-rs.sock`, separate from live socket); `rs/crates/neoscope/` `daemon` command runs unix-socket server; client commands `ping`, `open [text]`, `toggle [text]`, `hide` send JSON IPC and print response. No QML/UI. Keep safe (no live socket/buffer).
+- **Acceptance criteria:** Manual check on temp runtime dir: start `neoscope daemon` on rs socket, `neoscope ping` returns ok response, `open/toggle/hide` are accepted and observable via server log/state response; running client with no server gives clear error. `cargo fmt --check`/`clippy -D warnings` pass; no unit tests; `src/` untouched.
 - **Unit tests:** not required
-- **Out of scope:** Release packaging (P9); CI; plugin host restart policy; non-calculator plugins.
+- **Out of scope:** QML window, buffer-key/flush timeout (P5-T02), search/launch/command IPC (P5-T02), plugin host integration (P5-T03), clear-cache stopped-daemon behavior (P5-T02), real socket names (P9).
 
 ## Backlog
 
-1. P5-T01: daemon IPC/CLI command surface (detailed when started).
-2. P5-T02: daemon/plugin host integration.
+1. P5-T02: buffer-key/flush + search/launch/command IPC + clear-cache stopped-daemon case.
+2. P5-T03: plugin host integration in daemon + plugin IPC commands.
 3. P6: connect QML screen.
 
 ## Known Flakes
