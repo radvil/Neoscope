@@ -10,6 +10,8 @@ use std::path::Path;
 
 use serde_json::{json, Value};
 
+use crate::apps::{self, DesktopEntry};
+
 /// Send one IPC request and return parsed response.
 pub fn send_request(socket: &Path, msg: &Value) -> Result<Value, String> {
     let mut stream = UnixStream::connect(socket)
@@ -46,6 +48,8 @@ pub struct DaemonState {
     pub version: u64,
     /// Buffer file path (rs runtime path).
     pub buffer_path: std::path::PathBuf,
+    /// Indexed desktop apps.
+    pub apps: Vec<DesktopEntry>,
 }
 
 impl DaemonState {
@@ -107,6 +111,50 @@ impl DaemonState {
                 self.write_buffer_file();
                 json!({"ok": true, "version": self.version, "buffer": self.buffer})
             }
+            "search" => {
+                let query = msg.get("query").and_then(Value::as_str).unwrap_or("");
+                let limit = msg.get("limit").and_then(Value::as_u64).unwrap_or(12) as usize;
+                let results: Vec<Value> = apps::search_apps(&self.apps, query, limit)
+                    .into_iter()
+                    .map(|app| {
+                        json!({
+                            "kind": "app",
+                            "plugin": "",
+                            "title": app.name,
+                            "subtitle": app.exec,
+                            "icon": app.icon,
+                            "payload": {"exec": app.exec, "terminal": app.terminal}
+                        })
+                    })
+                    .collect();
+                json!({"ok": true, "results": results})
+            }
+            "launch" => {
+                let exec = msg.get("exec").and_then(Value::as_str).unwrap_or("");
+                let terminal = msg
+                    .get("terminal")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false);
+                if exec.trim().is_empty() {
+                    return json!({"ok": false, "error": "missing exec"});
+                }
+                let tokens = shell_split_like(exec);
+                if tokens.is_empty() {
+                    return json!({"ok": false, "error": "empty exec"});
+                }
+                let entry = DesktopEntry {
+                    id: String::new(),
+                    name: String::new(),
+                    exec: exec.to_string(),
+                    exec_tokens: tokens,
+                    icon: String::new(),
+                    terminal,
+                };
+                match apps::launch_entry(&entry) {
+                    Ok(child) => json!({"ok": true, "pid": child.id()}),
+                    Err(e) => json!({"ok": false, "error": e}),
+                }
+            }
             _ => json!({"ok": false, "error": format!("unknown cmd: {cmd}")}),
         }
     }
@@ -151,6 +199,50 @@ impl DaemonState {
     }
 }
 
+/// Minimal shell-like split for exec strings (no shell execution).
+fn shell_split_like(s: &str) -> Vec<String> {
+    // Reuse apps' behavior by splitting on whitespace with basic quote handling.
+    let mut out = Vec::new();
+    let mut cur = String::new();
+    let mut chars = s.chars().peekable();
+    let mut quote: Option<char> = None;
+    while let Some(c) = chars.next() {
+        match quote {
+            Some(q) => {
+                if c == q {
+                    quote = None;
+                } else if c == '\\' && q == '"' {
+                    if let Some(n) = chars.next() {
+                        cur.push(n);
+                    } else {
+                        cur.push('\\');
+                    }
+                } else {
+                    cur.push(c);
+                }
+            }
+            None => match c {
+                '\'' | '"' => quote = Some(c),
+                c if c.is_whitespace() => {
+                    if !cur.is_empty() {
+                        out.push(std::mem::take(&mut cur));
+                    }
+                }
+                '\\' => {
+                    if let Some(n) = chars.next() {
+                        cur.push(n);
+                    }
+                }
+                _ => cur.push(c),
+            },
+        }
+    }
+    if !cur.is_empty() {
+        out.push(cur);
+    }
+    out
+}
+
 /// Run IPC server loop. Runs until process is killed.
 pub fn serve(socket: &Path) -> Result<(), String> {
     if let Some(parent) = socket.parent() {
@@ -171,8 +263,10 @@ pub fn serve(socket: &Path) -> Result<(), String> {
     eprintln!("neoscope-rs daemon listening on {}", socket.display());
     let mut state = DaemonState {
         buffer_path: crate::paths::buffer_path(),
+        apps: apps::load_desktop_apps(),
         ..Default::default()
     };
+    eprintln!("indexed apps={}", state.apps.len());
     for conn in listener.incoming() {
         let conn = match conn {
             Ok(c) => c,
@@ -200,7 +294,6 @@ fn handle_conn(mut conn: UnixStream, state: &mut DaemonState) -> Result<(), Stri
         .and_then(|_| conn.write_all(b"\n"))
         .and_then(|_| conn.flush())
         .map_err(|e| e.to_string())?;
-    // log basic command for manual observation
     let cmd = msg.get("cmd").and_then(Value::as_str).unwrap_or("");
     eprintln!(
         "ipc cmd={} visible={} version={} buffer={:?}",
