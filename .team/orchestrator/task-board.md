@@ -4,17 +4,17 @@
 
 ## Active Task
 
-- **Branch:** `p4-t2/plugin-manifest-discovery`
-- **Goal:** P4 task 2 — discover and validate plugin manifests (`plugin.json`, api v4) with correct precedence and enablement gating (core only, no process host).
-- **Scope:** `rs/crates/core/` add `plugins` module: scan bundled `./extras/` then user `~/.config/neoscope/plugins/` (user overrides same `id`); parse/validate manifest required fields (`id` matches dir, `api==4`, name/version/enabled/description/icon/showWhen defaults as needed); apply `plugins.<id>.enabled` config override; skip invalid/incompatible/disabled plugins with warnings (never panic/crash). Expose discovered plugin metadata for later host wiring. Binary gains a manual-check command (e.g. `--list-plugins`) showing discovered ids/source/enabled/exec.
-- **Acceptance criteria:** Manual check on a temp extras+user-plugins tree: bundled extra discovered; user plugin with same id overrides bundled; `plugins.<id>.enabled` in config overrides manifest; invalid JSON/wrong id/unsupported api/disabled plugins skipped with warning and do not block others. `cargo fmt --check`/`clippy -D warnings` pass; no unit tests; `src/` untouched.
+- **Branch:** `p4-t3/plugin-host-sdk`
+- **Goal:** P4 task 3 — minimal plugin SDK + JSONL host process runner (init/search/shutdown) with timeout/isolation basics, proven by a temp fake plugin.
+- **Scope:** `rs/crates/plugin-sdk/` add protocol v4 JSONL message types/helpers (request/response envelopes, decode/encode line). `rs/crates/core/` add host module to spawn a plugin `exec` (cwd=plugin dir, no shell), send `init`, call `search`, and `shutdown`; enforce per-request timeout and treat bad/late/crashed plugin as isolated error (no daemon/core panic). Binary gains manual check (e.g. `--plugin-search <id> <query>`) using discovered plugins.
+- **Acceptance criteria:** Manual check with a temp fake plugin executable (prints JSONL responses) proves init+search+shutdown round trip over stdio and returns search items; a hanging/bad-exit plugin returns an error for that call without crashing the CLI; `cargo fmt --check`/`clippy -D warnings` pass; no unit tests; `src/` untouched.
 - **Unit tests:** not required
-- **Out of scope:** Launching plugin processes / JSONL host (P4-T03); `plugin-sdk` / calculator port (P4-T03); build/copy script (P4-T04); plugin search/activate runtime.
+- **Out of scope:** Calculator plugin port (P4-T04); build/copy script (P4-T05); daemon IPC wiring/P5; activate/action/command methods beyond minimal struct support; restart/backoff policy tuning.
 
 ## Backlog
 
-1. P4-T03: plugin host process + JSONL protocol + `plugin-sdk` + calculator as first plugin.
-2. P4-T04: plugin build/copy script for dev plugin folder.
+1. P4-T04: calculator plugin (Rust, uses plugin-sdk) + protocol search check (`2+2` -> `4`, etc.).
+2. P4-T05: build/copy script for dev plugin folder (`./extras/` / `~/.config/neoscope/plugins/` dev link).
 3. P5-T01: daemon IPC/CLI command surface (detailed when started).
 
 ## Known Flakes

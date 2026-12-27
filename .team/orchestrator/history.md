@@ -4,6 +4,7 @@
 
 | Date | Branch | Summary | Commit |
 | --- | --- | --- | --- |
+| 2026-12-28 | `p4-t2/plugin-manifest-discovery` | P4-T02 plugin manifest discovery/validation (extras+user override, config enabled gate, warnings; disabled user override hides bundled) ; approved Round 2, merged to main | `d61f78d` |
 | 2026-12-28 | `p4-t1/plugin-protocol-doc` | P4-T01 plugin protocol draft (v4 JSONL, extras/plugins layout) written and owner-approved; merged to main | `d99b8d3` |
 | 2026-12-28 | `p3-t3/launch-app` | P3-T03 shell-free desktop app launch (Terminal=true wrapped) ; approved Round 1, merged to main | `c058e59` |
 | 2026-12-28 | `p3-t2/app-ranking` | P3-T02 app search ranking (name starts-with > name contains > exec contains, tie by lowercase name); approved Round 1, merged to main | `efba04a` |
