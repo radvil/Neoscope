@@ -11,6 +11,9 @@ use std::path::Path;
 use serde_json::{json, Value};
 
 use crate::apps::{self, DesktopEntry};
+use crate::config::Config;
+use crate::plugin_host::{self, PluginProcess};
+use crate::plugins::{self, DiscoveredPlugin};
 
 /// Send one IPC request and return parsed response.
 pub fn send_request(socket: &Path, msg: &Value) -> Result<Value, String> {
@@ -50,6 +53,10 @@ pub struct DaemonState {
     pub buffer_path: std::path::PathBuf,
     /// Indexed desktop apps.
     pub apps: Vec<DesktopEntry>,
+    /// Loaded config.
+    pub config: Config,
+    /// Discovered plugins.
+    pub plugins: Vec<DiscoveredPlugin>,
 }
 
 impl DaemonState {
@@ -114,7 +121,7 @@ impl DaemonState {
             "search" => {
                 let query = msg.get("query").and_then(Value::as_str).unwrap_or("");
                 let limit = msg.get("limit").and_then(Value::as_u64).unwrap_or(12) as usize;
-                let results: Vec<Value> = apps::search_apps(&self.apps, query, limit)
+                let mut results: Vec<Value> = apps::search_apps(&self.apps, query, limit)
                     .into_iter()
                     .map(|app| {
                         json!({
@@ -127,6 +134,39 @@ impl DaemonState {
                         })
                     })
                     .collect();
+
+                if query.trim().is_empty() {
+                    return json!({"ok": true, "results": results});
+                }
+
+                let app_count = results.len();
+                for plugin in &self.plugins {
+                    let show_when = plugin.manifest.show_when.as_str();
+                    if show_when == "no_results" && app_count > 0 {
+                        continue;
+                    }
+                    let Some(exec) = plugin.manifest.exec.as_deref() else {
+                        continue;
+                    };
+                    let section = self
+                        .config
+                        .plugins
+                        .get(&plugin.manifest.id)
+                        .cloned()
+                        .unwrap_or_else(|| Value::Object(Default::default()));
+                    let options = plugin
+                        .manifest
+                        .raw
+                        .get("options")
+                        .cloned()
+                        .unwrap_or_else(|| Value::Object(Default::default()));
+                    match plugin_search(plugin, exec, query, section, options) {
+                        Ok(items) => results.extend(items),
+                        Err(e) => {
+                            eprintln!("warning: plugin {} search failed: {e}", plugin.manifest.id)
+                        }
+                    }
+                }
                 json!({"ok": true, "results": results})
             }
             "launch" => {
@@ -156,8 +196,10 @@ impl DaemonState {
                 }
             }
             "reload_config" | "reload" => {
+                self.config = Config::load();
                 self.apps = apps::load_desktop_apps();
-                json!({"ok": true, "reloaded": true, "apps": self.apps.len()})
+                self.plugins = plugins::discover_plugins(&self.config);
+                json!({"ok": true, "reloaded": true, "apps": self.apps.len(), "plugins": self.plugins.len()})
             }
             "clear_cache" => {
                 // No persistent plugin caches yet; rebuild app index.
@@ -287,12 +329,20 @@ pub fn serve(socket: &Path) -> Result<(), String> {
     let listener =
         UnixListener::bind(socket).map_err(|e| format!("cannot bind {}: {e}", socket.display()))?;
     eprintln!("neoscope-rs daemon listening on {}", socket.display());
+    let config = Config::load();
+    let discovered = plugins::discover_plugins(&config);
     let mut state = DaemonState {
         buffer_path: crate::paths::buffer_path(),
         apps: apps::load_desktop_apps(),
+        config,
+        plugins: discovered,
         ..Default::default()
     };
-    eprintln!("indexed apps={}", state.apps.len());
+    eprintln!(
+        "indexed apps={} plugins={}",
+        state.apps.len(),
+        state.plugins.len()
+    );
     for conn in listener.incoming() {
         let conn = match conn {
             Ok(c) => c,
@@ -307,6 +357,36 @@ pub fn serve(socket: &Path) -> Result<(), String> {
     }
     let _ = std::fs::remove_file(socket);
     Ok(())
+}
+
+fn plugin_search(
+    plugin: &DiscoveredPlugin,
+    exec: &str,
+    query: &str,
+    section: Value,
+    options: Value,
+) -> Result<Vec<Value>, String> {
+    let mut proc = PluginProcess::spawn(&plugin.dir, exec)?;
+    let _ = proc.init(
+        &plugin.dir,
+        section.clone(),
+        options.clone(),
+        plugin_host::DEFAULT_TIMEOUT,
+    )?;
+    let result = proc.search(
+        query,
+        section,
+        options,
+        Value::Array(vec![]),
+        plugin_host::DEFAULT_TIMEOUT,
+    )?;
+    let _ = proc.shutdown(plugin_host::DEFAULT_TIMEOUT);
+    let items = result
+        .get("items")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    Ok(items)
 }
 
 fn handle_conn(mut conn: UnixStream, state: &mut DaemonState) -> Result<(), String> {
