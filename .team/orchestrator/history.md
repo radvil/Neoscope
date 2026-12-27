@@ -4,7 +4,7 @@
 
 | Date | Branch | Summary | Commit |
 | --- | --- | --- | --- |
-| 2026-12-28 | `p6-t4/gui-daemon-visibility` | P6-T04 GUI visibility/seed wired to rs daemon state polling; owner-confirmed, approved Round 1 | `` |
+| 2026-12-28 | `p6-t4/gui-daemon-visibility` | P6-T04 GUI visibility/seed wired to rs daemon state polling; owner-confirmed, approved Round 1, merged to main | `707e3c3` |
 | 2026-12-28 | `p6-t3/gui-palette-config` | P6-T03 GUI palette/config/layout/cycle-colorscheme + kdeglobals poll; owner-confirmed, approved Round 1, merged to main | `624d21b` |
 | 2026-12-28 | `p6-t2/gui-daemon-search` | P6-T02 GUI search/launch wired to rs daemon IPC (FFI), owner-confirmed, approved Round 1, merged to main | `22737d9` |
 | 2026-12-28 | `p6-t1/qml-shell` | P6-T01 CXX-Qt GUI shell loading src/ui/Main.qml with stub backend/image provider; owner-confirmed, approved Round 1, merged to main | `17bd01c` |

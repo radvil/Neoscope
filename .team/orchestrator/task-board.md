@@ -4,19 +4,18 @@
 
 ## Active Task
 
-- **Branch:** `p6-t4/gui-daemon-visibility`
-- **Goal:** P6 task 4 — connect GUI visibility/open/seed to rs daemon state.
-- **Scope:** Add daemon `state` IPC response (visible/seed/version) and make GUI poll daemon state; GUI shows/hides and injects seed when daemon open/toggle/hide commands are used. Keep existing local Esc-hide behavior. No QML changes.
-- **Acceptance criteria:** `cargo fmt --check`/`clippy -D warnings` pass. Manual owner check (temp runtime): start rs daemon + GUI, `neoscope open hello` shows GUI with seed, `neoscope hide` hides, `neoscope toggle` toggles. `src/` unchanged; no unit tests.
+- **Branch:** `p6-t5/gui-buffer-inject`
+- **Goal:** P6 task 5 — inject daemon buffer/flush state into GUI query.
+- **Scope:** GUI polls daemon state buffer/version and injects buffered query into QML (`queryInjected`) when buffer changes; `flush` clears/injects as appropriate. Keep manual open/seed behavior. No QML changes.
+- **Acceptance criteria:** `cargo fmt --check`/`clippy -D warnings` pass. Manual owner check (temp runtime): daemon+GUI running, `neoscope buffer-key h`/`i` shows `hi` in GUI; `buffer-key Backspace` updates; `flush` behaves safely (no crash). `src/` unchanged; no unit tests.
 - **Unit tests:** not required
-- **Out of scope:** buffer-key live injection into GUI, plugin action/command activation, QML changes.
+- **Out of scope:** real evdev key capture, plugin action/command activation, QML changes.
 
 ## Backlog
 
-1. P6-T05: buffer-key flush/query injection parity in GUI.
-2. P6-T06: plugin action/command activation parity.
-3. P7: port remaining plugins.
-4. P8: theme plugin data model / apply wallpaper+neovim reload.
+1. P6-T06: plugin action/command activation parity.
+2. P7: port remaining plugins.
+3. P8: theme plugin data model / apply wallpaper+neovim reload.
 
 ## Known Flakes
 
