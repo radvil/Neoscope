@@ -11,22 +11,19 @@
 
 ## Recent Changes Summary
 
-**Branch:** `p1-t1/bridge-spike`
-**Round:** 3
+**Branch:** `p2-t1/config-loading`
+**Round:** 1
 
 ### Contract Compliance
 
-- Project Contract is `none`; work follows PROJECT.md Rules for the Programmer, Roadmap P1-T01 scope on the task board, and the no-unit-tests decision (`reviewer.unitTests` disabled). Testing policy is `shared`, so fmt/clippy/build/run checks are permitted; the Reviewer still decides approval (separate session — no self-review). Qt dev packages were installed by the owner via dnf (Roadmap rule 4 — no sudo by agent) and verified present (Qt 6.11.2).
+- Project Contract is `none`; work follows PROJECT.md Rules for the Programmer, Roadmap P2-T01 scope on the task board, and the no-unit-tests decision (`reviewer.unitTests` disabled). Testing policy is `shared`, so fmt/clippy/build/run checks are permitted; the Reviewer still decides approval (separate session — no self-review). Behaviour mirrors `src/backend/config.py`/`paths.py` (code wins over Audit): defaults, coercion/clamps, warn-and-fallback on bad config.
 
 ### Changes
 
-- Round 1: Created the throwaway spike in `rs-spike/`: `bridge_spike` binary crate on Qt Bridge for Rust (`qtbridge` 0.4.1 resolved), `Backend` object with `message`/`count` properties, `pinged` signal, `greet`/`sayHello` slots, exposed to QML as `backend` via `set_initial_object`; `Main.qml` window (buttons, bound labels, `Connections`, Loader, `image://theme/` attempt) and `PluginPanel.qml`; `FINDINGS.md` with the D-04 record; `Cargo.lock`; `rs-spike/.gitignore` (`/target`). No changes to `src/` or `plugins/`.
-- Round 2 (fix for CHANGES_REQUESTED): Added the CXX-Qt spike in `rs-spike-cxxqt/` on the same branch (`bridge_spike_cxxqt`, CXX-Qt 0.10.0): `Backend` QObject as a QML element with the same properties/signal/slots; C++ `ThemeImageProvider` (`QQuickImageProvider` subclass in `src/theme_provider.{h,cpp}`, compiled via `cc_builder`) registered under `theme` before QML load; `Main.qml`/`PluginPanel.qml` in QML module `com.example.neoscope_spike`; `FINDINGS.md` with the D-04 comparison/recommendation; `Cargo.lock`; `.gitignore` (`/target`). Proves all six capabilities including `image://theme/`.
-- Round 3 (fix for CHANGES_REQUESTED, unchecked items only): deleted machine-local `rs-spike-cxxqt/.qmlls.ini` (absolute `buildDir` path) and added `.qmlls.ini` to `rs-spike-cxxqt/.gitignore` so it stays out of the commit set; this file is now listed here, completing the Contract Compliance/Changes record. Verified no absolute `/media/data/...` paths remain in either spike (excluding `target/`). No checklist items ticked by me.
+- Added `neoscope-core::paths` (`base_dir` from `NEO_SCOPE_DIR`, else `./src` when it has `config.json`, else `.`; `config_path`) and `neoscope-core::config` (`Config` + `SearchPosition`, `serde_json` dep): defaults and bad-value coercion/clamps mirror `src/backend/config.py` (followSystem truthiness, bufferTimeoutMs >= 0 / maxResults >= 1 with default+warning, maxVisibleRows clamped 1..20 or dropped, bad searchPosition -> center, bad activeColorscheme -> tokyonight, non-object plugins -> {}, unknown keys preserved in `extra`). Missing/broken/non-object config yields defaults with Python-style warnings.
+- `neoscope` binary now loads the config and prints the effective settings summary (manual check surface); `rs/Cargo.lock` updated. No changes to `src/`.
 
 ### Notes for the Reviewer
 
-- Round 1 result was 5/6 (Qt Bridge has no image-provider API — see `rs-spike/FINDINGS.md`). Round 2 CXX-Qt spike (`rs-spike-cxxqt/FINDINGS.md`) proves **6/6**: the `image://theme/actions/search` icon renders (teal magnifier in screenshot), plus window, QML->Rust calls, Rust->QML signals, plugin `.qml` load, and `backend` object. Recommendation recorded: adopt CXX-Qt for D-04.
-- Verification (shared policy, no unit tests run): both spikes pass `cargo build`, `cargo fmt --check --all`, and `cargo clippy --workspace -- -D warnings`; smoke runs open the windows and auto-fire `greet` on load (screenshots captured as agent evidence — owner screen confirmation still required, not marked passed by me).
-- Round 2 fixes were only the checklist's substantive finding (image-provider gap via CXX-Qt). Round 3 fixes only the two unchecked items (`.qmlls.ini` removal/ignore + summary listing above). No checklist items were ticked by me; Round 2 suggestions (QML lint style, production icon lookup, `saturating_add`) were not actioned — they need the developer's go-ahead.
-- Environment: Nobara 44, Qt 6.11.2 (owner-installed devel packages verified via rpm/qmake6), Rust 1.99.0, gcc-c++, cmake/ninja, Wayland display.
+- Verification (shared policy, no unit tests run): `cargo fmt --check --all` passes; `cargo clippy --workspace -- -D warnings` passes. Manual runs of `cargo run -p neoscope`: real `src/config.json` -> `followSystem=false activeColorscheme=lovi-sophia bufferTimeoutMs=2000 maxResults=12 maxVisibleRows=none searchPosition=center plugins=13 extraKeys=0`; missing file -> defaults, no warning; broken JSON -> defaults + warning; invalid values (`""`, junk int, 0, 99, bad enum, non-object plugins, unknown key) -> `false/tokyonight/2000+warning/1/20/center/0/extraKeys=1`; string int `"1500"` accepted, invalid `maxVisibleRows` dropped with warning. Owner to eyeball the same runs at try-out.
+- Deviations to note: none vs Python on the checked cases; production base-dir default (today's `./src` heuristic) is revisited at P9 switch-over.

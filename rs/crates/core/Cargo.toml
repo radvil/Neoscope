@@ -3,6 +3,9 @@ name = "neoscope-core"
 version.workspace = true
 edition.workspace = true
 
+[dependencies]
+serde_json = "1"
+
 [lib]
 name = "neoscope_core"
 path = "src/lib.rs"

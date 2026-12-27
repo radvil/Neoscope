@@ -4,4 +4,5 @@
 
 | Date | Branch | Summary | Commit |
 | --- | --- | --- | --- |
+| 2026-12-28 | `p1-t1/bridge-spike` | P1-T01 screen-connection spikes (Qt Bridge 5/6, CXX-Qt 6/6); approved Round 3, merged to main (developer-directed in-session merge) | `9fef599` |
 | 2026-12-27 | `p0-t1/workspace-skeleton` | P0-T01 Rust workspace skeleton in `rs/`; approved Round 1, merged to main (developer confirmed) | `9484f4d` |

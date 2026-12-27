@@ -1,0 +1,170 @@
+//! `config.json` loading with the Python app's defaults and fallbacks.
+//!
+//! Mirrors `load_config()` in `src/backend/config.py`: a missing, unreadable
+//! or non-object config yields defaults (with a warning where Python logs
+//! one); individual bad values are coerced, clamped or replaced so a
+//! hand-edited config cannot crash the daemon. Unknown keys are preserved
+//! in [`Config::extra`] for later safe saving.
+
+use std::path::Path;
+
+use serde_json::{Map, Value};
+
+/// Where the search box sits on screen (`searchPosition` setting).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SearchPosition {
+    /// Top of the screen.
+    Top,
+    /// Center of the screen (default).
+    Center,
+    /// Bottom of the screen.
+    Bottom,
+}
+
+impl SearchPosition {
+    /// The `config.json` string for this position.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Top => "top",
+            Self::Center => "center",
+            Self::Bottom => "bottom",
+        }
+    }
+}
+
+/// Loaded user settings. Defaults match `src/backend/config.py`.
+#[derive(Debug, Clone)]
+pub struct Config {
+    /// Follow the system colorscheme (`followSystem`, default `true`).
+    pub follow_system: bool,
+    /// Active colorscheme name (`activeColorscheme`, default `"tokyonight"`).
+    pub active_colorscheme: String,
+    /// Unflushed buffer timeout in ms (`bufferTimeoutMs`, default 2000, min 0).
+    pub buffer_timeout_ms: i64,
+    /// Maximum app results (`maxResults`, default 12, min 1).
+    pub max_results: i64,
+    /// Visible rows, clamped to 1..=20 (`maxVisibleRows`); `None` when the
+    /// key is absent or invalid, matching the Python loader.
+    pub max_visible_rows: Option<i64>,
+    /// Search box position (`searchPosition`, default `center`).
+    pub search_position: SearchPosition,
+    /// Per-plugin settings (`plugins` object, default empty).
+    pub plugins: Map<String, Value>,
+    /// Unknown top-level keys, preserved verbatim for later safe saving.
+    pub extra: Map<String, Value>,
+}
+
+impl Default for Config {
+    fn default() -> Self {
+        Self {
+            follow_system: true,
+            active_colorscheme: "tokyonight".to_string(),
+            buffer_timeout_ms: 2000,
+            max_results: 12,
+            max_visible_rows: None,
+            search_position: SearchPosition::Center,
+            plugins: Map::new(),
+            extra: Map::new(),
+        }
+    }
+}
+
+impl Config {
+    /// Load the config from [`crate::paths::config_path`].
+    pub fn load() -> Self {
+        Self::load_from(&crate::paths::config_path())
+    }
+
+    /// Load the config from `path`, falling back to defaults as Python does.
+    pub fn load_from(path: &Path) -> Self {
+        let mut cfg = Self::default();
+        let text = match std::fs::read_to_string(path) {
+            Ok(text) => text,
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => return cfg,
+            Err(err) => {
+                eprintln!("warning: failed to load config {}: {err}", path.display());
+                return cfg;
+            }
+        };
+        match serde_json::from_str::<Value>(&text) {
+            Ok(Value::Object(map)) => cfg.apply(map),
+            Ok(_) => eprintln!("warning: ignoring {}: expected JSON object", path.display()),
+            Err(err) => eprintln!("warning: failed to load config {}: {err}", path.display()),
+        }
+        cfg
+    }
+
+    fn apply(&mut self, map: Map<String, Value>) {
+        for (key, value) in map {
+            match key.as_str() {
+                "followSystem" => self.follow_system = python_truthy(&value),
+                "activeColorscheme" => {
+                    if let Some(name) = value.as_str().filter(|s| !s.is_empty()) {
+                        self.active_colorscheme = name.to_string();
+                    }
+                }
+                "bufferTimeoutMs" => {
+                    self.buffer_timeout_ms = coerce_int_or(&value, 2000, "bufferTimeoutMs").max(0);
+                }
+                "maxResults" => {
+                    self.max_results = coerce_int_or(&value, 12, "maxResults").max(1);
+                }
+                "maxVisibleRows" => match coerce_int(&value) {
+                    Some(n) => self.max_visible_rows = Some(n.clamp(1, 20)),
+                    None => {
+                        eprintln!("warning: invalid maxVisibleRows in config, ignoring");
+                        self.max_visible_rows = None;
+                    }
+                },
+                "searchPosition" => {
+                    self.search_position = match value.as_str() {
+                        Some("top") => SearchPosition::Top,
+                        Some("bottom") => SearchPosition::Bottom,
+                        _ => SearchPosition::Center,
+                    };
+                }
+                "plugins" => {
+                    if let Value::Object(plugins) = value {
+                        self.plugins = plugins;
+                    }
+                }
+                _ => {
+                    self.extra.insert(key, value);
+                }
+            }
+        }
+    }
+}
+
+/// Python `bool(value)` truthiness for JSON values.
+fn python_truthy(value: &Value) -> bool {
+    match value {
+        Value::Null => false,
+        Value::Bool(b) => *b,
+        Value::Number(n) => n.as_f64().is_some_and(|f| f != 0.0),
+        Value::String(s) => !s.is_empty(),
+        Value::Array(a) => !a.is_empty(),
+        Value::Object(o) => !o.is_empty(),
+    }
+}
+
+/// Python `int(value)` coercion: JSON numbers truncate, integer strings
+/// parse, booleans are 1/0; anything else is invalid.
+fn coerce_int(value: &Value) -> Option<i64> {
+    match value {
+        Value::Number(n) => n.as_i64().or_else(|| n.as_f64().map(|f| f as i64)),
+        Value::String(s) => s.trim().parse::<i64>().ok(),
+        Value::Bool(b) => Some(i64::from(*b)),
+        _ => None,
+    }
+}
+
+fn coerce_int_or(value: &Value, default: i64, name: &str) -> i64 {
+    match coerce_int(value) {
+        Some(n) => n,
+        None => {
+            eprintln!("warning: invalid {name} in config, using default {default}");
+            default
+        }
+    }
+}

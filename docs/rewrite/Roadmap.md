@@ -26,7 +26,7 @@
 | D-01 | Agents write the code. The owner reviews and tests the screen. | Confirmed |
 | D-02 | Same features as today, plus fixes for the `BUG` items in the Audit. **All** plugins are supported, including themes and `qmlslot-demo`. | Confirmed |
 | D-03 | Plugins can be added, removed or replaced without rebuilding the core. | Confirmed |
-| D-04 | Keep the QML screen. Try Qt Bridge for Rust first, then CXX-Qt. | Decided by P1 |
+| D-04 | Keep the QML screen. Qt Bridge for Rust tried first (P1-T01: 5/6, no `image://theme/` provider API) — **CXX-Qt adopted** (P1-T01 Round 2: all six capabilities). | Decided by P1-T01 |
 | D-05 | A Cargo workspace: core, program, plugin kit, and one crate per bundled plugin. Threads rather than an async runtime, unless the bridge needs one. | Assumed |
 | D-06 | Target is KDE Plasma 6 on Nobara/Fedora. Arch/CachyOS should build but is checked last. | Assumed |
 | D-07 | Each code plugin is a separate program that talks to the daemon (section 5). Adding or removing one takes effect with `neoscope reload`. | Assumed |
