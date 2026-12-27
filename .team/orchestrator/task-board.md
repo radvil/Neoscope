@@ -4,17 +4,17 @@
 
 ## Active Task
 
-- **Branch:** `p5-t1/ipc-basic`
-- **Goal:** P5 task 1 — minimal IPC daemon server + basic CLI/IPC commands (ping/open/toggle/hide) over the Rust socket.
-- **Scope:** `rs/crates/core/` IPC protocol types + socket path helpers (use `neoscope-rs.sock`, separate from live socket); `rs/crates/neoscope/` `daemon` command runs unix-socket server; client commands `ping`, `open [text]`, `toggle [text]`, `hide` send JSON IPC and print response. No QML/UI. Keep safe (no live socket/buffer).
-- **Acceptance criteria:** Manual check on temp runtime dir: start `neoscope daemon` on rs socket, `neoscope ping` returns ok response, `open/toggle/hide` are accepted and observable via server log/state response; running client with no server gives clear error. `cargo fmt --check`/`clippy -D warnings` pass; no unit tests; `src/` untouched.
+- **Branch:** `p5-t2/buffer-flush`
+- **Goal:** P5 task 2 — buffer-key/flush IPC state (no UI) with rs buffer file, mirroring python daemon buffer semantics.
+- **Scope:** `rs/crates/core/src/ipc.rs` handle `buffer_key` (key, updates buffer/version/visible, writes buffer file) and `flush` (clears buffer state / returns version; no UI inject). `rs/crates/neoscope/` CLI `buffer-key <key>` and `flush`. Keep safe (rs socket/buffer paths only).
+- **Acceptance criteria:** Manual check on temp runtime dir: `buffer-key a/b/Backspace/Return/Escape` produce expected version/buffer/visible responses and buffer file content; `flush` returns/clears buffered state. No UI. `cargo fmt --check`/`clippy -D warnings` pass; no unit tests; `src/` untouched.
 - **Unit tests:** not required
-- **Out of scope:** QML window, buffer-key/flush timeout (P5-T02), search/launch/command IPC (P5-T02), plugin host integration (P5-T03), clear-cache stopped-daemon behavior (P5-T02), real socket names (P9).
+- **Out of scope:** QML query injection/timeout timer (P6/BUG-01 UI side), search/launch/command IPC (P5-T03), clear-cache stopped-daemon case (P5-T03), plugin host integration.
 
 ## Backlog
 
-1. P5-T02: buffer-key/flush + search/launch/command IPC + clear-cache stopped-daemon case.
-2. P5-T03: plugin host integration in daemon + plugin IPC commands.
+1. P5-T03: search/launch/command IPC + clear-cache stopped-daemon case.
+2. P5-T04: plugin host integration in daemon + plugin IPC commands.
 3. P6: connect QML screen.
 
 ## Known Flakes
