@@ -98,6 +98,10 @@ fn handle(req: &Request) -> Response {
 }
 
 fn search(query: &str) -> Vec<Value> {
+    let q = query.trim();
+    if q.starts_with('/') {
+        return vec![];
+    }
     let (expr, explicit) = extract(query);
     if expr.is_empty() || expr.len() > 200 {
         return vec![];
@@ -457,9 +461,23 @@ fn copy_to_clipboard(text: &str) -> bool {
                 continue;
             }
         }
-        match child.wait() {
-            Ok(status) if status.success() => return true,
-            Ok(_) | Err(_) => continue,
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+        let ok = loop {
+            match child.try_wait() {
+                Ok(Some(status)) => break status.success(),
+                Ok(None) => {
+                    if std::time::Instant::now() >= deadline {
+                        let _ = child.kill();
+                        let _ = child.wait();
+                        break false;
+                    }
+                    std::thread::sleep(std::time::Duration::from_millis(20));
+                }
+                Err(_) => break false,
+            }
+        };
+        if ok {
+            return true;
         }
     }
     false

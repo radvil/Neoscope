@@ -121,21 +121,26 @@ impl DaemonState {
             "search" => {
                 let query = msg.get("query").and_then(Value::as_str).unwrap_or("");
                 let limit = msg.get("limit").and_then(Value::as_u64).unwrap_or(12) as usize;
-                let mut results: Vec<Value> = apps::search_apps(&self.apps, query, limit)
-                    .into_iter()
-                    .map(|app| {
-                        json!({
-                            "kind": "app",
-                            "plugin": "",
-                            "title": app.name,
-                            "subtitle": app.exec,
-                            "icon": app.icon,
-                            "searchBarIcon": "",
-                            "uiSlot": "",
-                            "payload": {"exec": app.exec, "terminal": app.terminal}
+                let command_mode = query.trim_start().starts_with('/');
+                let mut results: Vec<Value> = if command_mode {
+                    Vec::new()
+                } else {
+                    apps::search_apps(&self.apps, query, limit)
+                        .into_iter()
+                        .map(|app| {
+                            json!({
+                                "kind": "app",
+                                "plugin": "",
+                                "title": app.name,
+                                "subtitle": app.exec,
+                                "icon": app.icon,
+                                "searchBarIcon": "",
+                                "uiSlot": "",
+                                "payload": {"exec": app.exec, "terminal": app.terminal}
+                            })
                         })
-                    })
-                    .collect();
+                        .collect()
+                };
 
                 if query.trim().is_empty() {
                     return json!({"ok": true, "results": results});
@@ -143,6 +148,12 @@ impl DaemonState {
 
                 let app_count = results.len();
                 for plugin in &self.plugins {
+                    if command_mode {
+                        // Slash-command mode: only command/prefix plugins; skip noisy fallbacks.
+                        if matches!(plugin.manifest.id.as_str(), "google" | "calculator") {
+                            continue;
+                        }
+                    }
                     let show_when = plugin.manifest.show_when.as_str();
                     if show_when == "no_results" && app_count > 0 {
                         continue;

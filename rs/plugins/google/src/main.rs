@@ -109,7 +109,7 @@ fn handle(req: &Request, state: &mut State) -> Response {
 
 fn search(query: &str) -> Vec<Value> {
     let q = query.trim();
-    if q.is_empty() {
+    if q.is_empty() || q.starts_with('/') {
         return vec![];
     }
     vec![json!({
