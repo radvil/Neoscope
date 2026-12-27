@@ -4,18 +4,18 @@
 
 ## Active Task
 
-- **Branch:** `p4-t4/calculator-plugin`
-- **Goal:** P4 task 4 — port calculator as a Rust plugin (api v4, JSONL) and verify it through the host.
-- **Scope:** `rs/plugins/calculator/` crate (workspace member) using `neoscope-plugin-sdk` JSONL loop; implements calculator search behavior (implicit math expr / explicit `=` or `calc ` prefix; whitelist-safe eval; returns result item). Add `extras/calculator/plugin.json` (api 4, exec points to built binary name). Manual check via `--plugin-search calculator "2+2"` (and a few cases from Audit).
-- **Acceptance criteria:** Manual host check shows calculator rows pass through protocol: `2+2` -> `4`, `sqrt(16)` -> `4`, `10%3` -> `1`, `2^8` -> `256`, `=42` -> `42`, `calc 3*3` -> `9`; plain `hello`/`42` do not trigger. `cargo fmt --check`/`clippy -D warnings` pass; no unit tests; `src/` untouched.
+- **Branch:** `p4-t5/plugin-dev-script`
+- **Goal:** P4 task 5 — add a dev script that builds plugin binaries and copies them (and manifest assets) into `./extras/` for local testing; optionally links/copies extras into `~/.config/neoscope/plugins/`.
+- **Scope:** `scripts/` (or `rs/`-adjacent) script (fish/sh) that builds workspace plugin crates, copies built executables into matching `extras/<id>/`, and can optionally install/symlink into `~/.config/neoscope/plugins/` for dev testing (per decision). Keep safe (no sudo, no deletes outside target dirs).
+- **Acceptance criteria:** Manual run builds calculator plugin and places executable at `extras/calculator/calculator` (matching manifest exec); `--plugin-search calculator "2+2"` works against `./extras` without manual copying. Optional dev-link mode documented. No unit tests; `src/` untouched.
 - **Unit tests:** not required
-- **Out of scope:** Clipboard activation action (P7 plugin behavior / needs daemon action wiring); build/copy script (P4-T05); full Audit edge-case parity beyond core cases.
+- **Out of scope:** Release packaging (P9); CI; plugin host restart policy; non-calculator plugins.
 
 ## Backlog
 
-1. P4-T05: build/copy script for dev plugin folder (`./extras/` / `~/.config/neoscope/plugins/` dev link).
-2. P5-T01: daemon IPC/CLI command surface (detailed when started).
-3. P5-T02: daemon/plugin host integration.
+1. P5-T01: daemon IPC/CLI command surface (detailed when started).
+2. P5-T02: daemon/plugin host integration.
+3. P6: connect QML screen.
 
 ## Known Flakes
 
