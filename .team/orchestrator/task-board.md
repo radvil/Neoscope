@@ -4,18 +4,18 @@
 
 ## Active Task
 
-- **Branch:** `p6-t5/gui-buffer-inject`
-- **Goal:** P6 task 5 — inject daemon buffer/flush state into GUI query.
-- **Scope:** GUI polls daemon state buffer/version and injects buffered query into QML (`queryInjected`) when buffer changes; `flush` clears/injects as appropriate. Keep manual open/seed behavior. No QML changes.
-- **Acceptance criteria:** `cargo fmt --check`/`clippy -D warnings` pass. Manual owner check (temp runtime): daemon+GUI running, `neoscope buffer-key h`/`i` shows `hi` in GUI; `buffer-key Backspace` updates; `flush` behaves safely (no crash). `src/` unchanged; no unit tests.
+- **Branch:** `p6-t6/gui-plugin-activate`
+- **Goal:** P6 task 6 — activate plugin/app results from GUI (Enter/action path) with daemon-side handling.
+- **Scope:** Add daemon IPC for result activation (app exec launch already exists; add plugin activate path for copy/payload actions via plugin host where possible). Wire GUI `launchResult`/`activateAction` to daemon so calculator/plugin results can be activated safely. No QML changes.
+- **Acceptance criteria:** `cargo fmt --check`/`clippy -D warnings` pass. Manual owner check (temp runtime): calculator result Enter copies/activates without crash; app launch still works. `src/` unchanged; no unit tests.
 - **Unit tests:** not required
-- **Out of scope:** real evdev key capture, plugin action/command activation, QML changes.
+- **Out of scope:** full command palette/arm_command UI, real evdev capture, QML changes.
 
 ## Backlog
 
-1. P6-T06: plugin action/command activation parity.
-2. P7: port remaining plugins.
-3. P8: theme plugin data model / apply wallpaper+neovim reload.
+1. P7: port remaining plugins.
+2. P8: theme plugin data model / apply wallpaper+neovim reload.
+3. P9: switchover (owner approval required).
 
 ## Known Flakes
 
