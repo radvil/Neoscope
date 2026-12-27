@@ -31,6 +31,7 @@ impl PluginProcess {
             return Err("plugin exec is empty".to_string());
         }
         let exec_path = plugin_dir.join(exec);
+        let exec_path = std::fs::canonicalize(&exec_path).unwrap_or(exec_path);
         let mut cmd = Command::new(&exec_path);
         cmd.current_dir(plugin_dir)
             .stdin(Stdio::piped())

@@ -6,3 +6,6 @@ __pycache__/
 skills-lock.json
 CLAUDE.md
 AGENTS.md
+
+# Built plugin binaries (dev script output)
+/extras/*/calculator
