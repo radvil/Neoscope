@@ -164,6 +164,23 @@ impl DaemonState {
                 self.apps = apps::load_desktop_apps();
                 json!({"ok": true, "cleared": [], "apps": self.apps.len()})
             }
+            "commands" => {
+                json!({"ok": true, "commands": []})
+            }
+            "command" => {
+                let name = msg.get("name").and_then(Value::as_str).unwrap_or("");
+                if name.is_empty() {
+                    return json!({"ok": false, "error": "missing command name"});
+                }
+                json!({"ok": false, "error": format!("unknown command: {name}")})
+            }
+            "arm_command" => {
+                let name = msg.get("name").and_then(Value::as_str).unwrap_or("");
+                if name.is_empty() {
+                    return json!({"ok": false, "error": "missing command name"});
+                }
+                json!({"ok": false, "error": format!("unknown command: {name}")})
+            }
             _ => json!({"ok": false, "error": format!("unknown cmd: {cmd}")}),
         }
     }
