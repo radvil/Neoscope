@@ -4,17 +4,17 @@
 
 ## Active Task
 
-- **Branch:** `p7-t4/slash-command-mode`
-- **Goal:** P7 task 4 — slash-command routing + search-prefix UX adjustment.
-- **Scope:** (1) Core/daemon search routing: when query starts with `/`, ignore apps and ignore plugins that do not handle slash-prefix commands (generalize DF-3; avoid per-plugin noise like google/calc). Add a minimal manifest/metadata convention if needed (e.g. `commandPrefixes`/`slashPrefixes`) or equivalent safe detection; update existing plugins/manifests accordingly. (2) GUI search UX: when user completes `/cmd<space>` for a known slash command (e.g. `/yt `, `/emo `, `/emoji `), switch to command mode: replace search icon with plugin icon and clear/mask the typed prefix so input shows only remainder (example `/yt lofi` => icon=YouTube, input=`lofi`). Smallest-possible QML change allowed only if required (P6/P7 exception); prefer backend-driven properties.
-- **Acceptance criteria:** `cargo fmt --check`/`clippy -D warnings` pass. Manual owner check (temp runtime/extras): typing `/` shows no app/google/calculator noise; `/yt lofi` after space shows yt icon + input remainder `lofi` and returns youtube results; `/emo smile`/`/emoji smile` same for emoji; normal queries (`fire`, `2+2`) still work.
+- **Branch:** `p7-t5/converter-plugin`
+- **Goal:** P7 task 5 — port `converter` plugin as Rust extra plugin (unit + currency conversion, copy activate).
+- **Scope:** New Rust plugin crate + `extras/converter/plugin.json` implementing v4 JSONL `init/search/activate/shutdown`. Port Python behavior: static unit conversions (length/mass/volume/data/time/temperature + defaults/bare pairs), currency conversions (code/symbol forms, rb/ribu/jt/juta/k multipliers), Enter copies `<value> <unit>`, Alt+Enter copies full equation. Currency rates fetched in background thread with in-memory cache/refresh; search reads cache only (no blocking network in search). No `/` prefix command (must not trigger as slash-command plugin). No QML slot port.
+- **Acceptance criteria:** `cargo fmt --check`/`clippy -D warnings` pass. Manual owner check (temp runtime/extras): `100 km to miles`, `72f`, `5 kg` show unit conversion results and activate copies value/equation (safe clipboard check); currency query behaves safely (no crash; shows result when rates cached/available). Normal `/` command mode unchanged. `src/` unchanged; no unit tests.
 - **Unit tests:** not required
-- **Out of scope:** full command palette plugin port, plugin QML searchbar slots beyond this prefix/icon behavior, dangerous /cmd actions.
+- **Out of scope:** network-dependent mandatory currency test, plugin QML slots, clipboard/color/tmux extras, window/audio/theme/commandline/qmlslot-demo.
 
 ## Backlog
 
-1. P7-T05: converter plugin.
-2. P7-T06+: window/audio/theme/commandline/qmlslot-demo per roadmap; `clipboard`, `color`, `tmux` as extras (optional).
+1. P7-T06: window plugin.
+2. P7-T07+: audio/theme/commandline/qmlslot-demo per roadmap; `clipboard`, `color`, `tmux` as extras (optional).
 3. UX follow-up: remaining plugin result ranking/noise rules and Rust GUI plugin searchbar-slot support beyond slash-command mode.
 4. P8: theme plugin data model / apply wallpaper+neovim reload.
 5. P9: switchover (owner approval required).
