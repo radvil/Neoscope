@@ -4,18 +4,18 @@
 
 ## Active Task
 
-- **Branch:** `p5-t5/command-ipc`
-- **Goal:** P5 task 5 — commands/command/arm_command IPC surface (minimal, no plugin command execution yet).
-- **Scope:** `rs/crates/core/src/ipc.rs` add `commands` (list registered commands, empty for now), `command` (unknown-command error), `arm_command` (unknown-command error) handlers matching Audit shape; CLI `commands` and `command <name>` for manual checks.
-- **Acceptance criteria:** Manual check on temp runtime dir: `commands` returns ok + empty list; `command foo` / `arm_command foo` return clear unknown-command errors; existing commands unaffected. `cargo fmt --check`/`clippy -D warnings` pass; no unit tests; `src/` untouched.
+- **Branch:** `p5-t6/daemon-plugin-search`
+- **Goal:** P5 task 6 — integrate plugin host into daemon search (apps + plugin results).
+- **Scope:** daemon loads plugin manifests and runs search-capable plugins via JSONL host for IPC `search` (append plugin results after app results; respect showWhen/disabled; isolate plugin errors). Manual check with calculator plugin in temp extras.
+- **Acceptance criteria:** Manual check: daemon with calculator plugin available returns app results plus calculator result for `2+2`; plugin failure/hang does not crash daemon; `search` with no plugin match still returns app results. `cargo fmt --check`/`clippy -D warnings` pass; no unit tests; `src/` untouched.
 - **Unit tests:** not required
-- **Out of scope:** Real plugin command registry/execution (P5-T06), dangerous-command confirmation flow with real commands, QML/UI.
+- **Out of scope:** command registry/action activation, QML/UI, plugin restart/backoff tuning, non-calculator plugin ports.
 
 ## Backlog
 
-1. P5-T06: plugin host integration in daemon + plugin command registry.
-2. P6: connect QML screen.
-3. P7: port remaining plugins.
+1. P6: connect QML screen (CXX-Qt).
+2. P7: port remaining plugins.
+3. P8: theme plugin data model / apply wallpaper+neovim reload.
 
 ## Known Flakes
 
