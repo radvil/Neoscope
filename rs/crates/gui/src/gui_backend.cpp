@@ -68,13 +68,23 @@ GuiBackend::GuiBackend(QObject *parent)
         const bool visible = obj.value(QStringLiteral("visible")).toBool(false);
         const QString seed = obj.value(QStringLiteral("seed")).toString();
         const qint64 version = static_cast<qint64>(obj.value(QStringLiteral("version")).toDouble(0));
+        const QString buffer = obj.value(QStringLiteral("buffer")).toString();
 
         if (visible && (!m_daemonVisible || seed != m_lastSeed || version != m_lastVersion)) {
+            const bool firstSync = !m_daemonVisible;
+            const bool versionChanged = (version != m_lastVersion);
             m_daemonVisible = true;
             m_lastSeed = seed;
             m_lastVersion = version;
             Q_EMIT visibilityChanged(true);
-            Q_EMIT queryInjected(seed, false);
+            // Prefer live buffer text when buffer-key updated version; keep seed on first
+            // open when no buffered text exists (initial version is 0).
+            const bool bufferUpdate = versionChanged && (!firstSync || !buffer.isEmpty());
+            if (bufferUpdate) {
+                Q_EMIT queryInjected(buffer, false);
+            } else {
+                Q_EMIT queryInjected(seed, false);
+            }
         } else if (!visible && m_daemonVisible) {
             m_daemonVisible = false;
             m_lastSeed.clear();
