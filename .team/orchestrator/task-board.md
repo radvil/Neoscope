@@ -4,18 +4,18 @@
 
 ## Active Task
 
-- **Branch:** `p5-t4/cache-reload-ipc`
-- **Goal:** P5 task 4 — reload/clear-cache IPC + CLI, including clear-cache when daemon is stopped (BUG-02).
-- **Scope:** `rs/crates/core/src/ipc.rs` add `reload_config` (reload config/apps/plugins manifest index) and `clear_cache` (clear in-memory app index cache / respond ok; works when daemon stopped via direct local action). CLI `reload` and `clear-cache` commands; `clear-cache` should succeed even if daemon not running.
-- **Acceptance criteria:** Manual check: with daemon running `reload` and `clear-cache` return ok; with daemon stopped `clear-cache` still succeeds (BUG-02) and does not error. `cargo fmt --check`/`clippy -D warnings` pass; no unit tests; `src/` untouched.
+- **Branch:** `p5-t5/command-ipc`
+- **Goal:** P5 task 5 — commands/command/arm_command IPC surface (minimal, no plugin command execution yet).
+- **Scope:** `rs/crates/core/src/ipc.rs` add `commands` (list registered commands, empty for now), `command` (unknown-command error), `arm_command` (unknown-command error) handlers matching Audit shape; CLI `commands` and `command <name>` for manual checks.
+- **Acceptance criteria:** Manual check on temp runtime dir: `commands` returns ok + empty list; `command foo` / `arm_command foo` return clear unknown-command errors; existing commands unaffected. `cargo fmt --check`/`clippy -D warnings` pass; no unit tests; `src/` untouched.
 - **Unit tests:** not required
-- **Out of scope:** plugin command/arm_command IPC, QML/UI, actual plugin clear_cache hooks beyond manifest/index reload.
+- **Out of scope:** Real plugin command registry/execution (P5-T06), dangerous-command confirmation flow with real commands, QML/UI.
 
 ## Backlog
 
-1. P5-T05: command/commands/arm_command IPC.
-2. P5-T06: plugin host integration in daemon + plugin IPC commands.
-3. P6: connect QML screen.
+1. P5-T06: plugin host integration in daemon + plugin command registry.
+2. P6: connect QML screen.
+3. P7: port remaining plugins.
 
 ## Known Flakes
 
