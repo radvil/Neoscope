@@ -4,17 +4,17 @@
 
 ## Active Task
 
-- **Branch:** `p5-t3/search-launch-ipc`
-- **Goal:** P5 task 3 — search and launch IPC commands (apps only) over the rs daemon socket.
-- **Scope:** `rs/crates/core/src/ipc.rs` add `search` (query -> ranked app results) and `launch` (exec string/tokens, shell-free spawn) handlers using core apps index; CLI gains `search <query>` and `launch-exec <exec...>`/IPC-friendly manual commands as needed. No plugin results yet.
-- **Acceptance criteria:** Manual check on temp runtime dir: daemon running, `search` IPC returns ranked app rows for a query; `launch` IPC launches a harmless command (no shell) and returns ok. `cargo fmt --check`/`clippy -D warnings` pass; no unit tests; `src/` untouched.
+- **Branch:** `p5-t4/cache-reload-ipc`
+- **Goal:** P5 task 4 — reload/clear-cache IPC + CLI, including clear-cache when daemon is stopped (BUG-02).
+- **Scope:** `rs/crates/core/src/ipc.rs` add `reload_config` (reload config/apps/plugins manifest index) and `clear_cache` (clear in-memory app index cache / respond ok; works when daemon stopped via direct local action). CLI `reload` and `clear-cache` commands; `clear-cache` should succeed even if daemon not running.
+- **Acceptance criteria:** Manual check: with daemon running `reload` and `clear-cache` return ok; with daemon stopped `clear-cache` still succeeds (BUG-02) and does not error. `cargo fmt --check`/`clippy -D warnings` pass; no unit tests; `src/` untouched.
 - **Unit tests:** not required
-- **Out of scope:** Plugin search/command providers, command/arm_command IPC, clear-cache stopped-daemon case, QML/UI.
+- **Out of scope:** plugin command/arm_command IPC, QML/UI, actual plugin clear_cache hooks beyond manifest/index reload.
 
 ## Backlog
 
-1. P5-T04: command/commands/arm_command IPC + clear-cache stopped-daemon case.
-2. P5-T05: plugin host integration in daemon + plugin IPC commands.
+1. P5-T05: command/commands/arm_command IPC.
+2. P5-T06: plugin host integration in daemon + plugin IPC commands.
 3. P6: connect QML screen.
 
 ## Known Flakes

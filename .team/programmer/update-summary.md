@@ -11,20 +11,17 @@
 
 ## Recent Changes Summary
 
-**Branch:** `p5-t3/search-launch-ipc`
+**Branch:** `p5-t4/cache-reload-ipc`
 **Round:** 1
 
 ### Contract Compliance
 
-- Project Contract is `none`; work follows Roadmap P5-T03 scope on the task board and the no-unit-tests decision (`reviewer.unitTests` disabled). Testing policy is `shared`, so fmt/clippy/build/run checks are permitted; the Reviewer still decides approval (separate session — no self-review). Uses rs socket only; launch is shell-free.
+- (not started)
 
 ### Changes
 
-- Extended `neoscope-core::ipc` daemon state with indexed apps and handlers: `search` (query/limit -> ranked app result rows with kind/title/subtitle/icon/payload.exec/terminal) and `launch` (exec string, shell-free split+spawn via core app launcher, returns pid).
-- Wired CLI `search <query>` and `launch-exec <exec>` IPC convenience commands. No plugin results/command IPC yet. No changes to `src/`.
+- Not started (task registered by Orchestrator; awaiting Programmer handoff).
 
 ### Notes for the Reviewer
 
-- Verification (shared policy, no unit tests run): `cargo fmt --check --all` pass; `cargo clippy --manifest-path rs/Cargo.toml --workspace -- -D warnings` pass; `cargo build --manifest-path rs/Cargo.toml -p neoscope` pass.
-- Manual (temp `NEO_SCOPE_RUNTIME_DIR`): daemon indexed 109 apps; `search fire` returned ranked Firefox/Firewall app rows; `launch-exec "/usr/bin/touch <tmp>/launched"` returned ok+pid and marker file was created (no shell). Server log showed search/launch commands.
-- Out of scope: plugin search/command providers, command/arm_command IPC, clear-cache stopped-daemon case, QML/UI.
+- None yet.
