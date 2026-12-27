@@ -4,16 +4,17 @@
 
 ## Active Task
 
-- **Branch:** `p0-t1/workspace-skeleton`
-- **Goal:** P0 task 1 — create the Rust workspace skeleton in `rs/` so `cargo run -p neoscope` succeeds.
-- **Scope:** `rs/Cargo.toml`; `rs/crates/core/`, `rs/crates/neoscope/`, `rs/crates/plugin-sdk/` (minimal library/binary stubs only); `rs/Cargo.lock`; ignore build output (`rs/target/`).
-- **Acceptance criteria:** `cargo run -p neoscope` succeeds and prints a skeleton banner; `cargo fmt --check` and `cargo clippy --workspace -- -D warnings` pass; no changes under `src/` or `plugins/` (Python app untouched); no unit tests added or run.
+- **Branch:** `p1-t1/bridge-spike`
+- **Goal:** P1 task 1 — prove the QML screen connection with a throwaway Qt Bridge for Rust experiment in `rs-spike/` (Roadmap D-04: Qt Bridge first, CXX-Qt only if any item fails).
+- **Scope:** `rs-spike/` (Qt Bridge spike) **plus, per Round 2 amendment below,** `rs-spike-cxxqt/` (CXX-Qt spike); spike QML and findings notes in each; read `src/ui/` and plugin `.qml` files as reference. Qt dev packages are an owner action — Programmer asks before any install (Roadmap rule 4).
+- **Acceptance criteria:** All six capabilities demonstrated in the spike: (1) QML window shows, (2) QML calls Rust, (3) Rust sends a signal to QML, (4) `image://theme/...` icons resolve, (5) a plugin `.qml` file loads, (6) an object is exposed as `backend`. Owner sees all six work (screen check passes only on owner confirmation). Findings note records the library + version, required Qt version, and any QML changes needed (D-04). If any item fails with Qt Bridge, record the failure evidence; CXX-Qt fallback becomes a follow-up task. `cargo fmt --check`/`clippy -D warnings` pass on spike code; no unit tests; `src/` and `plugins/` untouched.
 - **Unit tests:** not required
-- **Out of scope:** Per-plugin crates under `rs/plugins/<id>/` (created with each plugin in P4/P7, keeping this task reviewable in one pass); Qt bridge experiment (P1, includes owner Qt-tool install); any daemon/QML/settings behavior.
+- **Out of scope:** Integrating either bridge into the `rs/` workspace crates; P2+ settings/colors/apps work; changing production `src/ui/` QML.
+- **Round 2 amendment (2026-12-28):** Reviewer returned `CHANGES_REQUESTED` (Round 1): Qt Bridge spike proves 5/6 but cannot provide `image://theme/...`. Developer approved expanding this task to a CXX-Qt spike in `rs-spike-cxxqt/` on the same branch, proving at minimum capability 4 (ideally all six) before the D-04 decision is finalised.
 
 ## Backlog
 
-1. P1: prove the screen connection (`rs-spike/`, Qt Bridge then CXX-Qt), once P0-T01 is merged.
+1. P2: settings and colors (`kdeglobals`, colorschemes; fixes BUG-04, BUG-10), detailed once P1 records the D-04 bridge decision.
 
 ## Known Flakes
 
