@@ -20,6 +20,7 @@ version = "0.1.0"
 dependencies = [
  "neoscope-core",
  "neoscope-plugin-sdk",
+ "serde_json",
 ]
 
 [[package]]

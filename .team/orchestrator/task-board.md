@@ -4,16 +4,16 @@
 
 ## Active Task
 
-- **Branch:** `p2-t2/colorschemes-palette`
-- **Goal:** P2 task 2 — load builtin colorschemes and derive the system palette from `kdeglobals`, range-checked (fixes BUG-10; mirrors `src/backend/themes.py` + `palette.py`).
-- **Scope:** `rs/crates/core/` (new `palette` module; `paths` gains `schemes_dir`/`kdeglobals_path` with `NEO_SCOPE_KDEGLOBALS_PATH` test override); binary prints colorscheme names + effective KDE palette as the manual check.
-- **Acceptance criteria:** `cargo run -p neoscope` also prints `colorschemes=[...]` and the palette; owner manually checks: real `src/colorschemes/` lists its schemes, broken/non-object scheme files are skipped with a warning, missing scheme dir lists none; valid temp `kdeglobals` (via override path) maps Window/View/Selection colors + scheme name, out-of-range/non-numeric/short RGB values fall back per-field to defaults (BUG-10: 0..=255 enforced), missing file yields the default palette. `cargo fmt --check`/`clippy -D warnings` pass; no unit tests; `src/` untouched.
+- **Branch:** `p2-t3/apply-save-colorscheme`
+- **Goal:** P2 task 3 — apply/cycle the active colorscheme and save user settings safely, separated from defaults (fixes BUG-04; mirrors daemon `cycleColorscheme`/`currentPalette` semantics in `src/backend/daemon.py`).
+- **Scope:** `rs/crates/core/` (`config`: user-map load + atomic save via temp file + rename; `palette`: effective-palette selection + cycle helper); binary gains `--set-colorscheme <name>` and `--cycle-colorscheme [delta]` manual-check commands and prints the effective palette (kdeglobals when following the system, else the active scheme, else kdeglobals).
+- **Acceptance criteria:** Owner manually checks on temp `NEO_SCOPE_DIR` copies (never the real `src/config.json`): `--set-colorscheme solarized-glass` updates only `activeColorscheme` in the user file — original user/unknown/plugin keys preserved, no defaults injected, no temp-file leftovers; unknown scheme name errors without modifying the file; `--cycle-colorscheme` wraps around the sorted scheme list and sets `followSystem=false`; effective palette line follows `followSystem`/active scheme as Python does. `cargo fmt --check`/`clippy -D warnings` pass; no unit tests; `src/` untouched.
 - **Unit tests:** not required
-- **Out of scope:** Applying/cycling the active colorscheme and safe config saving (P2-T03, BUG-04); plugin-registered themes (P4); once-a-second kdeglobals polling (P6).
+- **Out of scope:** Daemon IPC/screen slots for palette switching (P5/P6); plugin-registered themes in the cycle list (P4); once-a-second kdeglobals re-read (P6); clap-based CLI (P5).
 
 ## Backlog
 
-1. P2-T03: apply/cycle colorscheme + safe saving separating user settings from defaults (BUG-04).
+1. P3: apps — index `.desktop` files, rank, launch without shell (BUG-05..BUG-08), detailed once P2-T03 merges.
 
 ## Known Flakes
 

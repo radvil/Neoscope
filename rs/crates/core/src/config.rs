@@ -168,3 +168,51 @@ fn coerce_int_or(value: &Value, default: i64, name: &str) -> i64 {
         }
     }
 }
+
+/// Load the user's own `config.json` object verbatim (only keys actually
+/// in the file). Missing file yields an empty map; an existing but
+/// unreadable/non-object file is an error so callers never clobber it.
+pub fn load_user_map(path: &Path) -> Result<Map<String, Value>, String> {
+    match std::fs::read_to_string(path) {
+        Ok(text) => match serde_json::from_str::<Value>(&text) {
+            Ok(Value::Object(map)) => Ok(map),
+            Ok(_) => Err(format!("{}: expected JSON object", path.display())),
+            Err(err) => Err(format!("{}: {err}", path.display())),
+        },
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(Map::new()),
+        Err(err) => Err(format!("{}: {err}", path.display())),
+    }
+}
+
+/// Save user settings atomically: write a temp file in the same directory
+/// and rename it over `path` (mirrors Python `save_config`, so a crash
+/// mid-write cannot corrupt `config.json`). Only the given map is written
+/// — defaults are never injected (BUG-04).
+pub fn save_user_map(path: &Path, map: &Map<String, Value>) -> Result<(), String> {
+    if let Some(parent) = path.parent() {
+        if !parent.as_os_str().is_empty() {
+            std::fs::create_dir_all(parent)
+                .map_err(|e| format!("cannot create {}: {e}", parent.display()))?;
+        }
+    }
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or_default();
+    let dir = path.parent().filter(|p| !p.as_os_str().is_empty());
+    let tmp_name = format!(".config-{}-{nanos}.tmp", std::process::id());
+    let tmp_path = dir.map_or_else(
+        || std::path::PathBuf::from(&tmp_name),
+        |d| d.join(&tmp_name),
+    );
+
+    let body = serde_json::to_string_pretty(&Value::Object(map.clone()))
+        .map_err(|e| format!("cannot serialize config: {e}"))?;
+    let write_result = std::fs::write(&tmp_path, format!("{body}\n"))
+        .and_then(|()| std::fs::rename(&tmp_path, path));
+    if let Err(err) = write_result {
+        let _ = std::fs::remove_file(&tmp_path);
+        return Err(format!("cannot save config {}: {err}", path.display()));
+    }
+    Ok(())
+}

@@ -1,8 +1,93 @@
+use neoscope_core::config::{load_user_map, save_user_map, Config};
+use neoscope_core::palette::{
+    cycle_colorscheme, effective_palette, load_builtin_themes, read_kde_palette,
+};
+use serde_json::{Map, Value};
+
 fn main() {
-    // P2-T01 manual check: load config.json (base dir from NEO_SCOPE_DIR,
-    // else ./src when present) and print the effective settings. Real
-    // daemon behaviour lands in later phases.
-    let cfg = neoscope_core::config::Config::load();
+    if let Err(err) = run() {
+        eprintln!("error: {err}");
+        std::process::exit(1);
+    }
+}
+
+fn run() -> Result<(), String> {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let schemes = load_builtin_themes(&neoscope_core::paths::schemes_dir());
+    let names: Vec<String> = schemes.keys().cloned().collect();
+
+    match args.as_slice() {
+        [] => {
+            let cfg = Config::load();
+            print_summary(&cfg, &schemes);
+        }
+        [cmd, name] if cmd == "--set-colorscheme" => {
+            let key = name.to_lowercase();
+            if !schemes.contains_key(&key) {
+                return Err(format!(
+                    "unknown colorscheme '{name}' (available: {})",
+                    names.join(",")
+                ));
+            }
+            save_user_change(|map| {
+                map.insert("activeColorscheme".to_string(), Value::String(key));
+            })?;
+            print_summary(&Config::load(), &schemes);
+        }
+        [cmd] if cmd == "--cycle-colorscheme" => cycle_and_print(&names, &schemes, 1),
+        [cmd, delta] if cmd == "--cycle-colorscheme" => {
+            let delta: i64 = delta
+                .parse()
+                .map_err(|_| format!("invalid cycle delta '{delta}'"))?;
+            cycle_and_print(&names, &schemes, delta);
+        }
+        _ => {
+            return Err(format!(
+                "usage: {} [--set-colorscheme <name> | --cycle-colorscheme [delta]]",
+                neoscope_core::PROGRAM_NAME
+            ));
+        }
+    }
+    Ok(())
+}
+
+fn cycle_and_print(
+    names: &[String],
+    schemes: &std::collections::BTreeMap<String, neoscope_core::palette::Palette>,
+    delta: i64,
+) {
+    let cfg = Config::load();
+    let Some(next) = cycle_colorscheme(names, &cfg.active_colorscheme, delta) else {
+        eprintln!("error: no colorschemes available to cycle");
+        std::process::exit(1);
+    };
+    if let Err(err) = save_user_change(|map| {
+        map.insert("followSystem".to_string(), Value::Bool(false));
+        map.insert("activeColorscheme".to_string(), Value::String(next));
+    }) {
+        eprintln!("error: {err}");
+        std::process::exit(1);
+    }
+    print_summary(&Config::load(), schemes);
+}
+
+/// Apply `change` to the user's own config map and save it atomically.
+/// Only keys already in the user's file (plus the change) are written —
+/// defaults are never injected (BUG-04).
+fn save_user_change<F>(change: F) -> Result<(), String>
+where
+    F: FnOnce(&mut Map<String, Value>),
+{
+    let path = neoscope_core::paths::config_path();
+    let mut map = load_user_map(&path)?;
+    change(&mut map);
+    save_user_map(&path, &map)
+}
+
+fn print_summary(
+    cfg: &Config,
+    schemes: &std::collections::BTreeMap<String, neoscope_core::palette::Palette>,
+) {
     println!("{} (Rust rewrite)", neoscope_core::PROGRAM_NAME);
     println!(
         "config: followSystem={} activeColorscheme={} bufferTimeoutMs={} maxResults={} \
@@ -19,11 +104,10 @@ fn main() {
     );
     println!("plugin api {}", neoscope_plugin_sdk::API_VERSION);
 
-    // P2-T02 manual check: builtin colorschemes + effective system palette.
-    let schemes = neoscope_core::palette::load_builtin_themes(&neoscope_core::paths::schemes_dir());
     let names: Vec<&str> = schemes.keys().map(String::as_str).collect();
     println!("colorschemes=[{}]", names.join(","));
-    let pal = neoscope_core::palette::read_kde_palette(&neoscope_core::paths::kdeglobals_path());
+    let kde = read_kde_palette(&neoscope_core::paths::kdeglobals_path());
+    let pal = effective_palette(cfg, schemes, &kde);
     println!(
         "palette: name={} bg={} surface={} fg={} muted={} accent={} border={}",
         pal.name, pal.bg, pal.surface, pal.fg, pal.muted, pal.accent, pal.border

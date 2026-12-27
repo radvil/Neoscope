@@ -11,18 +11,19 @@
 
 ## Recent Changes Summary
 
-**Branch:** `p2-t2/colorschemes-palette`
+**Branch:** `p2-t3/apply-save-colorscheme`
 **Round:** 1
 
 ### Contract Compliance
 
-- Project Contract is `none`; work follows PROJECT.md Rules for the Programmer, Roadmap P2-T02 scope on the task board, and the no-unit-tests decision (`reviewer.unitTests` disabled). Testing policy is `shared`, so fmt/clippy/build/run checks are permitted; the Reviewer still decides approval (separate session — no self-review). Behaviour mirrors `src/backend/themes.py`/`palette.py`/`paths.py` (code wins), except BUG-10: kdeglobals RGB components are range-checked 0..=255 instead of Python's unchecked formatting.
+- Project Contract is `none`; work follows PROJECT.md Rules for the Programmer, Roadmap P2-T03 scope on the task board, and the no-unit-tests decision (`reviewer.unitTests` disabled). Testing policy is `shared`, so fmt/clippy/build/run checks are permitted; the Reviewer still decides approval (separate session — no self-review). Semantics mirror `src/backend/daemon.py` (`currentPalette`, `cycleColorscheme`) and `config.py` atomic save, with the BUG-04 fix: only the user's own keys are written back, defaults are never injected into `config.json`.
 
 ### Changes
 
-- Added `neoscope-core::palette`: `Palette` (7 screen fields + preserved extras), built-in `default_palette`, `load_builtin_themes` (JSON files keyed by lowercase stem, broken/non-object skipped with warning, mirroring `themes.py`), and `read_kde_palette` (kdeglobals `Colors:Window/View/Selection` mapping + scheme name, mirroring `palette.py`, with BUG-10 range check 0..=255 per component and per-field fallbacks). `paths` gained `schemes_dir` and `kdeglobals_path` (with `NEO_SCOPE_KDEGLOBALS_PATH` override for manual checks). Binary now also prints `colorschemes=[...]` and the effective palette. `rs/Cargo.lock` unchanged (no new deps). No changes to `src/`.
+- `neoscope-core::config`: `load_user_map` (verbatim user keys; existing-but-broken file is an error so saves never clobber it) and `save_user_map` (atomic temp-file + rename in the same directory, temp cleaned up on error; only the given map is written — defaults never injected, BUG-04). `neoscope-core::palette`: `effective_palette` (system when following, else active scheme, else system — mirroring `currentPalette`) and `cycle_colorscheme` (wrapping index over sorted names, unknown current starts at 0 — mirroring `cycleColorscheme`).
+- Binary gains manual-check commands `--set-colorscheme <name>` (validates against loaded schemes; unknown name errors without touching the file) and `--cycle-colorscheme [delta]` (sets `followSystem=false` + next scheme), and the palette line now prints the effective palette. Direct `serde_json` dep for the binary crate; `rs/Cargo.lock` updated. No changes to `src/`.
 
 ### Notes for the Reviewer
 
-- Verification (shared policy, no unit tests run): `cargo fmt --check --all` passes; `cargo clippy --workspace -- -D warnings` passes. Manual runs: real dirs -> `colorschemes=[catppuccin,solarized-glass,tokyonight]`, palette `name=TintedNobara bg=#121212 surface=#1e1e1e fg=#dfdfdf muted=#696969 accent=#6c54aa border=#6c54aa`; temp scheme dir (good + broken + array JSON) -> only `good` listed, two skip warnings; temp kdeglobals valid+out-of-range -> `name=BreezeDark bg=#fafbfc surface=#fafbfc` with fg/accent/border falling back to defaults (300/999 rejected, BUG-10 fixed); missing kdeglobals -> default palette. Owner to eyeball the same runs at try-out.
-- Deviations: minimal hand INI parser (later duplicates win, unlike configparser strict mode) — not exercised by the checks; `NEO_SCOPE_KDEGLOBALS_PATH` override is new vs Python (testability only, production default is the real file).
+- Verification (shared policy, no unit tests run): `cargo fmt --check --all` passes; `cargo clippy --workspace -- -D warnings` passes. Manual runs on a temp `NEO_SCOPE_DIR` copy (schemes copied from `src/colorschemes/`, config `{activeColorscheme:tokyonight, customKey:42, plugins:{emoji}}`): `--set-colorscheme solarized-glass` -> file keeps exactly the original keys with the new active name (no `bufferTimeoutMs`/`maxResults`/`followSystem` injected, no `.config-*.tmp` leftovers); `--cycle-colorscheme` -> `followSystem:false` + `tokyonight`, again -> wraps to `catppuccin`, effective palette switches to scheme colors; `--set-colorscheme nope` -> error exit 1, file unchanged; `followSystem:true` -> palette is the system/kde default. Owner to eyeball the same runs at try-out (never against real `src/config.json`).
+- Note: `--set-colorscheme` intentionally does not touch `followSystem` (only cycling does, as in Python's daemon); the printed palette therefore stays system-driven until a cycle or explicit follow change.

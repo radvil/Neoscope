@@ -169,6 +169,40 @@ pub fn read_kde_palette(path: &Path) -> Palette {
     pal
 }
 
+/// The palette the screen should show, mirroring Python `currentPalette`:
+/// the system (kdeglobals) palette when following the system, otherwise
+/// the active colorscheme, falling back to the system palette when the
+/// active name is unknown.
+pub fn effective_palette(
+    cfg: &crate::config::Config,
+    schemes: &BTreeMap<String, Palette>,
+    kde: &Palette,
+) -> Palette {
+    if cfg.follow_system {
+        return kde.clone();
+    }
+    schemes
+        .get(&cfg.active_colorscheme.to_lowercase())
+        .cloned()
+        .unwrap_or_else(|| kde.clone())
+}
+
+/// Next colorscheme name when cycling by `delta` over `names` (sorted
+/// registry keys), mirroring Python `cycleColorscheme`: an unknown
+/// current name starts from index 0. Wraps around; `None` when empty.
+pub fn cycle_colorscheme(names: &[String], current: &str, delta: i64) -> Option<String> {
+    if names.is_empty() {
+        return None;
+    }
+    let current = current.to_lowercase();
+    let idx = names
+        .iter()
+        .position(|n| n.to_lowercase() == current)
+        .map_or(0, |i| i as i64);
+    let next = (idx + delta).rem_euclid(names.len() as i64);
+    Some(names[next as usize].clone())
+}
+
 fn get<'a>(entries: &'a [(String, String, String)], section: &str, key: &str) -> Option<&'a str> {
     entries
         .iter()
