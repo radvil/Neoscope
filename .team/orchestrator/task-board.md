@@ -4,17 +4,18 @@
 
 ## Active Task
 
-- **Branch:** `p3-t3/launch-app`
-- **Goal:** P3 task 3 — launch desktop apps without a shell, respecting `Terminal=true`.
-- **Scope:** `rs/crates/core/src/apps.rs` add launch helper(s) that spawn `exec_tokens` directly (no shell) and, for `Terminal=true`, wrap with a terminal emulator (`$TERMINAL` or common fallback, `-e`/`--` argv form). Binary gains a manual-check command that launches a harmless temp `.desktop` entry (no real app side effects).
-- **Acceptance criteria:** Manual check with harmless temp entries: non-terminal entry spawns directly (e.g. writes a marker file / runs `/usr/bin/true`) with no shell interpretation; Terminal=true path selects a terminal wrapper argv (verifiable via dry-run/printed argv) and does not use a shell; missing/invalid command returns an error. `cargo fmt --check`/`clippy -D warnings` pass; no unit tests; `src/` untouched.
+- **Branch:** `p4-t1/plugin-protocol-doc`
+- **Goal:** P4 task 1 — write the concrete plugin protocol document from Roadmap section 5 for owner approval (no code).
+- **Scope:** `docs/rewrite/plugin-protocol.md` (new): manifest fields/api version, discovery/precedence, JSONL request/response envelope, methods/params/results, timeouts/error/restart rules, daemon IPC env/commands available to plugins, and explicit non-goals/compatibility notes (Python plugins not supported). Keep consistent with Audit + Roadmap section 5.
+- **Acceptance criteria:** Document exists at `docs/rewrite/plugin-protocol.md`, covers every item named in Roadmap section 5, and is clear enough for implementation tasks; owner approves it before P4 code tasks proceed. No code changes; `src/` untouched.
 - **Unit tests:** not required
-- **Out of scope:** Daemon/UI launch wiring (P5/P6); plugin actions; desktop actions (`Desktop Action` entries); %f/%u field substitution beyond existing stripping.
+- **Out of scope:** Any Rust implementation, plugin host, SDK code, or plugin ports.
 
 ## Backlog
 
-1. P4-T01: plugin manifest loading/validation (detailed when started).
-2. P4-T02: built-in plugins port + `plugins.<id>.enabled` config gate.
+1. P4-T02: plugin manifest discovery/loading/validation in core (`plugin.json`, precedence, enabled gate).
+2. P4-T03: plugin host process + JSONL protocol + `plugin-sdk` + calculator as first plugin (needs protocol approval).
+3. P4-T04: plugin build/copy script for dev plugin folder.
 
 ## Known Flakes
 
@@ -39,3 +40,4 @@
 | 2026-12-28 | D-04 decided by P1-T01: CXX-Qt adopted (Qt Bridge fails `image://theme/`; CXX-Qt spike 6/6). Roadmap D-04 row updated. |
 | 2026-12-28 | P2 split: T01 config loading, T02 colorschemes/kdeglobals (BUG-10), T03 apply/cycle + safe saving (BUG-04). |
 | 2026-12-28 | Developer said "Approved, pls continue" for P2-T01; this session committed (`6605961`) and merged to `main` fast-forward under the standing in-session merge allowance, then started P2-T02. |
+| 2026-12-28 | Packaging/layout adjustment (owner-confirmed): repo-root `plugins/` (currently theme-* extras) is legacy and stays untouched until P9 cleanup; new shipped optional plugins for the Rust version live under `./extras/` (not `./plugins/`). User override dir remains `~/.config/neoscope/plugins/`. For dev testing, new `./extras` may be linked/copied into `~/.config/neoscope/plugins/`. `rs/plugins/<id>/` remains Rust plugin crate source, distinct from shipped runtime plugin folders. |
