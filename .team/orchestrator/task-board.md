@@ -4,18 +4,18 @@
 
 ## Active Task
 
-- **Branch:** `p4-t3/plugin-host-sdk`
-- **Goal:** P4 task 3 — minimal plugin SDK + JSONL host process runner (init/search/shutdown) with timeout/isolation basics, proven by a temp fake plugin.
-- **Scope:** `rs/crates/plugin-sdk/` add protocol v4 JSONL message types/helpers (request/response envelopes, decode/encode line). `rs/crates/core/` add host module to spawn a plugin `exec` (cwd=plugin dir, no shell), send `init`, call `search`, and `shutdown`; enforce per-request timeout and treat bad/late/crashed plugin as isolated error (no daemon/core panic). Binary gains manual check (e.g. `--plugin-search <id> <query>`) using discovered plugins.
-- **Acceptance criteria:** Manual check with a temp fake plugin executable (prints JSONL responses) proves init+search+shutdown round trip over stdio and returns search items; a hanging/bad-exit plugin returns an error for that call without crashing the CLI; `cargo fmt --check`/`clippy -D warnings` pass; no unit tests; `src/` untouched.
+- **Branch:** `p4-t4/calculator-plugin`
+- **Goal:** P4 task 4 — port calculator as a Rust plugin (api v4, JSONL) and verify it through the host.
+- **Scope:** `rs/plugins/calculator/` crate (workspace member) using `neoscope-plugin-sdk` JSONL loop; implements calculator search behavior (implicit math expr / explicit `=` or `calc ` prefix; whitelist-safe eval; returns result item). Add `extras/calculator/plugin.json` (api 4, exec points to built binary name). Manual check via `--plugin-search calculator "2+2"` (and a few cases from Audit).
+- **Acceptance criteria:** Manual host check shows calculator rows pass through protocol: `2+2` -> `4`, `sqrt(16)` -> `4`, `10%3` -> `1`, `2^8` -> `256`, `=42` -> `42`, `calc 3*3` -> `9`; plain `hello`/`42` do not trigger. `cargo fmt --check`/`clippy -D warnings` pass; no unit tests; `src/` untouched.
 - **Unit tests:** not required
-- **Out of scope:** Calculator plugin port (P4-T04); build/copy script (P4-T05); daemon IPC wiring/P5; activate/action/command methods beyond minimal struct support; restart/backoff policy tuning.
+- **Out of scope:** Clipboard activation action (P7 plugin behavior / needs daemon action wiring); build/copy script (P4-T05); full Audit edge-case parity beyond core cases.
 
 ## Backlog
 
-1. P4-T04: calculator plugin (Rust, uses plugin-sdk) + protocol search check (`2+2` -> `4`, etc.).
-2. P4-T05: build/copy script for dev plugin folder (`./extras/` / `~/.config/neoscope/plugins/` dev link).
-3. P5-T01: daemon IPC/CLI command surface (detailed when started).
+1. P4-T05: build/copy script for dev plugin folder (`./extras/` / `~/.config/neoscope/plugins/` dev link).
+2. P5-T01: daemon IPC/CLI command surface (detailed when started).
+3. P5-T02: daemon/plugin host integration.
 
 ## Known Flakes
 
