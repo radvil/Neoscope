@@ -1,0 +1,16 @@
+{
+  "id": "window",
+  "name": "Window Switcher",
+  "version": "1.0.0",
+  "api": 4,
+  "enabled": true,
+  "description": "Find and focus open windows: /w, /win, /window (KWin WindowsRunner over D-Bus via busctl; KDE Plasma only; dormant elsewhere). Enter focuses the window.",
+  "icon": "window.svg",
+  "searchBarIcon": "window.svg",
+  "showWhen": "always",
+  "exec": "window",
+  "commandPrefixes": ["/w ", "/win ", "/window ", "/w:", "/win:", "/window:"],
+  "options": {
+    "limit": 8
+  }
+}
