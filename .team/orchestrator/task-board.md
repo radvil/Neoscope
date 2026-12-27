@@ -4,19 +4,20 @@
 
 ## Active Task
 
-- **Branch:** `p7-t2/youtube-plugin`
-- **Goal:** P7 task 2 — port `youtube` web-search plugin as Rust extra plugin (search + activate, private mode).
-- **Scope:** New Rust plugin crate + `extras/youtube/plugin.json` implementing v4 JSONL `init/search/activate/shutdown`; open YouTube results URL in default browser, Alt/secondary opens private window (best-effort browser flag detection like Python/google). No QML slot port in this task except manifest/icon copy as needed.
-- **Acceptance criteria:** `cargo fmt --check`/`clippy -D warnings` pass. Manual owner check (temp runtime/extras, safe fake-browser dry-run): plugin returns "Search YouTube for ..." result; activate builds correct URL/argv logic (normal + private). `src/` unchanged; no unit tests.
+- **Branch:** `p7-t3/emoji-plugin`
+- **Goal:** P7 task 3 — port `emoji` picker plugin as Rust extra plugin (prefix-triggered search + copy activate).
+- **Scope:** New Rust plugin crate + `extras/emoji/plugin.json` implementing v4 JSONL `init/search/activate/shutdown`. Trigger on `emoji <words>` and `:<shortcode>` (same as Python). Build in-memory emoji index from Unicode ranges/aliases at startup (no network/bundled data file). Enter copies emoji char; Alt+Enter copies `:shortcode:` (use safe clipboard command detection like wl-copy/xclip/xsel; no destructive commands). No QML slot port.
+- **Acceptance criteria:** `cargo fmt --check`/`clippy -D warnings` pass. Manual owner check (temp runtime/extras): `/emoji smile` or `:rocket` returns emoji results; Enter copies emoji and Alt+Enter copies shortcode (safe clipboard/tooling check). `src/` unchanged; no unit tests.
 - **Unit tests:** not required
-- **Out of scope:** emoji plugin (next), plugin QML searchbar slot, clipboard/color/tmux extras, real destructive/system actions.
+- **Out of scope:** ZWJ sequences, plugin QML searchbar slot/prefix icon, clipboard plugin (extra), converter/window/audio/theme/commandline/qmlslot-demo.
 
 ## Backlog
 
-1. P7-T03: emoji plugin (names differ in Rust crate; show owner examples before choosing).
-2. P7-T04+: converter/window/audio/theme/commandline/qmlslot-demo per roadmap; `clipboard`, `color`, `tmux` as extras (optional).
-3. P8: theme plugin data model / apply wallpaper+neovim reload.
-4. P9: switchover (owner approval required).
+1. P7-T04: converter plugin.
+2. P7-T05+: window/audio/theme/commandline/qmlslot-demo per roadmap; `clipboard`, `color`, `tmux` as extras (optional).
+3. UX follow-up: plugin result ranking/prefix suppression (e.g. google matching `/yt ...`) and Rust GUI plugin searchbar-slot/prefix-icon support.
+4. P8: theme plugin data model / apply wallpaper+neovim reload.
+5. P9: switchover (owner approval required).
 
 ## Known Flakes
 
