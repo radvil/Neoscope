@@ -3,6 +3,7 @@ members = [
     "crates/core",
     "crates/neoscope",
     "crates/plugin-sdk",
+    "plugins/calculator",
 ]
 resolver = "2"
 

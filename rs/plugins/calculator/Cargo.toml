@@ -1,0 +1,12 @@
+[package]
+name = "neoscope-plugin-calculator"
+version.workspace = true
+edition.workspace = true
+
+[[bin]]
+name = "calculator"
+path = "src/main.rs"
+
+[dependencies]
+neoscope-plugin-sdk = { path = "../../crates/plugin-sdk" }
+serde_json = "1"
