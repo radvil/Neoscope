@@ -1,4 +1,5 @@
 mod bridge;
+mod ipc_bridge;
 
 use std::ffi::c_void;
 use std::path::PathBuf;

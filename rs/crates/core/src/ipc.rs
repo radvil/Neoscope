@@ -130,6 +130,8 @@ impl DaemonState {
                             "title": app.name,
                             "subtitle": app.exec,
                             "icon": app.icon,
+                            "searchBarIcon": "",
+                            "uiSlot": "",
                             "payload": {"exec": app.exec, "terminal": app.terminal}
                         })
                     })

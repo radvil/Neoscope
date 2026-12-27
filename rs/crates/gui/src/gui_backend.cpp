@@ -2,15 +2,24 @@
 
 #include <QColor>
 #include <QDebug>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QQmlContext>
 #include <QTimer>
+
+extern "C" {
+char *neoscope_gui_search(const char *query);
+bool neoscope_gui_launch(const char *exec, bool terminal);
+void neoscope_gui_free_string(char *s);
+}
 
 GuiBackend::GuiBackend(QObject *parent)
     : QObject(parent)
     , m_searchPosition(QStringLiteral("center"))
     , m_maxVisibleRows(6)
 {
-    // P6-T01 stub: show window on startup for manual verification.
+    // P6-T02: show on startup for manual check (daemon-driven visibility comes later).
     QTimer::singleShot(0, this, [this]() {
         Q_EMIT visibilityChanged(true);
     });
@@ -50,8 +59,19 @@ QVariantMap GuiBackend::uiSlotForResult(const QVariantMap &result, const QString
 
 QVariantList GuiBackend::search(const QString &text) const
 {
-    Q_UNUSED(text);
-    return {};
+    const QByteArray q = text.toUtf8();
+    char *json = neoscope_gui_search(q.constData());
+    if (json == nullptr) {
+        return {};
+    }
+    const QByteArray bytes(json);
+    neoscope_gui_free_string(json);
+
+    const QJsonDocument doc = QJsonDocument::fromJson(bytes);
+    if (!doc.isArray()) {
+        return {};
+    }
+    return doc.array().toVariantList();
 }
 
 QString GuiBackend::keybindingAction(const QVariantMap &result, const QString &combo) const
@@ -70,13 +90,27 @@ bool GuiBackend::activateAction(const QVariantMap &result, const QString &action
 
 void GuiBackend::notifyHidden()
 {
-    qInfo() << "neoscope-gui: notifyHidden (stub)";
+    qInfo() << "neoscope-gui: notifyHidden";
 }
 
 void GuiBackend::launchResult(const QVariantMap &result, bool secondary) const
 {
     Q_UNUSED(secondary);
-    qInfo() << "neoscope-gui: launchResult (stub)" << result.value(QStringLiteral("title")).toString();
+    const QVariantMap payload = result.value(QStringLiteral("payload")).toMap();
+    const QString exec = payload.value(QStringLiteral("exec")).toString();
+    const bool terminal = payload.value(QStringLiteral("terminal")).toBool();
+    if (exec.trimmed().isEmpty()) {
+        qInfo() << "neoscope-gui: launchResult missing exec";
+        return;
+    }
+    const QByteArray execBytes = exec.toUtf8();
+    const bool ok = neoscope_gui_launch(execBytes.constData(), terminal);
+    if (ok) {
+        // Match Python behavior: hide after launch.
+        Q_EMIT const_cast<GuiBackend *>(this)->visibilityChanged(false);
+    } else {
+        qWarning() << "neoscope-gui: launch failed for" << exec;
+    }
 }
 
 void GuiBackend::cycleColorscheme(int delta)
@@ -85,7 +119,6 @@ void GuiBackend::cycleColorscheme(int delta)
     qInfo() << "neoscope-gui: cycleColorscheme (stub)";
     Q_EMIT const_cast<GuiBackend *>(this)->paletteChanged();
 }
-
 
 extern "C" GuiBackend *create_gui_backend()
 {
