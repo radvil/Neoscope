@@ -155,6 +155,15 @@ impl DaemonState {
                     Err(e) => json!({"ok": false, "error": e}),
                 }
             }
+            "reload_config" | "reload" => {
+                self.apps = apps::load_desktop_apps();
+                json!({"ok": true, "reloaded": true, "apps": self.apps.len()})
+            }
+            "clear_cache" => {
+                // No persistent plugin caches yet; rebuild app index.
+                self.apps = apps::load_desktop_apps();
+                json!({"ok": true, "cleared": [], "apps": self.apps.len()})
+            }
             _ => json!({"ok": false, "error": format!("unknown cmd: {cmd}")}),
         }
     }

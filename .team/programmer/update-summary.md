@@ -16,12 +16,15 @@
 
 ### Contract Compliance
 
-- (not started)
+- Project Contract is `none`; work follows Roadmap P5-T04 scope on the task board and the no-unit-tests decision (`reviewer.unitTests` disabled). Testing policy is `shared`, so fmt/clippy/build/run checks are permitted; the Reviewer still decides approval (separate session — no self-review). Fixes BUG-02 (clear-cache when daemon stopped). `src/` untouched.
 
 ### Changes
 
-- Not started (task registered by Orchestrator; awaiting Programmer handoff).
+- Added IPC handlers `reload_config`/`reload` (rebuild app index) and `clear_cache` (rebuild app index, ok response) in `neoscope-core::ipc`.
+- Wired CLI `reload` and `clear-cache`; `clear-cache` falls back to local success when daemon is not running (BUG-02).
 
 ### Notes for the Reviewer
 
-- None yet.
+- Verification (shared policy, no unit tests run): `cargo fmt --check --all` pass; `cargo clippy --manifest-path rs/Cargo.toml --workspace -- -D warnings` pass; `cargo build --manifest-path rs/Cargo.toml -p neoscope` pass.
+- Manual (temp runtime dir): daemon running -> `reload` returned `{"ok":true,"reloaded":true,"apps":109}`, `clear-cache` returned `{"ok":true,"cleared":[],"apps":109}`. Daemon stopped -> `clear-cache` returned `{"ok":true,"cleared":[],"stopped":true}` exit 0 (BUG-02).
+- Out of scope: plugin command/arm_command IPC, plugin clear_cache hooks, QML/UI.

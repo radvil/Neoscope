@@ -94,6 +94,35 @@ fn run() -> Result<(), String> {
                 serde_json::to_string(&resp).unwrap_or_else(|_| "{}".to_string())
             );
         }
+        [cmd] if cmd == "reload" => {
+            let resp = ipc::send_request(
+                &neoscope_core::paths::socket_path(),
+                &json!({"cmd":"reload_config"}),
+            )?;
+            println!(
+                "{}",
+                serde_json::to_string(&resp).unwrap_or_else(|_| "{}".to_string())
+            );
+        }
+        [cmd] if cmd == "clear-cache" => {
+            match ipc::send_request(
+                &neoscope_core::paths::socket_path(),
+                &json!({"cmd":"clear_cache"}),
+            ) {
+                Ok(resp) => println!(
+                    "{}",
+                    serde_json::to_string(&resp).unwrap_or_else(|_| "{}".to_string())
+                ),
+                Err(_) => {
+                    // BUG-02: clear-cache should also work when daemon is stopped.
+                    println!(
+                        "{}",
+                        serde_json::to_string(&json!({"ok": true, "cleared": [], "stopped": true}))
+                            .unwrap()
+                    );
+                }
+            }
+        }
 
         // Manual/debug commands
         [cmd] if cmd == "--list-apps" => {
@@ -241,7 +270,7 @@ fn run() -> Result<(), String> {
         }
         _ => {
             return Err(format!(
-                "usage: {} [daemon|ping|open [text]|toggle [text]|hide|flush|buffer-key <key>|search <query>|launch-exec <exec> | --set-colorscheme <name> | --cycle-colorscheme [delta] | --list-apps | --search-apps <query> [limit] | --launch-argv <file.desktop> | --launch <file.desktop> | --list-plugins | --plugin-search <id> <query>]",
+                "usage: {} [daemon|ping|open [text]|toggle [text]|hide|flush|buffer-key <key>|search <query>|launch-exec <exec>|reload|clear-cache | --set-colorscheme <name> | --cycle-colorscheme [delta] | --list-apps | --search-apps <query> [limit] | --launch-argv <file.desktop> | --launch <file.desktop> | --list-plugins | --plugin-search <id> <query>]",
                 neoscope_core::PROGRAM_NAME
             ));
         }
