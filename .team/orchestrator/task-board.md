@@ -4,18 +4,20 @@
 
 ## Active Task
 
-- **Branch:** `p5-t6/daemon-plugin-search`
-- **Goal:** P5 task 6 — integrate plugin host into daemon search (apps + plugin results).
-- **Scope:** daemon loads plugin manifests and runs search-capable plugins via JSONL host for IPC `search` (append plugin results after app results; respect showWhen/disabled; isolate plugin errors). Manual check with calculator plugin in temp extras.
-- **Acceptance criteria:** Manual check: daemon with calculator plugin available returns app results plus calculator result for `2+2`; plugin failure/hang does not crash daemon; `search` with no plugin match still returns app results. `cargo fmt --check`/`clippy -D warnings` pass; no unit tests; `src/` untouched.
+- **Branch:** `p6-t1/qml-shell`
+- **Goal:** P6 task 1 — CXX-Qt GUI shell that loads existing `src/ui/Main.qml` with a stub `backend` context property and `image://theme/` provider (no daemon wiring yet).
+- **Scope:** New Rust GUI crate/binary in `rs/` (CXX-Qt) that: loads `src/ui/Main.qml` from filesystem; registers `image://theme/` image provider; exposes `backend` context property implementing the QML-used API as safe stubs (signals `paletteChanged/visibilityChanged/queryInjected`; methods/properties `searchPosition`, `maxVisibleRows`, `currentPalette`, `uiSlotForResult`, `search`, `keybindingAction`, `activateAction`, `notifyHidden`, `launchResult`, `cycleColorscheme`). No live daemon/socket integration.
+- **Acceptance criteria:** `cargo fmt --check`/`cargo clippy --workspace -- -D warnings` pass (or workspace builds with the new crate). Manual owner check: GUI launches and shows the overlay window from `src/ui/Main.qml` without QML errors; Esc closes/hides; icons resolve via `image://theme/` (at least non-crashing). `src/` unchanged; no unit tests.
 - **Unit tests:** not required
-- **Out of scope:** command registry/action activation, QML/UI, plugin restart/backoff tuning, non-calculator plugin ports.
+- **Out of scope:** Daemon IPC wiring, real app/plugin search results, launch/activate actions, config/palette live reload, plugin QML slots data, Python/UI file changes.
 
 ## Backlog
 
-1. P6: connect QML screen (CXX-Qt).
-2. P7: port remaining plugins.
-3. P8: theme plugin data model / apply wallpaper+neovim reload.
+1. P6-T02: wire GUI backend to rs daemon (search/launch/open/hide/buffer flush) over neoscope-rs.sock.
+2. P6-T03: wire palette/config/layout/cycle-colorscheme and kdeglobals watch.
+3. P6-T04: plugin QML slot/context parity and action handling.
+4. P7: port remaining plugins.
+5. P8: theme plugin data model / apply wallpaper+neovim reload.
 
 ## Known Flakes
 
