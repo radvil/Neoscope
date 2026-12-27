@@ -46,6 +46,24 @@ fn run() -> Result<(), String> {
                 println!("match: {} name={:?} exec={:?}", app.id, app.name, app.exec);
             }
         }
+        [cmd, file] if cmd == "--launch-argv" => {
+            let path = std::path::PathBuf::from(file);
+            let entry = neoscope_core::apps::load_entry_from_file(&path)
+                .ok_or_else(|| format!("cannot load launchable desktop entry: {file}"))?;
+            let argv = neoscope_core::apps::launch_argv(&entry)?;
+            println!("terminal={}", entry.terminal);
+            println!("argv={argv:?}");
+        }
+        [cmd, file] if cmd == "--launch" => {
+            let path = std::path::PathBuf::from(file);
+            let entry = neoscope_core::apps::load_entry_from_file(&path)
+                .ok_or_else(|| format!("cannot load launchable desktop entry: {file}"))?;
+            let argv = neoscope_core::apps::launch_argv(&entry)?;
+            println!("terminal={}", entry.terminal);
+            println!("argv={argv:?}");
+            let child = neoscope_core::apps::launch_entry(&entry)?;
+            println!("pid={}", child.id());
+        }
         [] => {
             let cfg = Config::load();
             print_summary(&cfg, &schemes);
@@ -72,7 +90,7 @@ fn run() -> Result<(), String> {
         }
         _ => {
             return Err(format!(
-                "usage: {} [--set-colorscheme <name> | --cycle-colorscheme [delta] | --list-apps | --search-apps <query> [limit]]",
+                "usage: {} [--set-colorscheme <name> | --cycle-colorscheme [delta] | --list-apps | --search-apps <query> [limit] | --launch-argv <file.desktop> | --launch <file.desktop>]",
                 neoscope_core::PROGRAM_NAME
             ));
         }

@@ -4,16 +4,17 @@
 
 ## Active Task
 
-- **Branch:** `p3-t2/app-ranking`
-- **Goal:** P3 task 2 — rank/search indexed apps by query (name starts-with > name contains > command contains), mirroring `Backend.search` app-ranking in `src/backend/daemon.py`.
-- **Scope:** `rs/crates/core/src/apps.rs` add `search_apps(apps, query, limit)` (case-insensitive match on trimmed query; empty query -> empty; sort by score then lowercase name; limit); binary gains `--search-apps <query> [limit]` manual check.
-- **Acceptance criteria:** Manual check on a temp/controlled app set shows: "fi" ranks name-starts-with before name-contains before exec-contains; tie within same score is by lowercase name; empty/whitespace query returns no results; limit is respected. Real dirs: `--search-apps firefox` (or similar installed app) returns sensible ordered matches without crashing. `cargo fmt --check`/`clippy -D warnings` pass; no unit tests; `src/` untouched.
+- **Branch:** `p3-t3/launch-app`
+- **Goal:** P3 task 3 — launch desktop apps without a shell, respecting `Terminal=true`.
+- **Scope:** `rs/crates/core/src/apps.rs` add launch helper(s) that spawn `exec_tokens` directly (no shell) and, for `Terminal=true`, wrap with a terminal emulator (`$TERMINAL` or common fallback, `-e`/`--` argv form). Binary gains a manual-check command that launches a harmless temp `.desktop` entry (no real app side effects).
+- **Acceptance criteria:** Manual check with harmless temp entries: non-terminal entry spawns directly (e.g. writes a marker file / runs `/usr/bin/true`) with no shell interpretation; Terminal=true path selects a terminal wrapper argv (verifiable via dry-run/printed argv) and does not use a shell; missing/invalid command returns an error. `cargo fmt --check`/`clippy -D warnings` pass; no unit tests; `src/` untouched.
 - **Unit tests:** not required
-- **Out of scope:** Plugin search providers / command listing (P4/P5); launching (P3-T03); fuzzy matching; icon resolution (P6).
+- **Out of scope:** Daemon/UI launch wiring (P5/P6); plugin actions; desktop actions (`Desktop Action` entries); %f/%u field substitution beyond existing stripping.
 
 ## Backlog
 
-1. P3-T03: launch apps without a shell (respect `Terminal`); manual check only against harmless temp entries.
+1. P4-T01: plugin manifest loading/validation (detailed when started).
+2. P4-T02: built-in plugins port + `plugins.<id>.enabled` config gate.
 
 ## Known Flakes
 

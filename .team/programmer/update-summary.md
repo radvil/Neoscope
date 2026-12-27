@@ -11,20 +11,22 @@
 
 ## Recent Changes Summary
 
-**Branch:** `p3-t2/app-ranking`
+**Branch:** `p3-t3/launch-app`
 **Round:** 1
 
 ### Contract Compliance
 
-- Project Contract is `none`; work follows PROJECT.md Rules for the Programmer, Roadmap P3-T02 scope on the task board, and the no-unit-tests decision (`reviewer.unitTests` disabled). Testing policy is `shared`, so fmt/clippy/build/run checks are permitted; the Reviewer still decides approval (separate session — no self-review). Ranking semantics mirror `Backend.search` app-ranking in `src/backend/daemon.py` (name starts-with > name contains > exec contains; tie by lowercase name; empty query -> empty; limit).
+- Project Contract is `none`; work follows PROJECT.md Rules for the Programmer, Roadmap P3-T03 scope on the task board, and the no-unit-tests decision (`reviewer.unitTests` disabled). Testing policy is `shared`, so fmt/clippy/build/run checks are permitted; the Reviewer still decides approval (separate session — no self-review). Launch is shell-free (direct `Command` argv), unlike Python's stringly `launch(cmd)`; `Terminal=true` is respected (improvement over Python, which ignored it).
 
 ### Changes
 
-- Added `neoscope_core::apps::search_apps(apps, query, limit)` mirroring `Backend.search` app-ranking: trimmed case-insensitive query; empty/whitespace or `limit==0` -> empty; score 0 name starts-with, 1 name contains, 2 exec contains; sort by score then lowercase name; returns top `limit`.
-- Binary gained `--search-apps <query> [limit]` manual check (prints `matches=` + ranked entries). No changes to `src/`.
+- Added `apps::load_entry_from_file` (single `.desktop` loader, no XDG dedup) for manual checks.
+- Added `apps::launch_argv` (shell-free argv; `Terminal=true` wraps with terminal emulator via `$TERMINAL` or common fallback; `gnome-terminal/kgx` use `--`, `xdg-terminal-exec` passes command directly, others use `-e`) and `apps::launch_entry` (spawns detached, no shell, new process group).
+- Binary gained `--launch-argv <file.desktop>` (dry-run) and `--launch <file.desktop>` (spawn) manual checks. No changes to `src/`.
 
 ### Notes for the Reviewer
 
 - Verification (shared policy, no unit tests run): `cargo fmt --check --all` pass; `cargo clippy --manifest-path rs/Cargo.toml --workspace -- -D warnings` pass; `cargo build --manifest-path rs/Cargo.toml` pass.
-- Manual (controlled temp XDG tree): `--search-apps fi` -> `Fia, Fig, Finder` (all starts-with, tie by lowercase name), then `Wifi Settings` (name contains), then `Ztool` (exec contains `fixme`) = 5 matches in expected order. `--search-apps fi 2` -> first 2 only (limit respected). `--search-apps "   "` -> `matches=0`. `--search-apps zzz` -> `matches=0`.
-- Manual (real dirs): `--search-apps fire 5` -> `Firefox` then `Firewall` (both starts-with, tie-broken by lowercase name), no crash. Owner can eyeball on their machine.
+- Manual (harmless temp `/tmp/opencode/p3t3`): non-terminal `Exec=/usr/bin/touch /tmp/opencode/p3t3/marker` -> `argv=["/usr/bin/touch","/tmp/opencode/p3t3/marker"]`, launched pid reported, marker file created. Terminal=true dry-run with `TERMINAL=/usr/bin/sh` -> `argv=["/usr/bin/sh","-e","/usr/bin/true","--flag"]`; with fake `gnome-terminal` name -> uses `--`; with fake `xdg-terminal-exec` name -> no `-e` (command passed directly). Missing-binary entry -> error exit 1 (`cannot load launchable desktop entry`), no launch.
+- No-shell evidence: direct `Command` spawn (no `sh -c`); a semicolon-containing Exec was passed as literal argv tokens to `touch` (no shell interpretation). A stray `INJECTED` file was accidentally created in the repo cwd by that touch-argv artifact and was removed immediately.
+- Note: terminal wrapper selection is heuristic (common emulators / `$TERMINAL`); real terminal launch was not executed (only argv dry-run), per "harmless temp entries" constraint.

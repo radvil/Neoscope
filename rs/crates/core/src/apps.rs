@@ -148,6 +148,49 @@ fn desktop_id(dir: &Path, path: &Path) -> String {
     relative.to_string_lossy().replace('/', "-")
 }
 
+/// Load a single `.desktop` file as a launchable entry (no XDG dedup).
+/// Used for manual launch checks.
+pub fn load_entry_from_file(path: &Path) -> Option<DesktopEntry> {
+    let entry = parse_desktop_file(path)?;
+    if parse_bool(entry.get("NoDisplay")) || parse_bool(entry.get("Hidden")) {
+        return None;
+    }
+    if entry.get("Type").map_or("Application", String::as_str) != "Application" {
+        return None;
+    }
+    let name = entry.get("Name").filter(|s| !s.is_empty())?.clone();
+    let exec_raw = entry.get("Exec").filter(|s| !s.is_empty())?;
+    if let Some(try_exec) = entry.get("TryExec").filter(|s| !s.is_empty()) {
+        if !binary_exists(try_exec) {
+            return None;
+        }
+    }
+    let cleaned = clean_exec_tokens(&split_exec(exec_raw));
+    if cleaned.is_empty() {
+        return None;
+    }
+    let binary = exec_binary(&cleaned)?;
+    if !binary_exists(binary) {
+        return None;
+    }
+    let id = path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("entry.desktop")
+        .to_string();
+    Some(DesktopEntry {
+        id,
+        name,
+        exec: shlex_join(&cleaned),
+        exec_tokens: cleaned,
+        icon: entry
+            .get("Icon")
+            .cloned()
+            .unwrap_or_else(|| "application-x-executable".to_string()),
+        terminal: parse_bool(entry.get("Terminal")),
+    })
+}
+
 /// Parse the `[Desktop Entry]` section into a key/value map.
 fn parse_desktop_file(path: &Path) -> Option<HashMap<String, String>> {
     let text = std::fs::read_to_string(path).ok()?;
@@ -347,4 +390,91 @@ pub fn search_apps(apps: &[DesktopEntry], query: &str, limit: usize) -> Vec<Desk
         .take(limit)
         .map(|(_, app)| app.clone())
         .collect()
+}
+
+/// Build the argv used to launch `entry` without a shell. For terminal
+/// apps this wraps the command with a terminal emulator.
+pub fn launch_argv(entry: &DesktopEntry) -> Result<Vec<String>, String> {
+    if entry.exec_tokens.is_empty() {
+        return Err(format!("app '{}' has no exec command", entry.name));
+    }
+    if entry.terminal {
+        terminal_argv(&entry.exec_tokens)
+    } else {
+        Ok(entry.exec_tokens.clone())
+    }
+}
+
+/// Launch `entry` directly (no shell). Terminal apps are wrapped in a
+/// terminal emulator. The child is spawned in a new process group and
+/// detached from stdio.
+pub fn launch_entry(entry: &DesktopEntry) -> Result<std::process::Child, String> {
+    let argv = launch_argv(entry)?;
+    spawn_argv(&argv)
+}
+
+fn spawn_argv(argv: &[String]) -> Result<std::process::Child, String> {
+    let (prog, args) = argv
+        .split_first()
+        .ok_or_else(|| "empty launch argv".to_string())?;
+    let mut cmd = std::process::Command::new(prog);
+    cmd.args(args)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null());
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        cmd.process_group(0);
+    }
+    cmd.spawn()
+        .map_err(|e| format!("failed to launch '{prog}': {e}"))
+}
+
+fn terminal_argv(cmd: &[String]) -> Result<Vec<String>, String> {
+    let term = find_terminal().ok_or_else(|| {
+        "no terminal emulator found (set $TERMINAL or install xdg-terminal-exec/xterm)".to_string()
+    })?;
+    let name = Path::new(&term)
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or(term.as_str())
+        .to_string();
+    let mut argv = vec![term];
+    match name.as_str() {
+        "gnome-terminal" | "kgx" => argv.push("--".to_string()),
+        "xdg-terminal-exec" => {}
+        _ => argv.push("-e".to_string()),
+    }
+    argv.extend(cmd.iter().cloned());
+    Ok(argv)
+}
+
+fn find_terminal() -> Option<String> {
+    if let Some(term) = std::env::var_os("TERMINAL") {
+        if !term.is_empty() {
+            let s = term.to_string_lossy().to_string();
+            if binary_exists(&s) {
+                return Some(s);
+            }
+        }
+    }
+    for candidate in [
+        "xdg-terminal-exec",
+        "x-terminal-emulator",
+        "kitty",
+        "alacritty",
+        "footclient",
+        "foot",
+        "gnome-terminal",
+        "konsole",
+        "xfce4-terminal",
+        "wezterm",
+        "xterm",
+    ] {
+        if binary_exists(candidate) {
+            return Some(candidate.to_string());
+        }
+    }
+    None
 }
