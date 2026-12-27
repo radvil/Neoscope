@@ -4,17 +4,17 @@
 
 ## Active Task
 
-- **Branch:** `p7-t5/converter-plugin`
-- **Goal:** P7 task 5 — port `converter` plugin as Rust extra plugin (unit + currency conversion, copy activate).
-- **Scope:** New Rust plugin crate + `extras/converter/plugin.json` implementing v4 JSONL `init/search/activate/shutdown`. Port Python behavior: static unit conversions (length/mass/volume/data/time/temperature + defaults/bare pairs), currency conversions (code/symbol forms, rb/ribu/jt/juta/k multipliers), Enter copies `<value> <unit>`, Alt+Enter copies full equation. Currency rates fetched in background thread with in-memory cache/refresh; search reads cache only (no blocking network in search). No `/` prefix command (must not trigger as slash-command plugin). No QML slot port.
-- **Acceptance criteria:** `cargo fmt --check`/`clippy -D warnings` pass. Manual owner check (temp runtime/extras): `100 km to miles`, `72f`, `5 kg` show unit conversion results and activate copies value/equation (safe clipboard check); currency query behaves safely (no crash; shows result when rates cached/available). Normal `/` command mode unchanged. `src/` unchanged; no unit tests.
+- **Branch:** `p7-t6/window-plugin`
+- **Goal:** P7 task 6 — port `window` switcher plugin as Rust extra plugin (KWin WindowsRunner via busctl).
+- **Scope:** New Rust plugin crate + `extras/window/plugin.json` implementing v4 JSONL `init/search/activate/shutdown`. Triggers `/w`, `/win`, `/window` (+ space/colon args) to list/focus open windows via `busctl --user call org.kde.KWin /WindowsRunner org.kde.krunner1 Match/Run` (JSON output). Enter focuses selected window. Graceful/dormant when busctl/KWin unavailable. Add `commandPrefixes` for slash-command mode. No QML slot port.
+- **Acceptance criteria:** `cargo fmt --check`/`clippy -D warnings` pass. Manual owner check (temp runtime/extras, KDE/KWin): `/w` shows windows, Enter focuses selected window; `/win <filter>` filters; no crash when unavailable. `src/` unchanged; no unit tests.
 - **Unit tests:** not required
-- **Out of scope:** network-dependent mandatory currency test, plugin QML slots, clipboard/color/tmux extras, window/audio/theme/commandline/qmlslot-demo.
+- **Out of scope:** non-KDE window managers, plugin QML slots, audio/theme/commandline/qmlslot-demo, clipboard/color/tmux extras.
 
 ## Backlog
 
-1. P7-T06: window plugin.
-2. P7-T07+: audio/theme/commandline/qmlslot-demo per roadmap; `clipboard`, `color`, `tmux` as extras (optional).
+1. P7-T07: audio plugin.
+2. P7-T08+: theme/commandline/qmlslot-demo per roadmap; `clipboard`, `color`, `tmux` as extras (optional).
 3. UX follow-up: remaining plugin result ranking/noise rules and Rust GUI plugin searchbar-slot support beyond slash-command mode.
 4. P8: theme plugin data model / apply wallpaper+neovim reload.
 5. P9: switchover (owner approval required).
