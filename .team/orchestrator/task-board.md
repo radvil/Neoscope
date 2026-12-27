@@ -20,11 +20,12 @@
 
 ## Backlog
 
-1. P7-T04: converter plugin.
-2. P7-T05+: window/audio/theme/commandline/qmlslot-demo per roadmap; `clipboard`, `color`, `tmux` as extras (optional).
-3. UX follow-up: plugin result ranking/prefix suppression (e.g. google matching `/yt ...`) and Rust GUI plugin searchbar-slot/prefix-icon support.
-4. P8: theme plugin data model / apply wallpaper+neovim reload.
-5. P9: switchover (owner approval required).
+1. P7-T04: slash-command UX/routing adjustment (owner-requested): if query starts with `/`, ignore plugins that don't use `/` prefix; when `/cmd<space>` is completed, adapt search icon to plugin icon and clear/mask prefix from input (e.g. `/yt lofi` => input `lofi` + yt icon). Needs core routing + GUI searchbar behavior.
+2. P7-T05: converter plugin.
+3. P7-T06+: window/audio/theme/commandline/qmlslot-demo per roadmap; `clipboard`, `color`, `tmux` as extras (optional).
+4. UX follow-up: remaining plugin result ranking/noise rules and Rust GUI plugin searchbar-slot support beyond slash-command mode.
+5. P8: theme plugin data model / apply wallpaper+neovim reload.
+6. P9: switchover (owner approval required).
 
 ## Known Flakes
 
