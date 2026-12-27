@@ -2,7 +2,7 @@
 
 > Written by the Reviewer.
 
-**Branch:** `p2-t1/config-loading`
+**Branch:** `p2-t2/colorschemes-palette`
 **Base:** `main`
 **Reviewed round:** 1
 **Status:** `APPROVED`
@@ -11,19 +11,19 @@ Status values: `PENDING`, `CHANGES_REQUESTED`, `APPROVED`.
 
 ## Checks
 
-- [x] Non-unit-test verification: commands and counts — Reviewer-run (from `rs/`): `cargo fmt --check --all` pass (1/1), `cargo clippy --workspace -- -D warnings` pass (1/1). Manual acceptance runs (shared policy; no tests): `cargo run -q --manifest-path rs/Cargo.toml -p neoscope` from repo root loads real `src/config.json` -> `followSystem=false activeColorscheme=lovi-sophia bufferTimeoutMs=2000 maxResults=12 maxVisibleRows=none searchPosition=center plugins=13 extraKeys=0` (matches); missing file (`NEO_SCOPE_DIR` empty dir) -> defaults, no warning; broken JSON -> defaults + warning; invalid values (`""` followSystem/colorscheme, junk bufferTimeoutMs, 0 maxResults, 99 maxVisibleRows, bad searchPosition, non-object plugins, unknown key) -> `false/tokyonight/2000+warning/1/20/center/0/extraKeys=1`; string int `"1500"` accepted; invalid `maxVisibleRows` `"nope"` dropped with warning; non-object root -> defaults + warning. 0/0 tests. PROJECT.md Verify command is `none`; fmt/clippy are task-board acceptance checks (not test-bearing).
+- [x] Non-unit-test verification: commands and counts — Reviewer-run (from `rs/`): `cargo fmt --check --all` pass (1/1), `cargo clippy --workspace -- -D warnings` pass (1/1). Manual acceptance runs (shared policy; no tests) via `cargo run -q --manifest-path rs/Cargo.toml -p neoscope` with temp `NEO_SCOPE_DIR` / `NEO_SCOPE_KDEGLOBALS_PATH`: real dirs -> `colorschemes=[catppuccin,solarized-glass,tokyonight]`, palette `name=TintedNobara bg=#121212 surface=#1e1e1e fg=#dfdfdf muted=#696969 accent=#6c54aa border=#6c54aa`; missing scheme dir + missing kdeglobals -> `colorschemes=[]`, default palette; broken + non-object scheme JSON -> skipped with warnings, only `good` listed; valid kdeglobals with out-of-range/non-numeric components -> `name=BreezeDark bg=#fafbfc surface=#010203 fg=#cdd6f4 muted=#7f849c accent=#64c8ff border=#64c8ff` (out-of-range 300/999 fall back per-field, BUG-10 fixed). 0/0 tests. PROJECT.md Verify command is `none`; fmt/clippy are task-board acceptance checks (not test-bearing).
 - [x] Unit tests: `DISABLED` (config.json `reviewer.unitTests: disabled`)
-- [x] Contract Compliance note present and matches the changes — present (Project Contract `none`, P2-T01 scope, no-unit-tests, shared testing policy, mirrors Python). Core code changes all listed. Minor omission: diff also includes `docs/rewrite/Roadmap.md` D-04 status update and team state files (history/task-board) consistent with recorded decisions — not mentioned in summary, but accurate and non-conflicting.
-- [x] Acceptance criteria met — config loads with Python-matching defaults/coercion/clamps/fallbacks; unknown keys preserved (`extra`); real config, missing, broken, invalid, string-int, and non-object cases verified as above; `src/` untouched; no unit tests.
-- [x] Project Contract and project rules followed — `Project Contract: none`; P2-T01 scope only (no colorscheme listing/palette, no apply/cycle/safe save, no daemon/CLI beyond summary); base-dir rule matches task board.
-- [x] No secrets in the diff — no credentials/tokens/keys; config values are app settings.
+- [x] Contract Compliance note present and matches the changes — present (Project Contract `none`, P2-T02 scope, no-unit-tests, shared testing policy, mirrors `themes.py`/`palette.py`/`paths.py`, BUG-10 noted). Changes listed match diff (`palette` module, `paths` additions, binary output, no new deps, `src/` untouched).
+- [x] Acceptance criteria met — builtin schemes load (lowercase stem key, sorted), broken/non-object skipped with warning, missing dir empty; kdeglobals mapping (Window/View/Selection + scheme name) correct; out-of-range RGB falls back per-field (0..=255 enforced, BUG-10); missing kdeglobals yields default palette; `src/` untouched.
+- [x] Project Contract and project rules followed — `Project Contract: none`; P2-T02 scope only (no apply/cycle/safe save, no plugin-registered themes, no once-a-second polling).
+- [x] No secrets in the diff — no credentials/tokens/keys.
 
 ## Findings
 
-- None blocking. Round 1 implementation matches `src/backend/config.py` behavior on the checked cases (truthiness, int coercion incl. string/bool/float-truncation, clamps, invalid-enum fallbacks, non-object plugins, unknown-key preservation, missing/broken/non-object file warnings).
+- None blocking. Round 1 matches `themes.py`/`palette.py` on the checked cases; BUG-10 range check (0..=255) verified.
 
 ## Suggestions
 
-- `docs/rewrite/Roadmap.md` D-04 row update is in the diff but not mentioned in the update summary — include doc/state-file touches in future summaries for completeness.
-- `neoscope_core::paths::base_dir()` treats an empty `NEO_SCOPE_DIR` as unset (falls back to `./src` heuristic); Python would use the empty value as cwd. Not a real case, but worth aligning if P9 switch-over revisits env handling.
-- Manual owner try-out still recommended (acceptance requires owner confirmation of the printed summary / temp-dir cases on their machine).
+- Minimal INI parser is case-sensitive for section/option names and does not handle multiline continuations; Python's `configparser` lowercases option keys and supports continuations. Real `kdeglobals` uses canonical casing and no continuations, so no issue now, but note if odd files appear.
+- `palette.rs` clones fallback strings on each `rgb_to_hex` call (`&pal.bg.clone()` etc.); trivial, can be simplified later.
+- Manual owner try-out still recommended (acceptance requires owner confirmation on their machine / real kdeglobals).

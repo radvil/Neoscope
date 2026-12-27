@@ -24,3 +24,23 @@ pub fn base_dir() -> PathBuf {
 pub fn config_path() -> PathBuf {
     base_dir().join("config.json")
 }
+
+/// Directory holding builtin colorscheme JSON files.
+pub fn schemes_dir() -> PathBuf {
+    base_dir().join("colorschemes")
+}
+
+/// Path to KDE's `kdeglobals` file. `NEO_SCOPE_KDEGLOBALS_PATH` overrides
+/// it for manual checks against temp files (the Python app has no such
+/// override; production reads the real file).
+pub fn kdeglobals_path() -> PathBuf {
+    if let Ok(path) = std::env::var("NEO_SCOPE_KDEGLOBALS_PATH") {
+        if !path.is_empty() {
+            return PathBuf::from(path);
+        }
+    }
+    match std::env::var_os("HOME") {
+        Some(home) => PathBuf::from(home).join(".config/kdeglobals"),
+        None => PathBuf::from(".config/kdeglobals"),
+    }
+}

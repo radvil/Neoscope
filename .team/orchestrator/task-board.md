@@ -4,17 +4,16 @@
 
 ## Active Task
 
-- **Branch:** `p2-t1/config-loading`
-- **Goal:** P2 task 1 — load `config.json` in `neoscope-core` with the Python app's defaults and bad-value fallbacks (Audit §8, `src/backend/config.py`).
-- **Scope:** `rs/crates/core/` (new `paths` + `config` modules; `serde`/`serde_json` deps); `rs/crates/neoscope/` binary prints the loaded config summary as the manual check (base dir from `NEO_SCOPE_DIR`, else `./src` when present, else `.`); `rs/Cargo.lock`.
-- **Acceptance criteria:** `cargo run -p neoscope` prints the loaded settings; owner manually checks against temp `NEO_SCOPE_DIR` copies: real `src/config.json` values load, missing file yields defaults, broken JSON yields defaults + warning, invalid field values fall back/clamp as Python does (`bufferTimeoutMs` >= 0, `maxResults` >= 1, `maxVisibleRows` clamped 1..20 or dropped, bad `searchPosition` -> `center`, bad `activeColorscheme` -> `tokyonight`, non-object `plugins` -> `{}`), unknown keys preserved. `cargo fmt --check`/`clippy -D warnings` pass; no unit tests; `src/` untouched.
+- **Branch:** `p2-t2/colorschemes-palette`
+- **Goal:** P2 task 2 — load builtin colorschemes and derive the system palette from `kdeglobals`, range-checked (fixes BUG-10; mirrors `src/backend/themes.py` + `palette.py`).
+- **Scope:** `rs/crates/core/` (new `palette` module; `paths` gains `schemes_dir`/`kdeglobals_path` with `NEO_SCOPE_KDEGLOBALS_PATH` test override); binary prints colorscheme names + effective KDE palette as the manual check.
+- **Acceptance criteria:** `cargo run -p neoscope` also prints `colorschemes=[...]` and the palette; owner manually checks: real `src/colorschemes/` lists its schemes, broken/non-object scheme files are skipped with a warning, missing scheme dir lists none; valid temp `kdeglobals` (via override path) maps Window/View/Selection colors + scheme name, out-of-range/non-numeric/short RGB values fall back per-field to defaults (BUG-10: 0..=255 enforced), missing file yields the default palette. `cargo fmt --check`/`clippy -D warnings` pass; no unit tests; `src/` untouched.
 - **Unit tests:** not required
-- **Out of scope:** Colorscheme listing/kdeglobals palette (P2-T02); applying/cycling colorschemes and safe config saving (P2-T03, BUG-04); daemon/CLI beyond the printed summary.
+- **Out of scope:** Applying/cycling the active colorscheme and safe config saving (P2-T03, BUG-04); plugin-registered themes (P4); once-a-second kdeglobals polling (P6).
 
 ## Backlog
 
-1. P2-T02: colorschemes + kdeglobals palette, range-checked (BUG-10).
-2. P2-T03: apply/cycle colorscheme + safe saving separating user settings from defaults (BUG-04).
+1. P2-T03: apply/cycle colorscheme + safe saving separating user settings from defaults (BUG-04).
 
 ## Known Flakes
 
@@ -38,3 +37,4 @@
 | 2026-12-28 | Developer directed this session to merge `p1-t1/bridge-spike` (`9fef599`) to `main` (fast-forward) because the developer was away from the screen — explicit override of the agent-never-merges rule. No push (no remote yet). |
 | 2026-12-28 | D-04 decided by P1-T01: CXX-Qt adopted (Qt Bridge fails `image://theme/`; CXX-Qt spike 6/6). Roadmap D-04 row updated. |
 | 2026-12-28 | P2 split: T01 config loading, T02 colorschemes/kdeglobals (BUG-10), T03 apply/cycle + safe saving (BUG-04). |
+| 2026-12-28 | Developer said "Approved, pls continue" for P2-T01; this session committed (`6605961`) and merged to `main` fast-forward under the standing in-session merge allowance, then started P2-T02. |

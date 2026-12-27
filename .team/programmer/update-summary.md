@@ -11,19 +11,18 @@
 
 ## Recent Changes Summary
 
-**Branch:** `p2-t1/config-loading`
+**Branch:** `p2-t2/colorschemes-palette`
 **Round:** 1
 
 ### Contract Compliance
 
-- Project Contract is `none`; work follows PROJECT.md Rules for the Programmer, Roadmap P2-T01 scope on the task board, and the no-unit-tests decision (`reviewer.unitTests` disabled). Testing policy is `shared`, so fmt/clippy/build/run checks are permitted; the Reviewer still decides approval (separate session — no self-review). Behaviour mirrors `src/backend/config.py`/`paths.py` (code wins over Audit): defaults, coercion/clamps, warn-and-fallback on bad config.
+- Project Contract is `none`; work follows PROJECT.md Rules for the Programmer, Roadmap P2-T02 scope on the task board, and the no-unit-tests decision (`reviewer.unitTests` disabled). Testing policy is `shared`, so fmt/clippy/build/run checks are permitted; the Reviewer still decides approval (separate session — no self-review). Behaviour mirrors `src/backend/themes.py`/`palette.py`/`paths.py` (code wins), except BUG-10: kdeglobals RGB components are range-checked 0..=255 instead of Python's unchecked formatting.
 
 ### Changes
 
-- Added `neoscope-core::paths` (`base_dir` from `NEO_SCOPE_DIR`, else `./src` when it has `config.json`, else `.`; `config_path`) and `neoscope-core::config` (`Config` + `SearchPosition`, `serde_json` dep): defaults and bad-value coercion/clamps mirror `src/backend/config.py` (followSystem truthiness, bufferTimeoutMs >= 0 / maxResults >= 1 with default+warning, maxVisibleRows clamped 1..20 or dropped, bad searchPosition -> center, bad activeColorscheme -> tokyonight, non-object plugins -> {}, unknown keys preserved in `extra`). Missing/broken/non-object config yields defaults with Python-style warnings.
-- `neoscope` binary now loads the config and prints the effective settings summary (manual check surface); `rs/Cargo.lock` updated. No changes to `src/`.
+- Added `neoscope-core::palette`: `Palette` (7 screen fields + preserved extras), built-in `default_palette`, `load_builtin_themes` (JSON files keyed by lowercase stem, broken/non-object skipped with warning, mirroring `themes.py`), and `read_kde_palette` (kdeglobals `Colors:Window/View/Selection` mapping + scheme name, mirroring `palette.py`, with BUG-10 range check 0..=255 per component and per-field fallbacks). `paths` gained `schemes_dir` and `kdeglobals_path` (with `NEO_SCOPE_KDEGLOBALS_PATH` override for manual checks). Binary now also prints `colorschemes=[...]` and the effective palette. `rs/Cargo.lock` unchanged (no new deps). No changes to `src/`.
 
 ### Notes for the Reviewer
 
-- Verification (shared policy, no unit tests run): `cargo fmt --check --all` passes; `cargo clippy --workspace -- -D warnings` passes. Manual runs of `cargo run -p neoscope`: real `src/config.json` -> `followSystem=false activeColorscheme=lovi-sophia bufferTimeoutMs=2000 maxResults=12 maxVisibleRows=none searchPosition=center plugins=13 extraKeys=0`; missing file -> defaults, no warning; broken JSON -> defaults + warning; invalid values (`""`, junk int, 0, 99, bad enum, non-object plugins, unknown key) -> `false/tokyonight/2000+warning/1/20/center/0/extraKeys=1`; string int `"1500"` accepted, invalid `maxVisibleRows` dropped with warning. Owner to eyeball the same runs at try-out.
-- Deviations to note: none vs Python on the checked cases; production base-dir default (today's `./src` heuristic) is revisited at P9 switch-over.
+- Verification (shared policy, no unit tests run): `cargo fmt --check --all` passes; `cargo clippy --workspace -- -D warnings` passes. Manual runs: real dirs -> `colorschemes=[catppuccin,solarized-glass,tokyonight]`, palette `name=TintedNobara bg=#121212 surface=#1e1e1e fg=#dfdfdf muted=#696969 accent=#6c54aa border=#6c54aa`; temp scheme dir (good + broken + array JSON) -> only `good` listed, two skip warnings; temp kdeglobals valid+out-of-range -> `name=BreezeDark bg=#fafbfc surface=#fafbfc` with fg/accent/border falling back to defaults (300/999 rejected, BUG-10 fixed); missing kdeglobals -> default palette. Owner to eyeball the same runs at try-out.
+- Deviations: minimal hand INI parser (later duplicates win, unlike configparser strict mode) — not exercised by the checks; `NEO_SCOPE_KDEGLOBALS_PATH` override is new vs Python (testability only, production default is the real file).

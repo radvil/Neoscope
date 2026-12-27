@@ -18,4 +18,14 @@ fn main() {
         cfg.extra.len(),
     );
     println!("plugin api {}", neoscope_plugin_sdk::API_VERSION);
+
+    // P2-T02 manual check: builtin colorschemes + effective system palette.
+    let schemes = neoscope_core::palette::load_builtin_themes(&neoscope_core::paths::schemes_dir());
+    let names: Vec<&str> = schemes.keys().map(String::as_str).collect();
+    println!("colorschemes=[{}]", names.join(","));
+    let pal = neoscope_core::palette::read_kde_palette(&neoscope_core::paths::kdeglobals_path());
+    println!(
+        "palette: name={} bg={} surface={} fg={} muted={} accent={} border={}",
+        pal.name, pal.bg, pal.surface, pal.fg, pal.muted, pal.accent, pal.border
+    );
 }
