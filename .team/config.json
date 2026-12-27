@@ -1,0 +1,10 @@
+{
+  "reviewer": {
+    "enabled": true,
+    "unitTests": "disabled",
+    "verification": {
+      "staticReview": true,
+      "projectChecks": true
+    }
+  }
+}
