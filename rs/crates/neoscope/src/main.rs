@@ -17,6 +17,16 @@ fn run() -> Result<(), String> {
     let names: Vec<String> = schemes.keys().cloned().collect();
 
     match args.as_slice() {
+        [cmd] if cmd == "--list-apps" => {
+            let apps = neoscope_core::apps::load_desktop_apps();
+            println!("apps={}", apps.len());
+            for app in &apps {
+                println!(
+                    "app: {} name={:?} exec={:?} icon={} terminal={}",
+                    app.id, app.name, app.exec, app.icon, app.terminal
+                );
+            }
+        }
         [] => {
             let cfg = Config::load();
             print_summary(&cfg, &schemes);
@@ -43,7 +53,7 @@ fn run() -> Result<(), String> {
         }
         _ => {
             return Err(format!(
-                "usage: {} [--set-colorscheme <name> | --cycle-colorscheme [delta]]",
+                "usage: {} [--set-colorscheme <name> | --cycle-colorscheme [delta] | --list-apps]",
                 neoscope_core::PROGRAM_NAME
             ));
         }
@@ -112,4 +122,8 @@ fn print_summary(
         "palette: name={} bg={} surface={} fg={} muted={} accent={} border={}",
         pal.name, pal.bg, pal.surface, pal.fg, pal.muted, pal.accent, pal.border
     );
+
+    // P3-T01 manual check: launchable app count (see --list-apps).
+    let apps = neoscope_core::apps::load_desktop_apps();
+    println!("apps={}", apps.len());
 }

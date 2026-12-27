@@ -4,16 +4,17 @@
 
 ## Active Task
 
-- **Branch:** `p2-t3/apply-save-colorscheme`
-- **Goal:** P2 task 3 — apply/cycle the active colorscheme and save user settings safely, separated from defaults (fixes BUG-04; mirrors daemon `cycleColorscheme`/`currentPalette` semantics in `src/backend/daemon.py`).
-- **Scope:** `rs/crates/core/` (`config`: user-map load + atomic save via temp file + rename; `palette`: effective-palette selection + cycle helper); binary gains `--set-colorscheme <name>` and `--cycle-colorscheme [delta]` manual-check commands and prints the effective palette (kdeglobals when following the system, else the active scheme, else kdeglobals).
-- **Acceptance criteria:** Owner manually checks on temp `NEO_SCOPE_DIR` copies (never the real `src/config.json`): `--set-colorscheme solarized-glass` updates only `activeColorscheme` in the user file — original user/unknown/plugin keys preserved, no defaults injected, no temp-file leftovers; unknown scheme name errors without modifying the file; `--cycle-colorscheme` wraps around the sorted scheme list and sets `followSystem=false`; effective palette line follows `followSystem`/active scheme as Python does. `cargo fmt --check`/`clippy -D warnings` pass; no unit tests; `src/` untouched.
+- **Branch:** `p3-t1/desktop-discovery`
+- **Goal:** P3 task 1 — index launchable apps from XDG `.desktop` files with corrected precedence/dedup semantics (fixes BUG-05/06/07/08; mirrors `src/backend/apps.py` shape, not its bugs).
+- **Scope:** `rs/crates/core/` (new `apps` module: XDG dir precedence user-first then `XDG_DATA_DIRS` order, recursive scan, desktop-ID dedup where `NoDisplay`/`Hidden` entries hide lower-precedence files, `TryExec`/Exec-binary existence checks, Exec token cleaning); binary prints `apps=<count>` and gains `--list-apps` manual check.
+- **Acceptance criteria:** Owner manually checks with temp `XDG_DATA_HOME`/`XDG_DATA_DIRS` trees: user entry overrides system entry with same desktop ID; user `NoDisplay=true` hides the system entry; same-name/different-ID apps both listed; earlier `XDG_DATA_DIRS` entry wins; `Hidden=true`, missing `TryExec` binary, and non-`Application` types are excluded; `Terminal=true` is recorded on the entry. Real dirs list without crashing. `cargo fmt --check`/`clippy -D warnings` pass; no unit tests; `src/` untouched.
 - **Unit tests:** not required
-- **Out of scope:** Daemon IPC/screen slots for palette switching (P5/P6); plugin-registered themes in the cycle list (P4); once-a-second kdeglobals re-read (P6); clap-based CLI (P5).
+- **Out of scope:** Search ranking (P3-T02); launching apps (P3-T03); localized `Name[xx]` selection; icon resolution (P6).
 
 ## Backlog
 
-1. P3: apps — index `.desktop` files, rank, launch without shell (BUG-05..BUG-08), detailed once P2-T03 merges.
+1. P3-T02: app search ranking (name starts-with > name contains > command contains).
+2. P3-T03: launch apps without a shell (respect `Terminal`); manual check only against harmless temp entries.
 
 ## Known Flakes
 

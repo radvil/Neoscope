@@ -3,9 +3,11 @@
 //! Shared core library for the Rust rewrite of Neoscope.
 //!
 //! Settings and colors land in P2 (mirroring `src/backend/config.py`,
-//! `themes.py` and `palette.py`); app indexing follows in later phases
-//! (see `docs/rewrite/Roadmap.md`).
+//! `themes.py` and `palette.py`); app indexing lands in P3 (mirroring
+//! `src/backend/apps.py` with the Audit bug fixes).
 
+/// XDG `.desktop` application index.
+pub mod apps;
 /// User settings (`config.json`) loading.
 pub mod config;
 /// Colorschemes and the system palette from `kdeglobals`.
