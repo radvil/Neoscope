@@ -55,6 +55,8 @@ pub struct PluginManifest {
     pub show_when: String,
     /// Relative executable path for code plugins.
     pub exec: Option<String>,
+    /// Slash-command prefixes this plugin handles (e.g. ["/yt ", "/youtube "]).
+    pub command_prefixes: Vec<String>,
     /// Raw manifest object (for later host/SDK wiring).
     pub raw: serde_json::Map<String, Value>,
 }
@@ -236,6 +238,17 @@ fn load_manifest(path: &Path, dir_name: &str) -> Result<PluginManifest, String> 
         .and_then(Value::as_str)
         .map(|s| s.to_string())
         .filter(|s| !s.is_empty());
+    let command_prefixes = obj
+        .get("commandPrefixes")
+        .and_then(Value::as_array)
+        .map(|arr| {
+            arr.iter()
+                .filter_map(Value::as_str)
+                .map(|s| s.to_string())
+                .filter(|s| !s.is_empty())
+                .collect()
+        })
+        .unwrap_or_default();
 
     Ok(PluginManifest {
         id: id.to_string(),
@@ -247,6 +260,7 @@ fn load_manifest(path: &Path, dir_name: &str) -> Result<PluginManifest, String> 
         search_bar_icon,
         show_when,
         exec,
+        command_prefixes,
         raw: obj.clone(),
     })
 }

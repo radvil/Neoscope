@@ -75,6 +75,10 @@ Window {
     property var results: []
     property int selectedIndex: 0
     property bool dropdownShown: false
+    property string commandPrefix: ""
+    property string commandIcon: ""
+    readonly property bool commandMode: commandPrefix !== ""
+    property bool suppressTextEdit: false
 
     readonly property int panelBaseY: searchPanel.y + searchPanel.height + listGap
     readonly property int resultsY: listAbove ? searchY - listGap - activeListHeight : panelBaseY
@@ -84,8 +88,9 @@ Window {
     // a plugin declaring a searchBarIcon, the leading icon swaps to it.
     readonly property var selectedResult: (results.length > 0 && selectedIndex >= 0 && selectedIndex < results.length)
         ? results[selectedIndex] : null
-    readonly property string searchBarIcon: selectedResult && selectedResult.searchBarIcon
-        ? selectedResult.searchBarIcon : ""
+    readonly property string searchBarIcon: root.commandMode
+        ? root.commandIcon
+        : ((selectedResult && selectedResult.searchBarIcon) ? selectedResult.searchBarIcon : "")
 
     // Generic searchbar decoration for the selected result (task B1):
     // canonical ui.searchBar only; the legacy top-level ui.border mirror
@@ -168,7 +173,11 @@ Window {
 
     function resetToEmpty() {
         resultsPanel.collapse()
+        root.commandPrefix = ""
+        root.commandIcon = ""
+        root.suppressTextEdit = true
         searchPanel.text = ""
+        root.suppressTextEdit = false
         root.results = []
         root.selectedIndex = 0
         root.dropdownShown = false
@@ -187,6 +196,32 @@ Window {
         } else {
             resultsPanel.snapOpen()
         }
+    }
+
+    function exitCommandMode() {
+        root.commandPrefix = ""
+        root.commandIcon = ""
+    }
+
+    function handleSearchTextEdited(text) {
+        if (root.suppressTextEdit)
+            return
+        if (root.commandMode) {
+            root.syncResults(backend.search(root.commandPrefix + text))
+            return
+        }
+        const mode = backend.commandModeForQuery(text)
+        if (mode && mode.active) {
+            root.commandPrefix = mode.prefix || ""
+            root.commandIcon = mode.icon || ""
+            root.suppressTextEdit = true
+            searchPanel.text = mode.remainder || ""
+            searchPanel.cursorPosition = searchPanel.text.length
+            root.suppressTextEdit = false
+            root.syncResults(backend.search(root.commandPrefix + searchPanel.text))
+            return
+        }
+        root.syncResults(backend.search(text))
     }
 
     // QML has no Qt.keyToString (that is a C++ QKeySequence helper):
@@ -262,6 +297,10 @@ Window {
             if (backend.activateAction(root.results[root.selectedIndex], pluginAction))
                 root.refreshResultsPreservingSelection()
             event.accepted = true
+        } else if (event.key === Qt.Key_Backspace && root.commandMode && searchPanel.text.length === 0) {
+            root.exitCommandMode()
+            root.syncResults(backend.search(""))
+            event.accepted = true
         } else if (event.key === Qt.Key_Escape || (ctrl && event.key === Qt.Key_BracketLeft)) {
             hideDebounce.stop()
             root.visible = false
@@ -310,9 +349,12 @@ Window {
             }
         }
         function onQueryInjected(text, submit) {
+            root.exitCommandMode()
+            root.suppressTextEdit = true
             searchPanel.text = text
             searchPanel.cursorPosition = text.length
-            root.syncResults(backend.search(text))
+            root.suppressTextEdit = false
+            root.handleSearchTextEdited(text)
             if (submit && root.results.length > 0) {
                 backend.launchResult(root.results[0], false)
             }
@@ -381,7 +423,7 @@ Window {
             decorationWidth: root.searchBarDecoration.borderWidth || 0
             decorationSuppressed: searchbarLoader.status === Loader.Ready
 
-            onTextEdited: (text) => root.syncResults(backend.search(text))
+            onTextEdited: (text) => root.handleSearchTextEdited(text)
             onClearRequested: {
                 root.resetToEmpty()
                 searchPanel.forceInputFocus()

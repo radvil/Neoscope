@@ -17,6 +17,7 @@ bool neoscope_gui_poll_kdeglobals();
 char *neoscope_gui_daemon_state_json();
 bool neoscope_gui_hide();
 char *neoscope_gui_search(const char *query);
+char *neoscope_gui_command_mode_json(const char *query);
 bool neoscope_gui_launch(const char *exec, bool terminal);
 bool neoscope_gui_activate(const char *plugin, const char *payload_json, bool secondary);
 bool neoscope_gui_action(const char *plugin, const char *action, const char *payload_json);
@@ -154,6 +155,22 @@ QVariantList GuiBackend::search(const QString &text) const
         return {};
     }
     return doc.array().toVariantList();
+}
+
+QVariantMap GuiBackend::commandModeForQuery(const QString &text) const
+{
+    const QByteArray q = text.toUtf8();
+    char *json = neoscope_gui_command_mode_json(q.constData());
+    if (json == nullptr) {
+        return {};
+    }
+    const QByteArray bytes(json);
+    neoscope_gui_free_string(json);
+    const QJsonDocument doc = QJsonDocument::fromJson(bytes);
+    if (!doc.isObject()) {
+        return {};
+    }
+    return doc.object().toVariantMap();
 }
 
 QString GuiBackend::keybindingAction(const QVariantMap &result, const QString &combo) const

@@ -8,5 +8,11 @@
   "icon": "emoji.svg",
   "searchBarIcon": "emoji.svg",
   "showWhen": "always",
-  "exec": "emoji"
+  "exec": "emoji",
+  "commandPrefixes": [
+    "/emoji ",
+    "/emo ",
+    "/emoji:",
+    "/emo:"
+  ]
 }

@@ -11,5 +11,11 @@
   "exec": "youtube",
   "options": {
     "url": "https://www.youtube.com/results?search_query={query}"
-  }
+  },
+  "commandPrefixes": [
+    "/yt ",
+    "/youtube ",
+    "/yt:",
+    "/youtube:"
+  ]
 }

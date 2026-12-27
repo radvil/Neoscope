@@ -11,32 +11,25 @@
 
 ## Recent Changes Summary
 
-**Branch:** `p7-t3/emoji-plugin`
-**Round:** 2
+**Branch:** `p7-t4/slash-command-mode`
+**Round:** 1
 
 ### Contract Compliance
 
 - Project Contract: `none`; following "Rules for the Programmer" in PROJECT.md (none).
-- P7-T03 scope only (Round 2 DF fixes): keep emoji plugin scope, add owner-requested `/emoji` + `/emo` triggers (keep `:<shortcode>`), and apply minimal slash-command routing in core search so `/...` queries do not show app/google/calculator noise. No QML slot port, no dangerous command actions.
-- `src/` unchanged; no unit tests added/run (`reviewer.unitTests: disabled`). Testing policy is `shared` (ran fmt/clippy/build).
+- P7-T04 scope only: generalized slash-command routing in core (manifest `commandPrefixes`) and added GUI command-mode UX (backend-driven command-mode resolution; smallest QML change for prefix masking/icon). No QML slot work beyond this, no dangerous /cmd actions.
+- `src/` unchanged except smallest-possible QML change in `src/ui/Main.qml` allowed by P6/P7 exception; no unit tests added/run (`reviewer.unitTests: disabled`). Testing policy is `shared` (ran fmt/clippy/build).
 
 ### Changes
 
-- `rs/plugins/emoji/` (new): Rust plugin crate `neoscope-plugin-emoji` (bin `emoji`). v4 JSONL init/search/activate/shutdown. Builds in-memory index at startup (2829 entries: alias shortcuts + compiled Unicode symbol/name table from same ranges/categories as Python). Search supports `emoji <words>` and `:<shortcode>`; ranks exact/starts-with/all-terms/any-terms. Activate copies emoji value (Enter) or `:shortcode:` (Alt/secondary) via wl-copy/xclip/xsel fallback.
-- `rs/plugins/emoji/src/emoji_data.rs`: generated compiled Unicode data table (same ranges/categories as Python `unicodedata` logic; no runtime data file/network).
-- `extras/emoji/plugin.json`: v4 manifest (`exec: "emoji"`, `showWhen: "always"`) + copied `emoji.svg`.
-- `rs/Cargo.toml` / `rs/Cargo.lock`: added `plugins/emoji` workspace member.
-- `scripts/dev-plugins.sh`: build/copy includes `neoscope-plugin-emoji`.
-- `.gitignore`: ignore built `/extras/*/emoji` binary.
-
-### Round 2 fixes (Developer Findings)
-
-- DF-2: emoji trigger now supports `/emoji <name>` and `/emo <name>` (keeps `emoji <name>` and `:<shortcode>`).
-- DF-3: core search routing treats queries starting with `/` as command mode (`rs/crates/core/src/ipc.rs`): skips app results and only queries command/prefix plugins (google/calculator skipped for slash queries), preventing `/yt ...` / `/emoji ...` noise.
-- DF-1 (copy path): rechecked end-to-end activate/copy path. Plugin activate returns copied value and uses safe clipboard command detection (wl-copy/xclip/xsel). Added 3s timeout to clipboard command wait to avoid hangs (non-blocking hardening). Note: earlier manual-test commands may have pointed wl-copy to a fake logger (not real clipboard) for safety.
+- `rs/crates/core/src/plugins.rs`: added `commandPrefixes` manifest field (`PluginManifest.command_prefixes`) parsed from `plugin.json`.
+- `rs/crates/core/src/ipc.rs`: generalized slash-command routing — `/...` queries skip apps and only query plugins declaring `commandPrefixes` (no per-plugin hardcode).
+- `extras/youtube/plugin.json`, `extras/emoji/plugin.json`: declared `commandPrefixes` (`/yt `, `/youtube `, `/yt:`, `/youtube:` and `/emoji `, `/emo `, `/emoji:`, `/emo:`).
+- `rs/crates/gui/src/ipc_bridge.rs` + `rs/crates/gui/src/gui_backend.{h,cpp}`: added backend-driven `commandModeForQuery(text)` (FFI `neoscope_gui_command_mode_json`) resolving active slash prefix/icon/remainder from discovered plugin manifests.
+- `src/ui/Main.qml`: smallest QML change for command mode — entering a known `/cmd<space>` prefix masks prefix (input shows remainder), swaps search icon to plugin icon, searches with full prefixed query; backspace-on-empty/clear/reset/escape exits command mode.
 
 ### Notes for the Reviewer
 
-- Verify (from `rs/`): `cargo fmt --all -- --check` pass; `cargo clippy --manifest-path Cargo.toml --workspace -- -D warnings` pass; `scripts/dev-plugins.sh` built/copied emoji binary.
-- Smoke: `/emoji smile` and `/emo rocket` return emoji results; `:rocket` still works. Daemon search: `/yt rust` returns no app/google/calculator rows (only youtube plugin when present); `/emoji smile` returns emoji rows only.
-- Manual owner check required: Enter copies emoji, Alt+Enter copies shortcode (real clipboard), and slash queries show no app/google/calculator noise. `src/` unchanged.
+- Verify (from `rs/`): `cargo fmt --all -- --check` pass; `cargo clippy --manifest-path Cargo.toml --workspace -- -D warnings` pass.
+- Smoke (core/plugin): `/yt ...` resolves to youtube command mode/icon/remainder; `/emo ...` and `/emoji ...` resolve to emoji; `/` query in daemon search returns no app/google/calculator noise and only command-prefix plugins considered.
+- Manual owner check required (temp runtime/extras): `/` shows no app/google/calculator noise; `/yt lofi` after space shows yt icon + input remainder `lofi` and returns youtube results; `/emo smile`/`/emoji smile` same for emoji; normal queries (`fire`, `2+2`) still work.

@@ -146,6 +146,46 @@ pub extern "C" fn neoscope_gui_daemon_state_json() -> *mut c_char {
 }
 
 #[no_mangle]
+pub extern "C" fn neoscope_gui_command_mode_json(query: *const c_char) -> *mut c_char {
+    let query = unsafe {
+        if query.is_null() {
+            ""
+        } else {
+            CStr::from_ptr(query).to_str().unwrap_or("")
+        }
+    };
+    let cfg = Config::load();
+    let plugins = neoscope_core::plugins::discover_plugins(&cfg);
+    let lower = query.to_lowercase();
+    for p in &plugins {
+        for prefix in &p.manifest.command_prefixes {
+            let lp = prefix.to_lowercase();
+            if lower.starts_with(&lp) {
+                let last = prefix.chars().last().unwrap_or(' ');
+                if last == ' ' || last == ':' {
+                    let remainder = query[prefix.len()..].to_string();
+                    let icon = if !p.manifest.search_bar_icon.is_empty() {
+                        p.manifest.search_bar_icon.clone()
+                    } else {
+                        p.manifest.icon.clone()
+                    };
+                    return cstring(
+                        json!({
+                            "active": true,
+                            "prefix": prefix,
+                            "icon": icon,
+                            "remainder": remainder,
+                        })
+                        .to_string(),
+                    );
+                }
+            }
+        }
+    }
+    cstring(json!({"active": false}).to_string())
+}
+
+#[no_mangle]
 pub extern "C" fn neoscope_gui_search(query: *const c_char) -> *mut c_char {
     let query = unsafe {
         if query.is_null() {

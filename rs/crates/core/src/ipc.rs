@@ -149,8 +149,8 @@ impl DaemonState {
                 let app_count = results.len();
                 for plugin in &self.plugins {
                     if command_mode {
-                        // Slash-command mode: only command/prefix plugins; skip noisy fallbacks.
-                        if matches!(plugin.manifest.id.as_str(), "google" | "calculator") {
+                        // Slash-command mode: only plugins declaring slash command prefixes.
+                        if plugin.manifest.command_prefixes.is_empty() {
                             continue;
                         }
                     }

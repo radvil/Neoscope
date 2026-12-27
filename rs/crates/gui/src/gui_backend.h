@@ -19,6 +19,7 @@ public:
     Q_INVOKABLE QVariantMap currentPalette() const;
     Q_INVOKABLE QVariantMap uiSlotForResult(const QVariantMap &result, const QString &slot) const;
     Q_INVOKABLE QVariantList search(const QString &text) const;
+    Q_INVOKABLE QVariantMap commandModeForQuery(const QString &text) const;
     Q_INVOKABLE QString keybindingAction(const QVariantMap &result, const QString &combo) const;
     Q_INVOKABLE bool activateAction(const QVariantMap &result, const QString &action) const;
     Q_INVOKABLE void notifyHidden();
