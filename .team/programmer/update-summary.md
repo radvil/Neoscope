@@ -11,18 +11,17 @@
 
 ## Recent Changes Summary
 
-**Branch:** `p4-t1/plugin-protocol-doc`
+**Branch:** `p4-t2/plugin-manifest-discovery`
 **Round:** 1
 
 ### Contract Compliance
 
-- Project Contract is `none`; work follows Roadmap P4-T01 (protocol doc first, owner approval before P4 code) and the no-unit-tests decision. No code changed; no unit tests. `src/` untouched.
+- (not started)
 
 ### Changes
 
-- Added `docs/rewrite/plugin-protocol.md` (draft, owner-approved): concrete v4 JSONL stdin/stdout protocol derived from Roadmap section 5. Covers discovery/precedence (`./extras/` bundled, `~/.config/neoscope/plugins/` user override; config `plugins.<id>.enabled` wins), folder layout, manifest fields (`api:4`, required/common + `exec/uiSlots/commands/layoutHints/themes`), JSONL envelope, methods (`init/search/activate/action/command/clear_cache/shutdown`) with params/results, result shape, timeouts/restart/error isolation rules, `NEOSCOPE_SOCKET` + allowed IPC commands, trust model, and open implementation notes.
+- Not started (task registered by Orchestrator; awaiting Programmer handoff).
 
 ### Notes for the Reviewer
 
-- Doc-only task; no fmt/clippy/build needed. Owner approved the protocol doc (gate satisfied for P4 code to begin).
-- Owner-confirmed adjustment recorded: root `plugins/` is legacy (untouched until P9); Rust shipped optional plugins use `./extras/`; user override dir stays `~/.config/neoscope/plugins/`; `./extras` may be linked/copied into `~/.config/neoscope/plugins/` for dev testing. Open items intentionally left for P4-T03: exact `uiSlots/layoutHints` schema detail, command arg encoding, restart/backoff numbers, `init` config scope.
+- None yet.

@@ -4,18 +4,18 @@
 
 ## Active Task
 
-- **Branch:** `p4-t1/plugin-protocol-doc`
-- **Goal:** P4 task 1 — write the concrete plugin protocol document from Roadmap section 5 for owner approval (no code).
-- **Scope:** `docs/rewrite/plugin-protocol.md` (new): manifest fields/api version, discovery/precedence, JSONL request/response envelope, methods/params/results, timeouts/error/restart rules, daemon IPC env/commands available to plugins, and explicit non-goals/compatibility notes (Python plugins not supported). Keep consistent with Audit + Roadmap section 5.
-- **Acceptance criteria:** Document exists at `docs/rewrite/plugin-protocol.md`, covers every item named in Roadmap section 5, and is clear enough for implementation tasks; owner approves it before P4 code tasks proceed. No code changes; `src/` untouched.
+- **Branch:** `p4-t2/plugin-manifest-discovery`
+- **Goal:** P4 task 2 — discover and validate plugin manifests (`plugin.json`, api v4) with correct precedence and enablement gating (core only, no process host).
+- **Scope:** `rs/crates/core/` add `plugins` module: scan bundled `./extras/` then user `~/.config/neoscope/plugins/` (user overrides same `id`); parse/validate manifest required fields (`id` matches dir, `api==4`, name/version/enabled/description/icon/showWhen defaults as needed); apply `plugins.<id>.enabled` config override; skip invalid/incompatible/disabled plugins with warnings (never panic/crash). Expose discovered plugin metadata for later host wiring. Binary gains a manual-check command (e.g. `--list-plugins`) showing discovered ids/source/enabled/exec.
+- **Acceptance criteria:** Manual check on a temp extras+user-plugins tree: bundled extra discovered; user plugin with same id overrides bundled; `plugins.<id>.enabled` in config overrides manifest; invalid JSON/wrong id/unsupported api/disabled plugins skipped with warning and do not block others. `cargo fmt --check`/`clippy -D warnings` pass; no unit tests; `src/` untouched.
 - **Unit tests:** not required
-- **Out of scope:** Any Rust implementation, plugin host, SDK code, or plugin ports.
+- **Out of scope:** Launching plugin processes / JSONL host (P4-T03); `plugin-sdk` / calculator port (P4-T03); build/copy script (P4-T04); plugin search/activate runtime.
 
 ## Backlog
 
-1. P4-T02: plugin manifest discovery/loading/validation in core (`plugin.json`, precedence, enabled gate).
-2. P4-T03: plugin host process + JSONL protocol + `plugin-sdk` + calculator as first plugin (needs protocol approval).
-3. P4-T04: plugin build/copy script for dev plugin folder.
+1. P4-T03: plugin host process + JSONL protocol + `plugin-sdk` + calculator as first plugin.
+2. P4-T04: plugin build/copy script for dev plugin folder.
+3. P5-T01: daemon IPC/CLI command surface (detailed when started).
 
 ## Known Flakes
 
