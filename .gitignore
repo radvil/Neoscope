@@ -1,0 +1,10 @@
+# Python bytecode
+__pycache__/
+
+# Custom agent workflow
+.team/
+.agents/
+skills-lock.json
+docs/rewrite
+CLAUDE.md
+AGENTS.md
