@@ -1,0 +1,8 @@
+[package]
+name = "neoscope-plugin-sdk"
+version.workspace = true
+edition.workspace = true
+
+[lib]
+name = "neoscope_plugin_sdk"
+path = "src/lib.rs"

@@ -1,0 +1,8 @@
+[package]
+name = "neoscope-core"
+version.workspace = true
+edition.workspace = true
+
+[lib]
+name = "neoscope_core"
+path = "src/lib.rs"

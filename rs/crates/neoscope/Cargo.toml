@@ -1,0 +1,8 @@
+[package]
+name = "neoscope"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+neoscope-core = { path = "../core" }
+neoscope-plugin-sdk = { path = "../plugin-sdk" }
