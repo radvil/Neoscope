@@ -133,6 +133,19 @@ pub extern "C" fn neoscope_gui_poll_kdeglobals() -> bool {
 }
 
 #[no_mangle]
+pub extern "C" fn neoscope_gui_daemon_state_json() -> *mut c_char {
+    let resp = ipc::send_request(
+        &neoscope_core::paths::socket_path(),
+        &json!({"cmd":"state"}),
+    );
+    let json = match resp {
+        Ok(v) => v.to_string(),
+        Err(_) => "{}".to_string(),
+    };
+    cstring(json)
+}
+
+#[no_mangle]
 pub extern "C" fn neoscope_gui_search(query: *const c_char) -> *mut c_char {
     let query = unsafe {
         if query.is_null() {
@@ -156,6 +169,12 @@ pub extern "C" fn neoscope_gui_search(query: *const c_char) -> *mut c_char {
     CString::new(json)
         .unwrap_or_else(|_| CString::new("[]").unwrap())
         .into_raw()
+}
+
+#[no_mangle]
+pub extern "C" fn neoscope_gui_hide() -> bool {
+    let resp = ipc::send_request(&neoscope_core::paths::socket_path(), &json!({"cmd":"hide"}));
+    matches!(resp, Ok(v) if v.get("ok").and_then(|x| x.as_bool()) == Some(true))
 }
 
 #[no_mangle]

@@ -208,6 +208,9 @@ impl DaemonState {
                 self.apps = apps::load_desktop_apps();
                 json!({"ok": true, "cleared": [], "apps": self.apps.len()})
             }
+            "state" => {
+                json!({"ok": true, "visible": self.visible, "seed": self.last_seed, "version": self.version, "buffer": self.buffer})
+            }
             "commands" => {
                 json!({"ok": true, "commands": []})
             }

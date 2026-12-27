@@ -14,6 +14,8 @@ char *neoscope_gui_search_position();
 int neoscope_gui_max_visible_rows();
 bool neoscope_gui_cycle_colorscheme(int delta);
 bool neoscope_gui_poll_kdeglobals();
+char *neoscope_gui_daemon_state_json();
+bool neoscope_gui_hide();
 char *neoscope_gui_search(const char *query);
 bool neoscope_gui_launch(const char *exec, bool terminal);
 void neoscope_gui_free_string(char *s);
@@ -32,20 +34,55 @@ static QString take_string(char *s)
 GuiBackend::GuiBackend(QObject *parent)
     : QObject(parent)
 {
-    // Show on startup (P6-T01/T02). Real visibility control comes later.
+    // Startup: show once so owner can see window even without daemon.
     QTimer::singleShot(0, this, [this]() {
         Q_EMIT visibilityChanged(true);
     });
 
     // Watch kdeglobals for system palette changes.
-    auto *timer = new QTimer(this);
-    timer->setInterval(800);
-    connect(timer, &QTimer::timeout, this, [this]() {
+    auto *paletteTimer = new QTimer(this);
+    paletteTimer->setInterval(800);
+    connect(paletteTimer, &QTimer::timeout, this, [this]() {
         if (neoscope_gui_poll_kdeglobals()) {
             Q_EMIT paletteChanged();
         }
     });
-    timer->start();
+    paletteTimer->start();
+
+    // Poll daemon state for open/toggle/hide/seed.
+    auto *daemonTimer = new QTimer(this);
+    daemonTimer->setInterval(250);
+    connect(daemonTimer, &QTimer::timeout, this, [this]() {
+        const QString json = take_string(neoscope_gui_daemon_state_json());
+        if (json.isEmpty() || json == QStringLiteral("{}")) {
+            return;
+        }
+        const QJsonDocument doc = QJsonDocument::fromJson(json.toUtf8());
+        if (!doc.isObject()) {
+            return;
+        }
+        const QJsonObject obj = doc.object();
+        if (!obj.value(QStringLiteral("ok")).toBool(false)) {
+            return;
+        }
+        const bool visible = obj.value(QStringLiteral("visible")).toBool(false);
+        const QString seed = obj.value(QStringLiteral("seed")).toString();
+        const qint64 version = static_cast<qint64>(obj.value(QStringLiteral("version")).toDouble(0));
+
+        if (visible && (!m_daemonVisible || seed != m_lastSeed || version != m_lastVersion)) {
+            m_daemonVisible = true;
+            m_lastSeed = seed;
+            m_lastVersion = version;
+            Q_EMIT visibilityChanged(true);
+            Q_EMIT queryInjected(seed, false);
+        } else if (!visible && m_daemonVisible) {
+            m_daemonVisible = false;
+            m_lastSeed.clear();
+            m_lastVersion = version;
+            Q_EMIT visibilityChanged(false);
+        }
+    });
+    daemonTimer->start();
 }
 
 QString GuiBackend::searchPosition() const
@@ -76,7 +113,6 @@ QVariantMap GuiBackend::currentPalette() const
         return p;
     }
     QVariantMap p = doc.object().toVariantMap();
-    // Theme.qml reads pal.border.r/g/b, so provide a QColor.
     const QString border = p.value(QStringLiteral("border")).toString();
     if (!border.isEmpty()) {
         p.insert(QStringLiteral("border"), QColor(border));
@@ -124,6 +160,8 @@ bool GuiBackend::activateAction(const QVariantMap &result, const QString &action
 
 void GuiBackend::notifyHidden()
 {
+    m_daemonVisible = false;
+    neoscope_gui_hide();
     qInfo() << "neoscope-gui: notifyHidden";
 }
 
@@ -140,8 +178,9 @@ void GuiBackend::launchResult(const QVariantMap &result, bool secondary) const
     const QByteArray execBytes = exec.toUtf8();
     const bool ok = neoscope_gui_launch(execBytes.constData(), terminal);
     if (ok) {
-        // Match Python behavior: hide after launch.
+        neoscope_gui_hide();
         Q_EMIT const_cast<GuiBackend *>(this)->visibilityChanged(false);
+        const_cast<GuiBackend *>(this)->m_daemonVisible = false;
     } else {
         qWarning() << "neoscope-gui: launch failed for" << exec;
     }

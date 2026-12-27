@@ -29,6 +29,11 @@ Q_SIGNALS:
     void paletteChanged();
     void visibilityChanged(bool visible);
     void queryInjected(const QString &text, bool submit);
+
+private:
+    bool m_daemonVisible = false;
+    QString m_lastSeed;
+    qint64 m_lastVersion = -1;
 };
 
 extern "C" GuiBackend *create_gui_backend();
