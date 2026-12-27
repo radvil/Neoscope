@@ -4,17 +4,17 @@
 
 ## Active Task
 
-- **Branch:** `p5-t2/buffer-flush`
-- **Goal:** P5 task 2 — buffer-key/flush IPC state (no UI) with rs buffer file, mirroring python daemon buffer semantics.
-- **Scope:** `rs/crates/core/src/ipc.rs` handle `buffer_key` (key, updates buffer/version/visible, writes buffer file) and `flush` (clears buffer state / returns version; no UI inject). `rs/crates/neoscope/` CLI `buffer-key <key>` and `flush`. Keep safe (rs socket/buffer paths only).
-- **Acceptance criteria:** Manual check on temp runtime dir: `buffer-key a/b/Backspace/Return/Escape` produce expected version/buffer/visible responses and buffer file content; `flush` returns/clears buffered state. No UI. `cargo fmt --check`/`clippy -D warnings` pass; no unit tests; `src/` untouched.
+- **Branch:** `p5-t3/search-launch-ipc`
+- **Goal:** P5 task 3 — search and launch IPC commands (apps only) over the rs daemon socket.
+- **Scope:** `rs/crates/core/src/ipc.rs` add `search` (query -> ranked app results) and `launch` (exec string/tokens, shell-free spawn) handlers using core apps index; CLI gains `search <query>` and `launch-exec <exec...>`/IPC-friendly manual commands as needed. No plugin results yet.
+- **Acceptance criteria:** Manual check on temp runtime dir: daemon running, `search` IPC returns ranked app rows for a query; `launch` IPC launches a harmless command (no shell) and returns ok. `cargo fmt --check`/`clippy -D warnings` pass; no unit tests; `src/` untouched.
 - **Unit tests:** not required
-- **Out of scope:** QML query injection/timeout timer (P6/BUG-01 UI side), search/launch/command IPC (P5-T03), clear-cache stopped-daemon case (P5-T03), plugin host integration.
+- **Out of scope:** Plugin search/command providers, command/arm_command IPC, clear-cache stopped-daemon case, QML/UI.
 
 ## Backlog
 
-1. P5-T03: search/launch/command IPC + clear-cache stopped-daemon case.
-2. P5-T04: plugin host integration in daemon + plugin IPC commands.
+1. P5-T04: command/commands/arm_command IPC + clear-cache stopped-daemon case.
+2. P5-T05: plugin host integration in daemon + plugin IPC commands.
 3. P6: connect QML screen.
 
 ## Known Flakes

@@ -4,6 +4,7 @@
 
 | Date | Branch | Summary | Commit |
 | --- | --- | --- | --- |
+| 2026-12-28 | `p5-t2/buffer-flush` | P5-T02 buffer-key/flush IPC state + rs buffer file; approved Round 1, merged to main | `561df35` |
 | 2026-12-28 | `p5-t1/ipc-basic` | P5-T01 minimal IPC daemon + ping/open/toggle/hide over neoscope-rs.sock; approved Round 1, merged to main | `569868d` |
 | 2026-12-28 | `p4-t5/plugin-dev-script` | P4-T05 dev plugin build/copy script (+ --install-user) and host relative-exec fix; approved Round 1, merged to main | `0294687` |
 | 2026-12-28 | `p4-t4/calculator-plugin` | P4-T04 calculator plugin (v4 JSONL, safe whitelist eval) + extras manifest; verified through host; approved Round 1, merged to main | `eba9676` |
