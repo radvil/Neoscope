@@ -14,6 +14,8 @@ pub mod config;
 pub mod palette;
 /// Shared filesystem locations.
 pub mod paths;
+/// Plugin process host (JSONL protocol v4).
+pub mod plugin_host;
 /// Plugin manifest discovery/validation.
 pub mod plugins;
 

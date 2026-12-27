@@ -82,6 +82,47 @@ fn run() -> Result<(), String> {
                 );
             }
         }
+        [cmd, id, query] if cmd == "--plugin-search" => {
+            let cfg = Config::load();
+            let plugins = neoscope_core::plugins::discover_plugins(&cfg);
+            let plugin = plugins
+                .into_iter()
+                .find(|p| p.manifest.id == *id)
+                .ok_or_else(|| format!("plugin not found: {id}"))?;
+            let exec = plugin
+                .manifest
+                .exec
+                .clone()
+                .ok_or_else(|| format!("plugin '{}' has no exec", plugin.manifest.id))?;
+            let section = cfg
+                .plugins
+                .get(&plugin.manifest.id)
+                .cloned()
+                .unwrap_or_else(|| serde_json::Value::Object(Default::default()));
+            let options = plugin
+                .manifest
+                .raw
+                .get("options")
+                .cloned()
+                .unwrap_or_else(|| serde_json::Value::Object(Default::default()));
+            let mut proc = neoscope_core::plugin_host::PluginProcess::spawn(&plugin.dir, &exec)?;
+            let init = proc.init(
+                &plugin.dir,
+                section.clone(),
+                options.clone(),
+                neoscope_core::plugin_host::DEFAULT_TIMEOUT,
+            )?;
+            let result = proc.search(
+                query,
+                section,
+                options,
+                serde_json::Value::Array(vec![]),
+                neoscope_core::plugin_host::DEFAULT_TIMEOUT,
+            )?;
+            let _ = proc.shutdown(neoscope_core::plugin_host::DEFAULT_TIMEOUT);
+            println!("init={init}");
+            println!("result={result}");
+        }
         [] => {
             let cfg = Config::load();
             print_summary(&cfg, &schemes);
@@ -108,7 +149,7 @@ fn run() -> Result<(), String> {
         }
         _ => {
             return Err(format!(
-                "usage: {} [--set-colorscheme <name> | --cycle-colorscheme [delta] | --list-apps | --search-apps <query> [limit] | --launch-argv <file.desktop> | --launch <file.desktop> | --list-plugins]",
+                "usage: {} [--set-colorscheme <name> | --cycle-colorscheme [delta] | --list-apps | --search-apps <query> [limit] | --launch-argv <file.desktop> | --launch <file.desktop> | --list-plugins | --plugin-search <id> <query>]",
                 neoscope_core::PROGRAM_NAME
             ));
         }

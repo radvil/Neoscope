@@ -2,28 +2,28 @@
 
 > Written by the Reviewer.
 
-**Branch:** `p4-t2/plugin-manifest-discovery`
+**Branch:** `p4-t3/plugin-host-sdk`
 **Base:** `main`
-**Reviewed round:** 2
+**Reviewed round:** 1
 **Status:** `APPROVED`
 
 Status values: `PENDING`, `CHANGES_REQUESTED`, `APPROVED`.
 
 ## Checks
 
-- [x] Non-unit-test verification: commands and counts — Reviewer-run Round 2 (from `rs/`): `cargo fmt --check --all` pass (1/1), `cargo clippy --manifest-path Cargo.toml --workspace -- -D warnings` pass (1/1). Manual repro of Round 1 finding: bundled `todisable` enabled + user `todisable` disabled (no config override) => `plugins=0` for that case (bundled no longer leaks). Round 1 temp-tree cases re-verified: `plugins=2` (`calc` overridden by user source=user, `disabled` manifest-enabled=false but included via config override); config-disabled `onlyuser` excluded; bad JSON / wrong id / unsupported api 3 warned and skipped without blocking others. Real machine (Round 1): legacy `~/.config/neoscope/plugins/theme-*` api v1 warned+skipped, `plugins=0`, no crash. 0/0 tests. PROJECT.md Verify command is `none`; fmt/clippy are task-board acceptance checks (not test-bearing).
+- [x] Non-unit-test verification: commands and counts — Reviewer-run (from `rs/`): `cargo fmt --check --all` pass (1/1), `cargo clippy --manifest-path Cargo.toml --workspace -- -D warnings` pass (1/1). Manual acceptance runs (shared policy; no tests) with temp fake JSONL plugin executable (`exec=run`, shebang python): `--list-plugins` discovered plugin; `--plugin-search fake "hello"` -> `init={"ready":true}` and search result items `[{"kind":"test","payload":{"q":"hello"},"subtitle":"fake","title":"echo:hello"}]` (init+search+shutdown round trip). Hanging plugin -> exit 1 `error: timeout waiting for plugin response to 'init'` (no crash). Bad-exit plugin -> exit 1 `error: plugin closed stdout before responding to 'init'` (no crash). 0/0 tests. PROJECT.md Verify command is `none`; fmt/clippy are task-board acceptance checks (not test-bearing).
 - [x] Unit tests: `DISABLED` (config.json `reviewer.unitTests: disabled`)
-- [x] Contract Compliance note present and matches the changes — present (Project Contract `none`, P4-T02 scope, no-unit-tests, shared testing policy, layout/override notes); Round 2 fix is listed.
-- [x] Acceptance criteria met — temp extras+user tree confirms: bundled discovered, user same-id override authoritative (including disabled user override suppressing bundled), `plugins.<id>.enabled` config override wins, invalid JSON/wrong id/unsupported api/disabled skipped with warning/no block. `src/` untouched.
-- [x] Project Contract and project rules followed — `Project Contract: none`; P4-T02 scope only (no process host/JSONL/sdk/calculator port/build-copy script/search/activate runtime).
+- [x] Contract Compliance note present and matches the changes — present (Project Contract `none`, P4-T03 scope, no-unit-tests, shared testing policy, protocol v4 JSONL/no-shell). Changes listed match diff (sdk types/helpers, core host, binary command, deps/lock, no `src/` changes).
+- [x] Acceptance criteria met — temp fake plugin proves init+search+shutdown round trip and returned search items; hanging/bad-exit return isolated errors without crashing CLI; `src/` untouched.
+- [x] Project Contract and project rules followed — `Project Contract: none`; P4-T03 scope only (no calculator port, no build/copy script, no daemon IPC wiring, no activate/action/command methods beyond minimal support, no restart/backoff tuning).
 - [x] No secrets in the diff — no credentials/tokens/keys.
 
 ## Findings
 
-- [x] `rs/crates/core/src/plugins.rs:117-141` (Round 1, resolved Round 2) — disabled user-override manifest previously did not suppress an already-discovered bundled plugin with the same id. Fixed: disabled authoritative manifest now removes prior same-id entry before continuing. Reviewer repro passes.
+- None blocking. Round 1 implements minimal v4 JSONL host/sdk with timeout kill + isolated errors as required.
 
 ## Suggestions
 
-- `plugins.rs` defines its own `python_truthy` with a confusing number branch (`as_i64().unwrap_or(1) != 0 || ...`) instead of the simpler/correct form already used in `config.rs` (`n.as_f64().is_some_and(|f| f != 0.0)`). Consider sharing one helper to avoid drift.
-- `--list-plugins` prints `manifest_enabled` (manifest field) but the listing itself means "effective-enabled after config override"; consider labeling as `effective_enabled` or printing both to avoid confusion during manual checks.
-- Manual owner try-out still recommended (temp extras/user tree) per acceptance.
+- `PluginProcess::call` kills the child on timeout/disconnect but not on JSON/id-mismatch/plugin-error responses; Drop will kill on scope exit, so the CLI case is safe, but an explicit kill on unrecoverable protocol errors would make future reused-host cases safer.
+- `search()` arg order is `(query, config, options, commands, timeout)` which is easy to misread; consider naming/structuring params when the API grows (P4-T04+).
+- Manual owner try-out still recommended (temp fake plugin) per acceptance.
