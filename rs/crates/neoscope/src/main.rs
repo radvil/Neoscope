@@ -27,6 +27,25 @@ fn run() -> Result<(), String> {
                 );
             }
         }
+        [cmd, query] if cmd == "--search-apps" => {
+            let apps = neoscope_core::apps::load_desktop_apps();
+            let results = neoscope_core::apps::search_apps(&apps, query, 10);
+            println!("matches={}", results.len());
+            for app in &results {
+                println!("match: {} name={:?} exec={:?}", app.id, app.name, app.exec);
+            }
+        }
+        [cmd, query, limit] if cmd == "--search-apps" => {
+            let limit: usize = limit
+                .parse()
+                .map_err(|_| format!("invalid limit '{limit}'"))?;
+            let apps = neoscope_core::apps::load_desktop_apps();
+            let results = neoscope_core::apps::search_apps(&apps, query, limit);
+            println!("matches={}", results.len());
+            for app in &results {
+                println!("match: {} name={:?} exec={:?}", app.id, app.name, app.exec);
+            }
+        }
         [] => {
             let cfg = Config::load();
             print_summary(&cfg, &schemes);
@@ -53,7 +72,7 @@ fn run() -> Result<(), String> {
         }
         _ => {
             return Err(format!(
-                "usage: {} [--set-colorscheme <name> | --cycle-colorscheme [delta] | --list-apps]",
+                "usage: {} [--set-colorscheme <name> | --cycle-colorscheme [delta] | --list-apps | --search-apps <query> [limit]]",
                 neoscope_core::PROGRAM_NAME
             ));
         }

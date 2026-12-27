@@ -4,17 +4,16 @@
 
 ## Active Task
 
-- **Branch:** `p3-t1/desktop-discovery`
-- **Goal:** P3 task 1 — index launchable apps from XDG `.desktop` files with corrected precedence/dedup semantics (fixes BUG-05/06/07/08; mirrors `src/backend/apps.py` shape, not its bugs).
-- **Scope:** `rs/crates/core/` (new `apps` module: XDG dir precedence user-first then `XDG_DATA_DIRS` order, recursive scan, desktop-ID dedup where `NoDisplay`/`Hidden` entries hide lower-precedence files, `TryExec`/Exec-binary existence checks, Exec token cleaning); binary prints `apps=<count>` and gains `--list-apps` manual check.
-- **Acceptance criteria:** Owner manually checks with temp `XDG_DATA_HOME`/`XDG_DATA_DIRS` trees: user entry overrides system entry with same desktop ID; user `NoDisplay=true` hides the system entry; same-name/different-ID apps both listed; earlier `XDG_DATA_DIRS` entry wins; `Hidden=true`, missing `TryExec` binary, and non-`Application` types are excluded; `Terminal=true` is recorded on the entry. Real dirs list without crashing. `cargo fmt --check`/`clippy -D warnings` pass; no unit tests; `src/` untouched.
+- **Branch:** `p3-t2/app-ranking`
+- **Goal:** P3 task 2 — rank/search indexed apps by query (name starts-with > name contains > command contains), mirroring `Backend.search` app-ranking in `src/backend/daemon.py`.
+- **Scope:** `rs/crates/core/src/apps.rs` add `search_apps(apps, query, limit)` (case-insensitive match on trimmed query; empty query -> empty; sort by score then lowercase name; limit); binary gains `--search-apps <query> [limit]` manual check.
+- **Acceptance criteria:** Manual check on a temp/controlled app set shows: "fi" ranks name-starts-with before name-contains before exec-contains; tie within same score is by lowercase name; empty/whitespace query returns no results; limit is respected. Real dirs: `--search-apps firefox` (or similar installed app) returns sensible ordered matches without crashing. `cargo fmt --check`/`clippy -D warnings` pass; no unit tests; `src/` untouched.
 - **Unit tests:** not required
-- **Out of scope:** Search ranking (P3-T02); launching apps (P3-T03); localized `Name[xx]` selection; icon resolution (P6).
+- **Out of scope:** Plugin search providers / command listing (P4/P5); launching (P3-T03); fuzzy matching; icon resolution (P6).
 
 ## Backlog
 
-1. P3-T02: app search ranking (name starts-with > name contains > command contains).
-2. P3-T03: launch apps without a shell (respect `Terminal`); manual check only against harmless temp entries.
+1. P3-T03: launch apps without a shell (respect `Terminal`); manual check only against harmless temp entries.
 
 ## Known Flakes
 

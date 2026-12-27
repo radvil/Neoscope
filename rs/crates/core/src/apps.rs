@@ -314,3 +314,37 @@ fn shlex_join(tokens: &[String]) -> String {
         .collect::<Vec<_>>()
         .join(" ")
 }
+
+/// Rank apps by query, mirroring `Backend.search` in `daemon.py`:
+/// name starts-with (0) > name contains (1) > exec contains (2), ties by
+/// lowercase name. Empty/whitespace query returns no results.
+pub fn search_apps(apps: &[DesktopEntry], query: &str, limit: usize) -> Vec<DesktopEntry> {
+    let q = query.trim().to_lowercase();
+    if q.is_empty() || limit == 0 {
+        return Vec::new();
+    }
+    let mut scored: Vec<(u8, &DesktopEntry)> = Vec::new();
+    for app in apps {
+        let name = app.name.to_lowercase();
+        let exec = app.exec.to_lowercase();
+        let score = if name.starts_with(&q) {
+            0
+        } else if name.contains(&q) {
+            1
+        } else if exec.contains(&q) {
+            2
+        } else {
+            continue;
+        };
+        scored.push((score, app));
+    }
+    scored.sort_by(|(sa, a), (sb, b)| {
+        sa.cmp(sb)
+            .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
+    });
+    scored
+        .into_iter()
+        .take(limit)
+        .map(|(_, app)| app.clone())
+        .collect()
+}
