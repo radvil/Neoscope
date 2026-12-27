@@ -197,6 +197,78 @@ impl DaemonState {
                     Err(e) => json!({"ok": false, "error": e}),
                 }
             }
+            "activate" => {
+                let plugin_id = msg.get("plugin").and_then(Value::as_str).unwrap_or("");
+                let payload = msg.get("payload").cloned().unwrap_or_else(|| json!({}));
+                let secondary = msg
+                    .get("secondary")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false);
+                if plugin_id.trim().is_empty() {
+                    return json!({"ok": false, "error": "missing plugin"});
+                }
+                let Some(plugin) = self.plugins.iter().find(|p| p.manifest.id == plugin_id) else {
+                    return json!({"ok": false, "error": format!("unknown plugin: {plugin_id}")});
+                };
+                let Some(exec) = plugin.manifest.exec.as_deref() else {
+                    return json!({"ok": false, "error": format!("plugin '{}' has no exec", plugin.manifest.id)});
+                };
+                let section = self
+                    .config
+                    .plugins
+                    .get(&plugin.manifest.id)
+                    .cloned()
+                    .unwrap_or_else(|| Value::Object(Default::default()));
+                let options = plugin
+                    .manifest
+                    .raw
+                    .get("options")
+                    .cloned()
+                    .unwrap_or_else(|| Value::Object(Default::default()));
+                match plugin_activate(plugin, exec, payload, secondary, section, options) {
+                    Ok(result) => json!({"ok": true, "result": result}),
+                    Err(e) => json!({"ok": false, "error": e}),
+                }
+            }
+            "action" => {
+                let plugin_id = msg.get("plugin").and_then(Value::as_str).unwrap_or("");
+                let action = msg.get("action").and_then(Value::as_str).unwrap_or("");
+                let payload = msg.get("payload").cloned().unwrap_or_else(|| json!({}));
+                if plugin_id.trim().is_empty() {
+                    return json!({"ok": false, "error": "missing plugin"});
+                }
+                if action.trim().is_empty() {
+                    return json!({"ok": false, "error": "missing action"});
+                }
+                let Some(plugin) = self.plugins.iter().find(|p| p.manifest.id == plugin_id) else {
+                    return json!({"ok": false, "error": format!("unknown plugin: {plugin_id}")});
+                };
+                let Some(exec) = plugin.manifest.exec.as_deref() else {
+                    return json!({"ok": false, "error": format!("plugin '{}' has no exec", plugin.manifest.id)});
+                };
+                let section = self
+                    .config
+                    .plugins
+                    .get(&plugin.manifest.id)
+                    .cloned()
+                    .unwrap_or_else(|| Value::Object(Default::default()));
+                let options = plugin
+                    .manifest
+                    .raw
+                    .get("options")
+                    .cloned()
+                    .unwrap_or_else(|| Value::Object(Default::default()));
+                match plugin_action(plugin, exec, action, payload, section, options) {
+                    Ok(result) => {
+                        let handled = result
+                            .get("handled")
+                            .and_then(Value::as_bool)
+                            .unwrap_or(false);
+                        json!({"ok": true, "handled": handled, "result": result})
+                    }
+                    Err(e) => json!({"ok": false, "error": e}),
+                }
+            }
             "reload_config" | "reload" => {
                 self.config = Config::load();
                 self.apps = apps::load_desktop_apps();
@@ -392,6 +464,36 @@ fn plugin_search(
         .cloned()
         .unwrap_or_default();
     Ok(items)
+}
+
+fn plugin_activate(
+    plugin: &DiscoveredPlugin,
+    exec: &str,
+    payload: Value,
+    secondary: bool,
+    section: Value,
+    options: Value,
+) -> Result<Value, String> {
+    let mut proc = PluginProcess::spawn(&plugin.dir, exec)?;
+    let _ = proc.init(&plugin.dir, section, options, plugin_host::DEFAULT_TIMEOUT)?;
+    let result = proc.activate(payload, secondary, plugin_host::DEFAULT_TIMEOUT)?;
+    let _ = proc.shutdown(plugin_host::DEFAULT_TIMEOUT);
+    Ok(result)
+}
+
+fn plugin_action(
+    plugin: &DiscoveredPlugin,
+    exec: &str,
+    action: &str,
+    payload: Value,
+    section: Value,
+    options: Value,
+) -> Result<Value, String> {
+    let mut proc = PluginProcess::spawn(&plugin.dir, exec)?;
+    let _ = proc.init(&plugin.dir, section, options, plugin_host::DEFAULT_TIMEOUT)?;
+    let result = proc.action(action, payload, plugin_host::DEFAULT_TIMEOUT)?;
+    let _ = proc.shutdown(plugin_host::DEFAULT_TIMEOUT);
+    Ok(result)
 }
 
 fn handle_conn(mut conn: UnixStream, state: &mut DaemonState) -> Result<(), String> {

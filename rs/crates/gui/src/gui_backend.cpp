@@ -18,6 +18,8 @@ char *neoscope_gui_daemon_state_json();
 bool neoscope_gui_hide();
 char *neoscope_gui_search(const char *query);
 bool neoscope_gui_launch(const char *exec, bool terminal);
+bool neoscope_gui_activate(const char *plugin, const char *payload_json, bool secondary);
+bool neoscope_gui_action(const char *plugin, const char *action, const char *payload_json);
 void neoscope_gui_free_string(char *s);
 }
 
@@ -163,9 +165,24 @@ QString GuiBackend::keybindingAction(const QVariantMap &result, const QString &c
 
 bool GuiBackend::activateAction(const QVariantMap &result, const QString &action) const
 {
-    Q_UNUSED(result);
-    Q_UNUSED(action);
-    return false;
+    if (action.trimmed().isEmpty()) {
+        return false;
+    }
+    const QString plugin = result.value(QStringLiteral("plugin")).toString().trimmed();
+    if (plugin.isEmpty()) {
+        return false;
+    }
+    const QVariantMap payload = result.value(QStringLiteral("payload")).toMap();
+    const QJsonObject payloadObj = QJsonObject::fromVariantMap(payload);
+    const QByteArray payloadJson = QJsonDocument(payloadObj).toJson(QJsonDocument::Compact);
+    const QByteArray pluginBytes = plugin.toUtf8();
+    const QByteArray actionBytes = action.toUtf8();
+    const bool ok = neoscope_gui_action(pluginBytes.constData(), actionBytes.constData(),
+                                        payloadJson.constData());
+    if (!ok) {
+        qWarning() << "neoscope-gui: action failed for" << plugin << action;
+    }
+    return ok;
 }
 
 void GuiBackend::notifyHidden()
@@ -177,23 +194,40 @@ void GuiBackend::notifyHidden()
 
 void GuiBackend::launchResult(const QVariantMap &result, bool secondary) const
 {
-    Q_UNUSED(secondary);
     const QVariantMap payload = result.value(QStringLiteral("payload")).toMap();
     const QString exec = payload.value(QStringLiteral("exec")).toString();
     const bool terminal = payload.value(QStringLiteral("terminal")).toBool();
-    if (exec.trimmed().isEmpty()) {
-        qInfo() << "neoscope-gui: launchResult missing exec";
+    if (!exec.trimmed().isEmpty()) {
+        const QByteArray execBytes = exec.toUtf8();
+        const bool ok = neoscope_gui_launch(execBytes.constData(), terminal);
+        if (ok) {
+            neoscope_gui_hide();
+            Q_EMIT const_cast<GuiBackend *>(this)->visibilityChanged(false);
+            const_cast<GuiBackend *>(this)->m_daemonVisible = false;
+        } else {
+            qWarning() << "neoscope-gui: launch failed for" << exec;
+        }
         return;
     }
-    const QByteArray execBytes = exec.toUtf8();
-    const bool ok = neoscope_gui_launch(execBytes.constData(), terminal);
-    if (ok) {
-        neoscope_gui_hide();
-        Q_EMIT const_cast<GuiBackend *>(this)->visibilityChanged(false);
-        const_cast<GuiBackend *>(this)->m_daemonVisible = false;
-    } else {
-        qWarning() << "neoscope-gui: launch failed for" << exec;
+
+    const QString plugin = result.value(QStringLiteral("plugin")).toString().trimmed();
+    if (!plugin.isEmpty()) {
+        const QJsonObject payloadObj = QJsonObject::fromVariantMap(payload);
+        const QByteArray payloadJson = QJsonDocument(payloadObj).toJson(QJsonDocument::Compact);
+        const QByteArray pluginBytes = plugin.toUtf8();
+        const bool ok = neoscope_gui_activate(pluginBytes.constData(), payloadJson.constData(),
+                                              secondary);
+        if (ok) {
+            neoscope_gui_hide();
+            Q_EMIT const_cast<GuiBackend *>(this)->visibilityChanged(false);
+            const_cast<GuiBackend *>(this)->m_daemonVisible = false;
+        } else {
+            qWarning() << "neoscope-gui: activate failed for plugin" << plugin;
+        }
+        return;
     }
+
+    qInfo() << "neoscope-gui: launchResult missing exec/plugin";
 }
 
 void GuiBackend::cycleColorscheme(int delta)

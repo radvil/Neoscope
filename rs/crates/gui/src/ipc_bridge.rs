@@ -196,6 +196,79 @@ pub extern "C" fn neoscope_gui_launch(exec: *const c_char, terminal: bool) -> bo
 }
 
 #[no_mangle]
+pub extern "C" fn neoscope_gui_activate(
+    plugin: *const c_char,
+    payload_json: *const c_char,
+    secondary: bool,
+) -> bool {
+    let plugin = unsafe {
+        if plugin.is_null() {
+            return false;
+        }
+        match CStr::from_ptr(plugin).to_str() {
+            Ok(s) => s,
+            Err(_) => return false,
+        }
+    };
+    let payload: serde_json::Value = unsafe {
+        if payload_json.is_null() {
+            json!({})
+        } else {
+            match CStr::from_ptr(payload_json).to_str() {
+                Ok(s) => serde_json::from_str(s).unwrap_or_else(|_| json!({})),
+                Err(_) => json!({}),
+            }
+        }
+    };
+    let resp = ipc::send_request(
+        &neoscope_core::paths::socket_path(),
+        &json!({"cmd":"activate","plugin": plugin, "payload": payload, "secondary": secondary}),
+    );
+    matches!(resp, Ok(v) if v.get("ok").and_then(|x| x.as_bool()) == Some(true))
+}
+
+#[no_mangle]
+pub extern "C" fn neoscope_gui_action(
+    plugin: *const c_char,
+    action: *const c_char,
+    payload_json: *const c_char,
+) -> bool {
+    let plugin = unsafe {
+        if plugin.is_null() {
+            return false;
+        }
+        match CStr::from_ptr(plugin).to_str() {
+            Ok(s) => s,
+            Err(_) => return false,
+        }
+    };
+    let action = unsafe {
+        if action.is_null() {
+            return false;
+        }
+        match CStr::from_ptr(action).to_str() {
+            Ok(s) => s,
+            Err(_) => return false,
+        }
+    };
+    let payload: serde_json::Value = unsafe {
+        if payload_json.is_null() {
+            json!({})
+        } else {
+            match CStr::from_ptr(payload_json).to_str() {
+                Ok(s) => serde_json::from_str(s).unwrap_or_else(|_| json!({})),
+                Err(_) => json!({}),
+            }
+        }
+    };
+    let resp = ipc::send_request(
+        &neoscope_core::paths::socket_path(),
+        &json!({"cmd":"action","plugin": plugin, "action": action, "payload": payload}),
+    );
+    matches!(resp, Ok(v) if v.get("ok").and_then(|x| x.as_bool()) == Some(true))
+}
+
+#[no_mangle]
 pub extern "C" fn neoscope_gui_free_string(s: *mut c_char) {
     if s.is_null() {
         return;

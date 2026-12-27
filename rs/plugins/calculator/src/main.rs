@@ -1,4 +1,5 @@
 use std::io::{self, BufRead, Write};
+use std::process::{Command, Stdio};
 
 use neoscope_plugin_sdk::{decode_line, encode_line, Request, Response};
 use serde_json::{json, Value};
@@ -53,6 +54,39 @@ fn handle(req: &Request) -> Response {
                 .and_then(Value::as_str)
                 .unwrap_or("");
             Response::ok(req.id, json!({"items": search(query)}))
+        }
+        "activate" => {
+            let payload = req.params.get("payload").cloned().unwrap_or(Value::Null);
+            let secondary = req
+                .params
+                .get("secondary")
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
+            let value = payload
+                .get("value")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .trim()
+                .to_string();
+            if value.is_empty() {
+                return Response::ok(req.id, json!({"ok": false, "error": "missing value"}));
+            }
+            let text = if secondary {
+                let expr = payload
+                    .get("expression")
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .trim();
+                if expr.is_empty() {
+                    value.clone()
+                } else {
+                    format!("{expr} = {value}")
+                }
+            } else {
+                value.clone()
+            };
+            let ok = copy_to_clipboard(&text);
+            Response::ok(req.id, json!({"ok": ok, "copied": text}))
         }
         "shutdown" => Response::ok(req.id, json!({"ok": true})),
         _ => Response::err(
@@ -396,6 +430,39 @@ fn call_func(name: &str, args: &[f64]) -> Option<f64> {
     } else {
         None
     }
+}
+
+fn copy_to_clipboard(text: &str) -> bool {
+    let mut tools: Vec<(&str, Vec<&str>)> = Vec::new();
+    if std::env::var_os("WAYLAND_DISPLAY").is_some() {
+        tools.push(("wl-copy", Vec::new()));
+    }
+    tools.push(("xclip", vec!["-selection", "clipboard"]));
+    tools.push(("xsel", vec!["--clipboard", "--input"]));
+    for (bin, args) in tools {
+        let mut child = match Command::new(bin)
+            .args(&args)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+        {
+            Ok(c) => c,
+            Err(_) => continue,
+        };
+        if let Some(mut stdin) = child.stdin.take() {
+            if stdin.write_all(text.as_bytes()).is_err() {
+                let _ = child.kill();
+                let _ = child.wait();
+                continue;
+            }
+        }
+        match child.wait() {
+            Ok(status) if status.success() => return true,
+            Ok(_) | Err(_) => continue,
+        }
+    }
+    false
 }
 
 fn format_number(value: f64) -> Option<String> {

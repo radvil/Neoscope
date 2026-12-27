@@ -109,6 +109,34 @@ impl PluginProcess {
         self.call("search", params, timeout)
     }
 
+    /// Send `activate` and return the result value.
+    pub fn activate(
+        &mut self,
+        payload: Value,
+        secondary: bool,
+        timeout: Duration,
+    ) -> Result<Value, String> {
+        let params = json!({
+            "payload": payload,
+            "secondary": secondary,
+        });
+        self.call("activate", params, timeout)
+    }
+
+    /// Send `action` and return the result value.
+    pub fn action(
+        &mut self,
+        action: &str,
+        payload: Value,
+        timeout: Duration,
+    ) -> Result<Value, String> {
+        let params = json!({
+            "action": action,
+            "payload": payload,
+        });
+        self.call("action", params, timeout)
+    }
+
     /// Send `shutdown` (best effort) and wait for exit.
     pub fn shutdown(&mut self, timeout: Duration) -> Result<(), String> {
         let _ = self.call("shutdown", json!({}), timeout);
