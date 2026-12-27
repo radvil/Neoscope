@@ -11,6 +11,13 @@
 - **Unit tests:** not required
 - **Out of scope:** ZWJ sequences, plugin QML searchbar slot/prefix icon, clipboard plugin (extra), converter/window/audio/theme/commandline/qmlslot-demo.
 
+### Developer findings (before merge, Round 2 fix)
+
+- **DF-1 (bug):** Owner manual check reported Enter/Alt+Enter did not copy emoji to clipboard. Reproduce/fix end-to-end activation+clipboard path (daemon/plugin/GUI). Keep clipboard handling safe.
+- **DF-2 (behavior change, owner-requested):** Emoji trigger should support `/emoji <name>` and `/emo <name>` (keep `:<shortcode>` support too). 
+- **DF-3 (behavior change, owner-requested):** When query starts with `/`, treat as command mode: do **not** show app results and do **not** show non-command plugin suggestions (e.g. google web search, calculator). Only show command/plugin results that match the slash command. Apply minimally/safely in core search routing and affected plugins (google/calculator/emoji) so `/...` queries don't produce noisy non-command results.
+- **Acceptance addendum:** `/emoji smile` and `/emo rocket` return emoji results; `:rocket` still works; Enter copies emoji, Alt+Enter copies shortcode. A query starting with `/` (e.g. `/yt ...`, `/emoji ...`) shows no app/google/calculator noise, only matching command/plugin results.
+
 ## Backlog
 
 1. P7-T04: converter plugin.
