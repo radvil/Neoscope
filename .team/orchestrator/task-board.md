@@ -4,28 +4,20 @@
 
 ## Active Task
 
-- **Branch:** `p7-t3/emoji-plugin`
-- **Goal:** P7 task 3 — port `emoji` picker plugin as Rust extra plugin (prefix-triggered search + copy activate).
-- **Scope:** New Rust plugin crate + `extras/emoji/plugin.json` implementing v4 JSONL `init/search/activate/shutdown`. Trigger on `emoji <words>` and `:<shortcode>` (same as Python). Build in-memory emoji index from Unicode ranges/aliases at startup (no network/bundled data file). Enter copies emoji char; Alt+Enter copies `:shortcode:` (use safe clipboard command detection like wl-copy/xclip/xsel; no destructive commands). No QML slot port.
-- **Acceptance criteria:** `cargo fmt --check`/`clippy -D warnings` pass. Manual owner check (temp runtime/extras): `/emoji smile` or `:rocket` returns emoji results; Enter copies emoji and Alt+Enter copies shortcode (safe clipboard/tooling check). `src/` unchanged; no unit tests.
+- **Branch:** `p7-t4/slash-command-mode`
+- **Goal:** P7 task 4 — slash-command routing + search-prefix UX adjustment.
+- **Scope:** (1) Core/daemon search routing: when query starts with `/`, ignore apps and ignore plugins that do not handle slash-prefix commands (generalize DF-3; avoid per-plugin noise like google/calc). Add a minimal manifest/metadata convention if needed (e.g. `commandPrefixes`/`slashPrefixes`) or equivalent safe detection; update existing plugins/manifests accordingly. (2) GUI search UX: when user completes `/cmd<space>` for a known slash command (e.g. `/yt `, `/emo `, `/emoji `), switch to command mode: replace search icon with plugin icon and clear/mask the typed prefix so input shows only remainder (example `/yt lofi` => icon=YouTube, input=`lofi`). Smallest-possible QML change allowed only if required (P6/P7 exception); prefer backend-driven properties.
+- **Acceptance criteria:** `cargo fmt --check`/`clippy -D warnings` pass. Manual owner check (temp runtime/extras): typing `/` shows no app/google/calculator noise; `/yt lofi` after space shows yt icon + input remainder `lofi` and returns youtube results; `/emo smile`/`/emoji smile` same for emoji; normal queries (`fire`, `2+2`) still work.
 - **Unit tests:** not required
-- **Out of scope:** ZWJ sequences, plugin QML searchbar slot/prefix icon, clipboard plugin (extra), converter/window/audio/theme/commandline/qmlslot-demo.
-
-### Developer findings (before merge, Round 2 fix)
-
-- **DF-1 (bug):** Owner manual check reported Enter/Alt+Enter did not copy emoji to clipboard. Reproduce/fix end-to-end activation+clipboard path (daemon/plugin/GUI). Keep clipboard handling safe.
-- **DF-2 (behavior change, owner-requested):** Emoji trigger should support `/emoji <name>` and `/emo <name>` (keep `:<shortcode>` support too). 
-- **DF-3 (behavior change, owner-requested):** When query starts with `/`, treat as command mode: do **not** show app results and do **not** show non-command plugin suggestions (e.g. google web search, calculator). Only show command/plugin results that match the slash command. Apply minimally/safely in core search routing and affected plugins (google/calculator/emoji) so `/...` queries don't produce noisy non-command results.
-- **Acceptance addendum:** `/emoji smile` and `/emo rocket` return emoji results; `:rocket` still works; Enter copies emoji, Alt+Enter copies shortcode. A query starting with `/` (e.g. `/yt ...`, `/emoji ...`) shows no app/google/calculator noise, only matching command/plugin results.
+- **Out of scope:** full command palette plugin port, plugin QML searchbar slots beyond this prefix/icon behavior, dangerous /cmd actions.
 
 ## Backlog
 
-1. P7-T04: slash-command UX/routing adjustment (owner-requested): if query starts with `/`, ignore plugins that don't use `/` prefix; when `/cmd<space>` is completed, adapt search icon to plugin icon and clear/mask prefix from input (e.g. `/yt lofi` => input `lofi` + yt icon). Needs core routing + GUI searchbar behavior.
-2. P7-T05: converter plugin.
-3. P7-T06+: window/audio/theme/commandline/qmlslot-demo per roadmap; `clipboard`, `color`, `tmux` as extras (optional).
-4. UX follow-up: remaining plugin result ranking/noise rules and Rust GUI plugin searchbar-slot support beyond slash-command mode.
-5. P8: theme plugin data model / apply wallpaper+neovim reload.
-6. P9: switchover (owner approval required).
+1. P7-T05: converter plugin.
+2. P7-T06+: window/audio/theme/commandline/qmlslot-demo per roadmap; `clipboard`, `color`, `tmux` as extras (optional).
+3. UX follow-up: remaining plugin result ranking/noise rules and Rust GUI plugin searchbar-slot support beyond slash-command mode.
+4. P8: theme plugin data model / apply wallpaper+neovim reload.
+5. P9: switchover (owner approval required).
 
 ## Known Flakes
 
@@ -53,3 +45,4 @@
 | 2026-12-28 | Packaging/layout adjustment (owner-confirmed): repo-root `plugins/` (currently theme-* extras) is legacy and stays untouched until P9 cleanup; new shipped optional plugins for the Rust version live under `./extras/` (not `./plugins/`). User override dir remains `~/.config/neoscope/plugins/`. For dev testing, new `./extras` may be linked/copied into `~/.config/neoscope/plugins/`. `rs/plugins/<id>/` remains Rust plugin crate source, distinct from shipped runtime plugin folders. |
 | 2026-12-29 | `clipboard`, `color`, `tmux` are extra (optional) plugins (shipped under `extras/`, not core). Still supported; ported/packaged as extras (owner direction). |
 | 2026-12-29 | Safety rule (all roles): when testing `/cmd` or command actions, NEVER trigger dangerous/destructive/warning actions (e.g. `Poweroff`, `Reboot`, shutdown/restart/logout). Safe example allowed: `Lock Screen`. Use dry-run/safe checks for risky commands. |
+| 2026-12-29 | Slash-command UX rule (owner-requested): queries starting with `/` ignore non-slash plugins/apps; completing `/cmd<space>` enters command mode (plugin icon shown, prefix masked/cleared, remainder becomes query). |

@@ -4,6 +4,7 @@
 
 | Date | Branch | Summary | Commit |
 | --- | --- | --- | --- |
+| 2026-12-29 | `p7-t3/emoji-plugin` | P7-T03 emoji plugin (Rust extra, v4 JSONL) + slash-command routing fix; owner-confirmed, approved Round 2, merged to main | `ff681d0` |
 | 2026-12-29 | `p7-t2/youtube-plugin` | P7-T02 youtube web-search plugin (Rust extra, v4 JSONL); owner-confirmed, approved Round 1, merged to main | `fd96830` |
 | 2026-12-28 | `p7-t1/google-plugin` | P7-T01 google web-search plugin (Rust extra, v4 JSONL); owner-confirmed, approved Round 1, merged to main | `447c4f7` |
 | 2026-12-28 | `p6-t6/gui-plugin-activate` | P6-T06 GUI plugin/app result activation via daemon IPC; owner-confirmed, approved Round 1, merged to main | `ff35905` |
