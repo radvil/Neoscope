@@ -4,19 +4,18 @@
 
 ## Active Task
 
-- **Branch:** `p6-t2/gui-daemon-search`
-- **Goal:** P6 task 2 — wire GUI backend search/launch to the rs daemon over neoscope-rs.sock.
-- **Scope:** `rs/crates/gui` backend calls rs daemon IPC for `search` and `launch` (and `ping` check on startup log). `search(text)` returns daemon app/plugin rows as QML result maps; `launchResult` launches via daemon (or direct safe fallback) and emits visibility change/hide; `notifyHidden` stays local. Keep stubs for palette/cycle/actions/keybindings. No live Python socket.
-- **Acceptance criteria:** `cargo fmt --check`/`clippy -D warnings` pass. Manual owner check with rs daemon running on temp/default rs socket: typing a query shows real app/plugin results; selecting/Enter launches; Esc hides. GUI still starts if daemon not running (empty results, no crash). `src/` unchanged; no unit tests.
+- **Branch:** `p6-t3/gui-palette-config`
+- **Goal:** P6 task 3 — wire GUI palette/config/layout/cycle-colorscheme with kdeglobals watch.
+- **Scope:** `rs/crates/gui` backend reads real config/palette from core; `currentPalette/searchPosition/maxVisibleRows` use config; `cycleColorscheme` updates config + saves user settings (BUG-04 safe) and emits `paletteChanged`; poll kdeglobals mtime and refresh system palette/followSystem behavior. No QML changes.
+- **Acceptance criteria:** `cargo fmt --check`/`clippy -D warnings` pass. Manual owner check: GUI shows configured palette/position/rows; Ctrl+H/Ctrl+L cycles colorscheme and updates UI; followSystem reacts to kdeglobals changes (or at least no crash/poll errors). `src/` unchanged; no unit tests.
 - **Unit tests:** not required
-- **Out of scope:** palette/config reload, kdeglobals watch, plugin action/command activation, buffer-key UI injection, QML changes.
+- **Out of scope:** plugin action/command activation, buffer-key injection, QML changes.
 
 ## Backlog
 
-1. P6-T03: wire palette/config/layout/cycle-colorscheme and kdeglobals watch.
-2. P6-T04: plugin action/command activation + buffer-key injection parity.
-3. P7: port remaining plugins.
-4. P8: theme plugin data model / apply wallpaper+neovim reload.
+1. P6-T04: plugin action/command activation + buffer-key injection parity.
+2. P7: port remaining plugins.
+3. P8: theme plugin data model / apply wallpaper+neovim reload.
 
 ## Known Flakes
 
