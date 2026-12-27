@@ -8,6 +8,7 @@ members = [
     "plugins/google",
     "plugins/youtube",
     "plugins/emoji",
+    "plugins/converter",
 ]
 resolver = "2"
 

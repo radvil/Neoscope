@@ -2,7 +2,7 @@
 
 > Written by the Reviewer.
 
-**Branch:** `p7-t4/slash-command-mode`
+**Branch:** `p7-t5/converter-plugin`
 **Base:** `main`
 **Reviewed round:** 1
 **Status:** `APPROVED`
@@ -11,19 +11,19 @@ Status values: `PENDING`, `CHANGES_REQUESTED`, `APPROVED`.
 
 ## Checks
 
-- [x] Non-unit-test verification: commands and counts — Reviewer-run (from `rs/`): `cargo fmt --all -- --check` exit 0 (1/1), `cargo clippy --manifest-path Cargo.toml --workspace -- -D warnings` exit 0 (1/1), `cargo build --manifest-path rs/Cargo.toml -p neoscope` pass (1/1). Daemon E2E smoke (temp runtime/extras with emoji+google+youtube+calculator, rebuilt neoscope): `/` => no results (no app/google/calculator noise); `/yt lofi` => youtube result only (`Search YouTube for "lofi"`); `/emo smile` and `/emoji smile` => emoji results only; `fire` => app results only; `2+2` => calculator result still works (google no_results fallback also appears when no app match, pre-existing). Code review: manifest `commandPrefixes` added to youtube/emoji; core slash mode now skips apps and skips plugins without `commandPrefixes` (generalized, no hardcoded ids); GUI FFI `commandModeForQuery` resolves prefix/icon/remainder; QML masks prefix/shows plugin icon/searches full prefixed query and exits command mode on backspace-empty/clear/reset/Escape. `src/` changed only by smallest QML change in `src/ui/Main.qml` (P6/P7 exception). 0/0 tests. `PROJECT.md` Verify command is `none`; fmt/clippy/build are task-board acceptance checks (not test-bearing).
+- [x] Non-unit-test verification: commands and counts — Reviewer-run (from `rs/`): `cargo fmt --all -- --check` exit 0 (1/1), `cargo clippy --manifest-path Cargo.toml --workspace -- -D warnings` exit 0 (1/1), `cargo build --manifest-path rs/Cargo.toml -p neoscope-plugin-converter` pass (1/1), `./scripts/dev-plugins.sh` pass (built/copied calculator + converter + emoji + google + youtube). Direct stdio smoke: `100 km to miles` => `100 km = 62.1371192237 mi`; `72f` => `72 °F = 22.2222222222 °C`; `5 kg` => `5 kg = 11.0231131092 lb`; `100 c to f` => `212 °F`; `1 gb to mb` => `1000 mb`; `60 min to h` => `1 h`; `1 gal to l` => `3.785411784 l`; bare pair `feet to meters` => `1 ft = 0.3048 m`. Activate primary copied value, secondary copied full equation (`ok:true`). Slash query `/100 km to miles` => no result. Currency-shaped queries (`100 USD to IDR`, `50rb IDR to USD`, `$50 to IDR`, `1.000.000 IDR to USD`, `USD to EUR`) returned no crash/no hang (empty when rates not cached; background fetch uses curl/wget with 5s timeout). `git diff`/status inspected: `.gitignore`, `rs/Cargo.toml`, `rs/Cargo.lock`, `scripts/dev-plugins.sh`, new `rs/plugins/converter/{Cargo.toml,src/main.rs}`, `extras/converter/{plugin.json,converter.svg}` (icon hash matches `src/plugins/converter/converter.svg`); `src/` unchanged. 0/0 tests. `PROJECT.md` Verify command is `none`; fmt/clippy/build are task-board acceptance checks (not test-bearing).
 - [x] Unit tests: `DISABLED` (config.json `reviewer.unitTests: disabled`)
-- [x] Contract Compliance note present and matches the changes — present (Project Contract `none`; P7-T04 scope only; no-unit-tests; shared testing policy; smallest QML change noted). Changes listed match diff (`plugins.rs` commandPrefixes field, `ipc.rs` generalized routing, emoji/youtube manifests, GUI FFI/backend commandModeForQuery, `src/ui/Main.qml` command-mode UX).
-- [x] Owner manual check (acceptance requires it) — Developer confirmed manual GUI check approved ("perfect", relayed via Orchestrator). No code changes since Round 1 PENDING review.
-- [x] Project Contract and project rules followed (code review/static) — `Project Contract: none`; P7-T04 scope only (slash routing generalization + command-mode UX). No plugin QML searchbar slots beyond prefix/icon behavior, no dangerous /cmd actions. Only `src/ui/Main.qml` touched in src/ (smallest P6/P7 exception).
+- [x] Contract Compliance note present and matches the changes — present (Project Contract `none`; P7-T05 scope only; no-unit-tests; shared testing policy; `src/` unchanged). Changes listed match diff (`rs/plugins/converter` v4 JSONL plugin, `extras/converter/plugin.json` + icon, workspace member/lock, `scripts/dev-plugins.sh`, `.gitignore`).
+- [x] Owner manual check (acceptance requires it) — Developer confirmed manual check approved (relayed via Orchestrator). No code changes since Round 1 PENDING review.
+- [x] Project Contract and project rules followed (code review/static) — `Project Contract: none`; P7-T05 scope only (converter extra plugin, static units + currency parsing/cache, no `/` command prefix, no QML slot). Search reads cache only (background thread fetches rates with curl/wget timeout). No dangerous commands. `src/` unchanged.
 - [x] No secrets in the diff — no credentials/tokens/keys.
 
 ## Findings
 
-- None blocking. Reviewer verified core/daemon routing and reviewed GUI/QML code; developer confirmed manual GUI check approved ("perfect"). No code changes since PENDING review.
+- None blocking. Reviewer verified fmt/clippy/build/smoke; developer confirmed manual check approved. No code changes since PENDING review.
 
 ## Suggestions
 
-- `commandModeForQuery` reloads config and rescans plugin manifests on every keystroke while not in command mode (`Config::load()` + `discover_plugins()`). Acceptable for small local plugin sets, but could be cached if it grows.
-- In slash-command mode core queries all plugins declaring `commandPrefixes` (not only the matching one); harmless now because plugins self-filter, but slightly broader than necessary.
-- Command mode exits on backspace-when-empty (explicit), but deleting remainder via select-all/delete keeps command mode active while searching the bare prefix (e.g. `/yt `). Matches stated acceptance but UX is a bit two-step.
+- `code_token()` accepts only a fixed `COMMON_CODES` allowlist (28 codes), so valid currencies outside the list (e.g. BRL/MXN/RUB) won't parse even if rates contain them. Non-blocking for first port.
+- `parse_code_amount_prefix` / `parse_amount_code_prefix` have minor dead/recomputed rest-slicing code; harmless but could be simplified.
+- Background rates thread runs forever (process exit cleans up) and retries every 300s on failure; fine for plugin process lifecycle.
