@@ -380,6 +380,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "neoscope-plugin-clipboard"
+version = "0.1.0"
+dependencies = [
+ "neoscope-plugin-sdk",
+ "serde_json",
+]
+
+[[package]]
 name = "neoscope-plugin-color"
 version = "0.1.0"
 dependencies = [

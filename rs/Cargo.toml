@@ -16,6 +16,7 @@ members = [
     "plugins/qmlslot-demo",
     "plugins/color",
     "plugins/tmux",
+    "plugins/clipboard",
 ]
 resolver = "2"
 
