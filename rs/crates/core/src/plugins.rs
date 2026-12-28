@@ -233,22 +233,11 @@ fn plugin_enabled(cfg: &Config, manifest: &PluginManifest) -> bool {
     if let Some(section) = cfg.plugins.get(&manifest.id) {
         if let Some(obj) = section.as_object() {
             if let Some(enabled) = obj.get("enabled") {
-                return python_truthy(enabled);
+                return crate::config::python_truthy(enabled);
             }
         }
     }
     manifest.enabled
-}
-
-fn python_truthy(value: &Value) -> bool {
-    match value {
-        Value::Null => false,
-        Value::Bool(b) => *b,
-        Value::Number(n) => n.as_i64().unwrap_or(1) != 0 || n.as_f64().unwrap_or(1.0) != 0.0,
-        Value::String(s) => !s.is_empty(),
-        Value::Array(a) => !a.is_empty(),
-        Value::Object(o) => !o.is_empty(),
-    }
 }
 
 fn load_manifest(path: &Path, dir_name: &str) -> Result<PluginManifest, String> {
