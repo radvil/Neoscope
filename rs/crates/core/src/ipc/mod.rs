@@ -11,6 +11,7 @@ use std::collections::HashMap;
 use std::io::{BufReader, Write};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::Path;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::Duration;
 
@@ -35,14 +36,53 @@ pub const MAX_PLUGIN_RESTARTS: u32 = 3;
 /// the connection is dropped (BUG-02).
 pub const IPC_READ_TIMEOUT: Duration = Duration::from_secs(5);
 
+/// Maximum number of concurrent IPC connection workers.
+pub const MAX_IPC_WORKERS: usize = 32;
+
+/// Upper bound for a buffered-key auto-flush timeout (24h) so that
+/// `Instant + Duration` can never overflow.
+pub const MAX_BUFFER_TIMEOUT_MS: u64 = 24 * 60 * 60 * 1000;
+
+/// Set by SIGTERM/SIGINT so the accept loop can shut down cleanly.
+static SHUTDOWN: AtomicBool = AtomicBool::new(false);
+
+extern "C" fn request_shutdown(_sig: i32) {
+    SHUTDOWN.store(true, Ordering::SeqCst);
+}
+
+fn install_signal_handlers() {
+    extern "C" {
+        fn signal(signum: i32, handler: extern "C" fn(i32)) -> usize;
+    }
+    const SIGINT: i32 = 2;
+    const SIGTERM: i32 = 15;
+    // SAFETY: `request_shutdown` only performs an async-signal-safe atomic store.
+    unsafe {
+        signal(SIGINT, request_shutdown);
+        signal(SIGTERM, request_shutdown);
+    }
+}
+
 /// Persistent per-plugin session: the reused process (if any) plus its
 /// consecutive-failure count toward `MAX_PLUGIN_RESTARTS`.
-#[derive(Default)]
 pub struct PluginSession {
     /// Reused plugin process, if currently spawned and not yet evicted.
     pub proc: Option<PluginProcess>,
     /// Consecutive failures since the last successful search.
     pub consecutive_failures: u32,
+    /// True while a search/clear_cache owns this plugin and holds its proc
+    /// outside the session; prevents concurrent duplicate spawns.
+    pub busy: bool,
+}
+
+impl Default for PluginSession {
+    fn default() -> Self {
+        Self {
+            proc: None,
+            consecutive_failures: 0,
+            busy: false,
+        }
+    }
 }
 
 /// Shared daemon state protected by a `Mutex` during IPC handling.
@@ -153,7 +193,8 @@ impl DaemonState {
                 }
                 self.apply_buffered_key(key);
                 if self.visible {
-                    let timeout_ms = self.config.buffer_timeout_ms.max(0) as u64;
+                    let timeout_ms =
+                        (self.config.buffer_timeout_ms.max(0) as u64).min(MAX_BUFFER_TIMEOUT_MS);
                     self.buffer_deadline = Some(
                         std::time::Instant::now() + std::time::Duration::from_millis(timeout_ms),
                     );
@@ -385,16 +426,45 @@ pub fn serve(socket: &Path) -> Result<(), String> {
             state.plugins.len()
         );
     }
-    for conn in listener.incoming() {
-        let conn = match conn {
-            Ok(c) => c,
+    install_signal_handlers();
+    listener
+        .set_nonblocking(true)
+        .map_err(|e| format!("cannot set listener nonblocking: {e}"))?;
+    let active_workers = Arc::new(AtomicUsize::new(0));
+    while !SHUTDOWN.load(Ordering::SeqCst) {
+        let conn = match listener.accept() {
+            Ok((c, _)) => c,
+            Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                std::thread::sleep(Duration::from_millis(20));
+                continue;
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
             Err(e) => {
                 eprintln!("warning: accept failed: {e}");
                 continue;
             }
         };
+        if active_workers.load(Ordering::SeqCst) >= MAX_IPC_WORKERS {
+            let mut conn = conn;
+            let _ = conn.write_all(b"{\"ok\":false,\"error\":\"server busy\"}\n");
+            let _ = conn.flush();
+            continue;
+        }
+        if let Err(e) = conn.set_nonblocking(false) {
+            eprintln!("warning: ipc socket setup failed: {e}");
+            continue;
+        }
         let conn_hub = Arc::clone(&hub);
+        let workers = Arc::clone(&active_workers);
+        workers.fetch_add(1, Ordering::SeqCst);
         std::thread::spawn(move || {
+            struct WorkerGuard(Arc<AtomicUsize>);
+            impl Drop for WorkerGuard {
+                fn drop(&mut self) {
+                    self.0.fetch_sub(1, Ordering::SeqCst);
+                }
+            }
+            let _guard = WorkerGuard(workers);
             if let Err(e) = handle_conn(conn, &conn_hub) {
                 eprintln!("warning: ipc error: {e}");
             }

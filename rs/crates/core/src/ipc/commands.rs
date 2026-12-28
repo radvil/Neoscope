@@ -218,6 +218,15 @@ fn spawn_argv(argv: &[String]) -> Result<(), String> {
 }
 
 impl DaemonState {
+    fn prune_armed_commands(&mut self) {
+        let now = Instant::now();
+        self.armed_commands.retain(|_, a| a.expires_at > now);
+    }
+
+    fn canonical_command_key(entry: &CommandEntry) -> String {
+        format!("{}:{}", entry.plugin, entry.id)
+    }
+
     pub(super) fn rebuild_commands(&mut self) {
         self.commands = build_command_registry(&self.plugins);
     }
@@ -258,16 +267,17 @@ impl DaemonState {
         let Some(entry) = self.command_entry(name) else {
             return json!({"ok": false, "error": format!("unknown command: {name}")});
         };
+        self.prune_armed_commands();
         if entry.dangerous {
             let token = msg
                 .get("confirm_token")
                 .and_then(Value::as_str)
                 .unwrap_or("");
-            let armed = self.armed_commands.get(name).cloned();
+            let key = Self::canonical_command_key(&entry);
+            let armed = self.armed_commands.remove(&key);
             let ok = armed.as_ref().is_some_and(|a| {
                 a.expires_at > Instant::now() && !token.is_empty() && token == a.token
             });
-            self.armed_commands.remove(name);
             if !ok {
                 return json!({"ok": false, "error": format!("dangerous command requires confirmation via /cmd: {name}")});
             }
@@ -289,9 +299,11 @@ impl DaemonState {
         if !entry.dangerous {
             return json!({"ok": true, "token": ""});
         }
+        self.prune_armed_commands();
         let token = new_confirm_token();
+        let key = Self::canonical_command_key(&entry);
         self.armed_commands.insert(
-            name.to_string(),
+            key,
             ArmedCommand {
                 expires_at: Instant::now() + Duration::from_secs(15),
                 token: token.clone(),

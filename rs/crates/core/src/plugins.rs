@@ -338,9 +338,12 @@ fn load_manifest(path: &Path, dir_name: &str) -> Result<PluginManifest, String> 
 /// Manifest `after` means this plugin's results come after the named target plugin.
 /// Applied as a stable constraint pass; unknown targets/cycles are ignored safely.
 pub fn order_for_normal_search(plugins: &[DiscoveredPlugin]) -> Vec<usize> {
-    let mut order: Vec<usize> = (0..plugins.len()).collect();
+    use std::collections::HashMap;
+
+    let n = plugins.len();
+    let mut base: Vec<usize> = (0..n).collect();
     // Stable group partition: non-slash (0) then slash-command (1).
-    order.sort_by_key(|&i| {
+    base.sort_by_key(|&i| {
         if plugins[i].manifest.command_prefixes.is_empty() {
             0usize
         } else {
@@ -348,48 +351,53 @@ pub fn order_for_normal_search(plugins: &[DiscoveredPlugin]) -> Vec<usize> {
         }
     });
 
-    let n = order.len();
-    for _ in 0..(n * n) {
-        let mut changed = false;
-        let mut moved: std::collections::BTreeSet<usize> = std::collections::BTreeSet::new();
-        let mut i = 0;
-        while i < order.len() {
-            let idx = order[i];
-            let Some(after) = plugins[idx]
-                .manifest
-                .after
-                .as_deref()
-                .map(str::trim)
-                .filter(|s| !s.is_empty())
-            else {
-                i += 1;
-                continue;
-            };
-            let Some(target_pos) = order.iter().position(|&j| plugins[j].manifest.id == after)
-            else {
-                i += 1;
-                continue;
-            };
-            if i < target_pos {
-                // Avoid oscillation on cyclic `after` constraints.
-                if !moved.insert(idx) {
-                    i += 1;
-                    continue;
-                }
-                let item = order.remove(i);
-                // target_pos shifted left by 1 after removal when i < target_pos
-                let insert_at = target_pos; // after target original pos minus 1 removal => target_pos-1, then +1 for "after"
-                order.insert(insert_at, item);
-                changed = true;
-                // continue without incrementing i (new item at i)
-            } else {
-                i += 1;
-            }
+    let id_to_idx: HashMap<&str, usize> = plugins
+        .iter()
+        .enumerate()
+        .map(|(i, p)| (p.manifest.id.as_str(), i))
+        .collect();
+
+    // Edge target -> dependent for each valid `after` constraint.
+    let mut adj: Vec<Vec<usize>> = vec![Vec::new(); n];
+    let mut indegree: Vec<usize> = vec![0; n];
+    for &i in &base {
+        let Some(after) = plugins[i]
+            .manifest
+            .after
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        else {
+            continue;
+        };
+        let Some(&target) = id_to_idx.get(after) else {
+            continue;
+        };
+        if target == i {
+            continue;
         }
-        // `blocked_cycle` means this pass hit an oscillation; continue to next
-        // bounded pass so legitimate multi-step chains can still settle.
-        if !changed {
+        adj[target].push(i);
+        indegree[i] += 1;
+    }
+
+    // Kahn's algorithm with base order as the deterministic tie-break.
+    // A remaining cycle is broken by taking the earliest base-order node,
+    // so cyclic `after` constraints never oscillate.
+    let mut order = Vec::with_capacity(n);
+    let mut used = vec![false; n];
+    for _ in 0..n {
+        let next = base
+            .iter()
+            .copied()
+            .find(|&i| !used[i] && indegree[i] == 0)
+            .or_else(|| base.iter().copied().find(|&i| !used[i]));
+        let Some(idx) = next else {
             break;
+        };
+        used[idx] = true;
+        order.push(idx);
+        for &dependent in &adj[idx] {
+            indegree[dependent] = indegree[dependent].saturating_sub(1);
         }
     }
     order

@@ -7,7 +7,9 @@
 use std::io::{BufRead, BufReader, Write};
 use std::path::Path;
 use std::process::{Child, ChildStdin, Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver};
+use std::sync::Arc;
 use std::time::Duration;
 
 use neoscope_plugin_sdk::{encode_line, Request, Response};
@@ -17,38 +19,32 @@ use serde_json::{json, Value};
 pub const DEFAULT_TIMEOUT: Duration = Duration::from_secs(3);
 const MAX_PLUGIN_LINE_BYTES: usize = 4 * 1024 * 1024;
 
-fn read_line_bounded<R: BufRead>(reader: &mut R, max_bytes: usize) -> std::io::Result<String> {
-    let mut buf = Vec::new();
-    loop {
-        let available = reader.fill_buf()?;
-        if available.is_empty() {
-            break;
-        }
-        let (take, found_newline) = match available.iter().position(|&b| b == b'\n') {
-            Some(pos) => (pos + 1, true),
-            None => (available.len(), false),
-        };
-        if buf.len() + take > max_bytes {
-            return Err(std::io::Error::new(
-                std::io::ErrorKind::InvalidData,
-                "line too long",
-            ));
-        }
-        buf.extend_from_slice(&available[..take]);
-        reader.consume(take);
-        if found_newline {
-            break;
-        }
+#[cfg(unix)]
+fn set_nonblocking(fd: &impl std::os::unix::io::AsRawFd) -> std::io::Result<()> {
+    extern "C" {
+        fn fcntl(fd: i32, cmd: i32, ...) -> i32;
     }
-    String::from_utf8(buf).map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))
+    const F_GETFL: i32 = 3;
+    const F_SETFL: i32 = 4;
+    const O_NONBLOCK: i32 = 0o4000;
+    let raw = fd.as_raw_fd();
+    let flags = unsafe { fcntl(raw, F_GETFL) };
+    if flags < 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    if unsafe { fcntl(raw, F_SETFL, flags | O_NONBLOCK) } < 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    Ok(())
 }
 
 /// A running plugin process.
 pub struct PluginProcess {
     child: Child,
-    stdin: ChildStdin,
+    stdin: Option<ChildStdin>,
     rx: Receiver<std::io::Result<String>>,
     next_id: u64,
+    reader_stop: Arc<AtomicBool>,
 }
 
 impl PluginProcess {
@@ -76,15 +72,60 @@ impl PluginProcess {
             .take()
             .ok_or_else(|| "plugin stdout not captured".to_string())?;
         let (tx, rx) = mpsc::channel();
+        let reader_stop = Arc::new(AtomicBool::new(false));
+        let stop = Arc::clone(&reader_stop);
+        set_nonblocking(&stdout).map_err(|e| format!("plugin stdout nonblocking: {e}"))?;
         std::thread::spawn(move || {
             let mut reader = BufReader::new(stdout);
+            let mut line: Vec<u8> = Vec::new();
             loop {
-                match read_line_bounded(&mut reader, MAX_PLUGIN_LINE_BYTES) {
-                    Ok(line) if line.is_empty() => break,
-                    Ok(line) => {
-                        if tx.send(Ok(line)).is_err() {
+                if stop.load(Ordering::Relaxed) {
+                    break;
+                }
+                match reader.fill_buf() {
+                    Ok([]) => {
+                        if !line.is_empty() {
+                            if let Ok(s) = String::from_utf8(std::mem::take(&mut line)) {
+                                let _ = tx.send(Ok(s));
+                            }
+                        }
+                        break;
+                    }
+                    Ok(available) => {
+                        let (take, found_newline) = match available.iter().position(|&b| b == b'\n')
+                        {
+                            Some(pos) => (pos + 1, true),
+                            None => (available.len(), false),
+                        };
+                        if line.len() + take > MAX_PLUGIN_LINE_BYTES {
+                            let _ = tx.send(Err(std::io::Error::new(
+                                std::io::ErrorKind::InvalidData,
+                                "line too long",
+                            )));
                             break;
                         }
+                        line.extend_from_slice(&available[..take]);
+                        reader.consume(take);
+                        if found_newline {
+                            let raw = std::mem::take(&mut line);
+                            match String::from_utf8(raw) {
+                                Ok(s) => {
+                                    if tx.send(Ok(s)).is_err() {
+                                        break;
+                                    }
+                                }
+                                Err(e) => {
+                                    let _ = tx.send(Err(std::io::Error::new(
+                                        std::io::ErrorKind::InvalidData,
+                                        e,
+                                    )));
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                    Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                        std::thread::sleep(Duration::from_millis(2));
                     }
                     Err(err) => {
                         let _ = tx.send(Err(err));
@@ -95,9 +136,10 @@ impl PluginProcess {
         });
         Ok(Self {
             child,
-            stdin,
+            stdin: Some(stdin),
             rx,
             next_id: 1,
+            reader_stop,
         })
     }
 
@@ -194,10 +236,7 @@ impl PluginProcess {
             params,
         };
         let line = encode_line(&req).map_err(|e| format!("encode request: {e}"))?;
-        self.stdin
-            .write_all(line.as_bytes())
-            .and_then(|_| self.stdin.flush())
-            .map_err(|e| format!("write to plugin: {e}"))?;
+        self.write_bounded(line.as_bytes(), timeout)?;
 
         let deadline = std::time::Instant::now() + timeout;
         loop {
@@ -236,6 +275,37 @@ impl PluginProcess {
         }
     }
 
+    fn write_bounded(&mut self, data: &[u8], timeout: Duration) -> Result<(), String> {
+        let Some(mut stdin) = self.stdin.take() else {
+            return Err("plugin stdin unavailable".to_string());
+        };
+        let bytes = data.to_vec();
+        let (tx, rx) = mpsc::channel();
+        let handle = std::thread::spawn(move || {
+            let res = stdin.write_all(&bytes).and_then(|_| stdin.flush());
+            let _ = tx.send(stdin);
+            res
+        });
+        match rx.recv_timeout(timeout) {
+            Ok(stdin) => {
+                self.stdin = Some(stdin);
+                match handle.join() {
+                    Ok(Ok(())) => Ok(()),
+                    Ok(Err(e)) => Err(format!("write to plugin: {e}")),
+                    Err(_) => Err("plugin writer thread panicked".to_string()),
+                }
+            }
+            Err(_) => {
+                let _ = self.kill();
+                let _ = handle.join();
+                if let Ok(stdin) = rx.try_recv() {
+                    self.stdin = Some(stdin);
+                }
+                Err("timeout writing to plugin".to_string())
+            }
+        }
+    }
+
     fn wait_exit(&mut self, timeout: Duration) -> Result<(), String> {
         let start = std::time::Instant::now();
         loop {
@@ -254,6 +324,7 @@ impl PluginProcess {
     }
 
     fn kill(&mut self) -> Result<(), String> {
+        self.reader_stop.store(true, Ordering::Relaxed);
         let _ = self.child.kill();
         let _ = self.child.wait();
         Ok(())
@@ -262,6 +333,7 @@ impl PluginProcess {
 
 impl Drop for PluginProcess {
     fn drop(&mut self) {
+        self.reader_stop.store(true, Ordering::Relaxed);
         let _ = self.child.kill();
         let _ = self.child.wait();
     }
