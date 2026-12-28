@@ -23,6 +23,7 @@
         "border": "#4B686E"
       },
       "sideEffects": {
+        "dryRunByDefault": true,
         "nvimReload": {
           "command": "LoviReload {variant}",
           "variant": "victor"

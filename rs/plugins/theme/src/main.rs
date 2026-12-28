@@ -75,7 +75,10 @@ fn handle(req: &Request, state: &mut State) -> Response {
         }
         "activate" => {
             let payload = req.params.get("payload").cloned().unwrap_or(Value::Null);
-            let result = activate(&payload);
+            if let Some(opts) = req.params.get("options") {
+                state.options = opts.clone();
+            }
+            let result = activate(&payload, &state.options);
             Response::ok(req.id, result)
         }
         "shutdown" => Response::ok(req.id, json!({"ok": true})),
@@ -197,7 +200,7 @@ fn search(query: &str, options: &Value) -> Vec<Value> {
     results
 }
 
-fn activate(payload: &Value) -> Value {
+fn activate(payload: &Value, options: &Value) -> Value {
     let action = payload.get("action").and_then(Value::as_str).unwrap_or("");
     let path = config_path();
     let mut map: Map<String, Value> = match load_user_map(&path) {
@@ -233,7 +236,7 @@ fn activate(payload: &Value) -> Value {
             map.insert("activeColorscheme".to_string(), Value::String(name.clone()));
             match save_user_map(&path, &map) {
                 Ok(()) => {
-                    let (mode, applied) = apply_side_effects(&side_effects);
+                    let (mode, applied) = apply_side_effects(&side_effects, options);
                     json!({
                         "ok": true,
                         "action": "set-colorscheme",
@@ -385,15 +388,34 @@ fn plan_wallpaper_action(wp: &Value) -> Option<PlannedAction> {
     })
 }
 
-fn side_effects_mode() -> String {
-    match std::env::var("NEOSCOPE_THEME_APPLY_SIDEEFFECTS") {
-        Ok(v) if v.trim().eq_ignore_ascii_case("real") => "real".to_string(),
+fn side_effects_mode(options: &Value) -> String {
+    // Explicit env override wins (real/dry-run). Default is dry-run.
+    if let Ok(v) = std::env::var("NEOSCOPE_THEME_APPLY_SIDEEFFECTS") {
+        let v = v.trim();
+        if v.eq_ignore_ascii_case("real") || v == "1" || v.eq_ignore_ascii_case("true") {
+            return "real".to_string();
+        }
+        if v.eq_ignore_ascii_case("dry-run")
+            || v.eq_ignore_ascii_case("dryrun")
+            || v == "0"
+            || v.eq_ignore_ascii_case("false")
+        {
+            return "dry-run".to_string();
+        }
+    }
+    // Config/plugin option (default false => dry-run).
+    let opt = options
+        .get("applySideEffects")
+        .or_else(|| options.get("sideEffectsMode"));
+    match opt {
+        Some(Value::Bool(true)) => "real".to_string(),
+        Some(Value::String(s)) if s.trim().eq_ignore_ascii_case("real") => "real".to_string(),
         _ => "dry-run".to_string(),
     }
 }
 
-fn apply_side_effects(planned: &[Value]) -> (String, Vec<Value>) {
-    let mode = side_effects_mode();
+fn apply_side_effects(planned: &[Value], options: &Value) -> (String, Vec<Value>) {
+    let mode = side_effects_mode(options);
     if mode != "real" {
         let applied: Vec<Value> = planned
             .iter()

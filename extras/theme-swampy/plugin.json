@@ -13,10 +13,27 @@
   "themes": [
     {
       "name": "lovi-swampy",
-      "palette": {"bg":"#22242E","surface":"#363641","fg":"#d6dbe0","muted":"#595c6a","accent":"#6087b5","border":"#737994"},
+      "palette": {
+        "bg": "#22242E",
+        "surface": "#363641",
+        "fg": "#d6dbe0",
+        "muted": "#595c6a",
+        "accent": "#6087b5",
+        "border": "#737994"
+      },
       "sideEffects": {
-        "wallpaper": {"path": "/home/radvil/Pictures/Wallpapers/1440p/swampy.jpg", "command": ["plasma-apply-wallpaperimage", "{path}"]},
-        "nvimReload": {"command": "LoviReload {variant}", "variant": "swampy"}
+        "dryRunByDefault": true,
+        "wallpaper": {
+          "path": "/home/radvil/Pictures/Wallpapers/1440p/swampy.jpg",
+          "command": [
+            "plasma-apply-wallpaperimage",
+            "{path}"
+          ]
+        },
+        "nvimReload": {
+          "command": "LoviReload {variant}",
+          "variant": "swampy"
+        }
       }
     }
   ]

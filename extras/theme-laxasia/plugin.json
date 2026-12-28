@@ -23,6 +23,7 @@
         "border": "#839496"
       },
       "sideEffects": {
+        "dryRunByDefault": true,
         "nvimReload": {
           "command": "LoviReload {variant}",
           "variant": "laxasia"

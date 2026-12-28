@@ -23,6 +23,7 @@
         "border": "#78869B"
       },
       "sideEffects": {
+        "dryRunByDefault": true,
         "nvimReload": {
           "command": "LoviReload {variant}",
           "variant": "murphy"

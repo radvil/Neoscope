@@ -23,6 +23,7 @@
         "border": "#96A8B9"
       },
       "sideEffects": {
+        "dryRunByDefault": true,
         "nvimReload": {
           "command": "LoviReload {variant}",
           "variant": "paracelsus"
