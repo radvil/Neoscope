@@ -4,6 +4,8 @@
 //! `{"ok":true/false,...}` as JSON line. Socket is separate from the live
 //! Python daemon (`neoscope-rs.sock`).
 
+use std::collections::hash_map::Entry;
+use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::Path;
@@ -37,7 +39,7 @@ pub fn send_request(socket: &Path, msg: &Value) -> Result<Value, String> {
 }
 
 /// Minimal daemon state (no UI).
-#[derive(Debug, Default)]
+#[derive(Default)]
 pub struct DaemonState {
     /// Whether overlay is logically visible.
     pub visible: bool,
@@ -57,6 +59,24 @@ pub struct DaemonState {
     pub config: Config,
     /// Discovered plugins.
     pub plugins: Vec<DiscoveredPlugin>,
+    /// Persistent (reused) plugin processes, keyed by plugin id.
+    pub plugin_processes: HashMap<String, PluginProcess>,
+}
+
+impl std::fmt::Debug for DaemonState {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("DaemonState")
+            .field("visible", &self.visible)
+            .field("last_seed", &self.last_seed)
+            .field("buffer", &self.buffer)
+            .field("submit_pending", &self.submit_pending)
+            .field("version", &self.version)
+            .field("buffer_path", &self.buffer_path)
+            .field("apps", &self.apps)
+            .field("config", &self.config)
+            .field("plugins", &self.plugins)
+            .finish_non_exhaustive()
+    }
 }
 
 impl DaemonState {
@@ -153,36 +173,52 @@ impl DaemonState {
                     crate::plugins::order_for_normal_search(&self.plugins)
                 };
                 for idx in plugin_order {
-                    let plugin = &self.plugins[idx];
-                    if command_mode {
-                        // Slash-command mode: only plugins declaring slash command prefixes.
-                        if plugin.manifest.command_prefixes.is_empty() {
+                    // Clone what we need so `self` can be borrowed mutably
+                    // for the persistent plugin process below.
+                    let (plugin_id, plugin_dir, exec, options) = {
+                        let plugin = &self.plugins[idx];
+                        if command_mode {
+                            // Slash-command mode: only plugins declaring slash command prefixes.
+                            if plugin.manifest.command_prefixes.is_empty() {
+                                continue;
+                            }
+                        }
+                        if plugin.manifest.show_when == "no_results" && app_count > 0 {
                             continue;
                         }
-                    }
-                    let show_when = plugin.manifest.show_when.as_str();
-                    if show_when == "no_results" && app_count > 0 {
-                        continue;
-                    }
-                    let Some(exec) = plugin.manifest.exec.as_deref() else {
-                        continue;
+                        let Some(exec) = plugin.manifest.exec.clone() else {
+                            continue;
+                        };
+                        let options = plugin
+                            .manifest
+                            .raw
+                            .get("options")
+                            .cloned()
+                            .unwrap_or_else(|| Value::Object(Default::default()));
+                        (
+                            plugin.manifest.id.clone(),
+                            plugin.dir.clone(),
+                            exec,
+                            options,
+                        )
                     };
                     let section = self
                         .config
                         .plugins
-                        .get(&plugin.manifest.id)
+                        .get(&plugin_id)
                         .cloned()
                         .unwrap_or_else(|| Value::Object(Default::default()));
-                    let options = plugin
-                        .manifest
-                        .raw
-                        .get("options")
-                        .cloned()
-                        .unwrap_or_else(|| Value::Object(Default::default()));
-                    match plugin_search(plugin, exec, query, section, options) {
+                    match self.plugin_search_cached(
+                        &plugin_id,
+                        &plugin_dir,
+                        &exec,
+                        query,
+                        section,
+                        options,
+                    ) {
                         Ok(items) => results.extend(items),
                         Err(e) => {
-                            eprintln!("warning: plugin {} search failed: {e}", plugin.manifest.id)
+                            eprintln!("warning: plugin {} search failed: {e}", plugin_id)
                         }
                     }
                 }
@@ -287,6 +323,7 @@ impl DaemonState {
                 }
             }
             "reload_config" | "reload" => {
+                self.stop_all_plugins();
                 self.config = Config::load();
                 self.apps = apps::load_desktop_apps();
                 self.plugins = plugins::discover_plugins(&self.config);
@@ -318,6 +355,75 @@ impl DaemonState {
                 json!({"ok": false, "error": format!("unknown command: {name}")})
             }
             _ => json!({"ok": false, "error": format!("unknown cmd: {cmd}")}),
+        }
+    }
+
+    /// Stop (best effort) and forget all persistent plugin processes.
+    pub fn stop_all_plugins(&mut self) {
+        for (_, mut proc) in self.plugin_processes.drain() {
+            let _ = proc.shutdown(plugin_host::DEFAULT_TIMEOUT);
+        }
+    }
+
+    /// Search via the persistent process for `plugin_id`, spawning and
+    /// initializing it only when absent or no longer running. If init or
+    /// the search itself fails, the process is evicted (not retried here)
+    /// so the caller fails safely and the next search spawns fresh.
+    fn plugin_search_cached(
+        &mut self,
+        plugin_id: &str,
+        plugin_dir: &Path,
+        exec: &str,
+        query: &str,
+        section: Value,
+        options: Value,
+    ) -> Result<Vec<Value>, String> {
+        let reused_dead = match self.plugin_processes.get_mut(plugin_id) {
+            Some(proc) => !proc.is_running(),
+            None => false,
+        };
+        if reused_dead {
+            // Dead reused process: drop it (reaped/killed by `Drop`).
+            self.plugin_processes.remove(plugin_id);
+        }
+        let search_result = {
+            let proc = match self.plugin_processes.entry(plugin_id.to_string()) {
+                Entry::Occupied(entry) => entry.into_mut(),
+                Entry::Vacant(entry) => {
+                    let mut proc = PluginProcess::spawn(plugin_dir, exec)?;
+                    // On init failure, `proc` is dropped (killed) and
+                    // nothing is inserted.
+                    proc.init(
+                        plugin_dir,
+                        section.clone(),
+                        options.clone(),
+                        plugin_host::DEFAULT_TIMEOUT,
+                    )?;
+                    entry.insert(proc)
+                }
+            };
+            proc.search(
+                query,
+                section,
+                options,
+                Value::Array(vec![]),
+                plugin_host::DEFAULT_TIMEOUT,
+            )
+        };
+        match search_result {
+            Ok(result) => Ok(result
+                .get("items")
+                .and_then(Value::as_array)
+                .cloned()
+                .unwrap_or_default()),
+            Err(e) => {
+                // Unusable reused process: evict it so no later search
+                // reuses a broken/hung process. No retry in this slice.
+                if let Some(mut proc) = self.plugin_processes.remove(plugin_id) {
+                    let _ = proc.shutdown(plugin_host::DEFAULT_TIMEOUT);
+                }
+                Err(e)
+            }
         }
     }
 
@@ -449,38 +555,9 @@ pub fn serve(socket: &Path) -> Result<(), String> {
             eprintln!("warning: ipc error: {e}");
         }
     }
+    state.stop_all_plugins();
     let _ = std::fs::remove_file(socket);
     Ok(())
-}
-
-fn plugin_search(
-    plugin: &DiscoveredPlugin,
-    exec: &str,
-    query: &str,
-    section: Value,
-    options: Value,
-) -> Result<Vec<Value>, String> {
-    let mut proc = PluginProcess::spawn(&plugin.dir, exec)?;
-    let _ = proc.init(
-        &plugin.dir,
-        section.clone(),
-        options.clone(),
-        plugin_host::DEFAULT_TIMEOUT,
-    )?;
-    let result = proc.search(
-        query,
-        section,
-        options,
-        Value::Array(vec![]),
-        plugin_host::DEFAULT_TIMEOUT,
-    )?;
-    let _ = proc.shutdown(plugin_host::DEFAULT_TIMEOUT);
-    let items = result
-        .get("items")
-        .and_then(Value::as_array)
-        .cloned()
-        .unwrap_or_default();
-    Ok(items)
 }
 
 fn plugin_activate(
