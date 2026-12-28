@@ -1,0 +1,33 @@
+{
+  "id": "theme-simon",
+  "name": "Lovi Simon Theme",
+  "version": "1.0.0",
+  "api": 4,
+  "enabled": true,
+  "description": "Data-only Lovi Simon Theme pack (colors + optional nvim side-effect metadata). Side effects are dry-run by default.",
+  "icon": "preferences-desktop-color",
+  "showWhen": "always",
+  "options": {
+    "nvimReloadCommand": "LoviReload simon"
+  },
+  "themes": [
+    {
+      "name": "lovi-simon",
+      "palette": {
+        "name": "lovi-simon",
+        "bg": "#1D2E3C",
+        "surface": "#2E3C50",
+        "fg": "#D3DDE1",
+        "muted": "#5A6C7E",
+        "accent": "#88B9FF",
+        "border": "#A6BAC3"
+      },
+      "sideEffects": {
+        "nvimReload": {
+          "command": "LoviReload {variant}",
+          "variant": "simon"
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,24 @@
+{
+  "id": "theme-rosepine",
+  "name": "Rosepine Theme",
+  "version": "1.0.0",
+  "api": 4,
+  "enabled": true,
+  "description": "Data-only Rosepine Theme pack (colors only).",
+  "icon": "preferences-desktop-color",
+  "showWhen": "always",
+  "themes": [
+    {
+      "name": "rosepine",
+      "palette": {
+        "name": "rosepine",
+        "bg": "#191724",
+        "surface": "#26233a",
+        "fg": "#e0def4",
+        "muted": "#6e6a86",
+        "accent": "#ebbcba",
+        "border": "#403d52"
+      }
+    }
+  ]
+}

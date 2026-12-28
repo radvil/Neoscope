@@ -1,0 +1,24 @@
+{
+  "id": "theme-hackerman",
+  "name": "Hackerman Theme",
+  "version": "1.0.0",
+  "api": 4,
+  "enabled": true,
+  "description": "Data-only Hackerman Theme pack (colors only).",
+  "icon": "preferences-desktop-color",
+  "showWhen": "always",
+  "themes": [
+    {
+      "name": "hackerman",
+      "palette": {
+        "name": "hackerman",
+        "bg": "#0b0c10",
+        "surface": "#14181f",
+        "fg": "#d8dee9",
+        "muted": "#5c6773",
+        "accent": "#50fa7b",
+        "border": "#232a34"
+      }
+    }
+  ]
+}

@@ -1,0 +1,24 @@
+{
+  "id": "theme-gruvbox",
+  "name": "Gruvbox Theme",
+  "version": "1.0.0",
+  "api": 4,
+  "enabled": true,
+  "description": "Data-only Gruvbox Theme pack (colors only).",
+  "icon": "preferences-desktop-color",
+  "showWhen": "always",
+  "themes": [
+    {
+      "name": "gruvbox",
+      "palette": {
+        "name": "gruvbox",
+        "bg": "#282828",
+        "surface": "#3c3836",
+        "fg": "#ebdbb2",
+        "muted": "#928374",
+        "accent": "#fabd2f",
+        "border": "#504945"
+      }
+    }
+  ]
+}

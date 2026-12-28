@@ -1,0 +1,33 @@
+{
+  "id": "theme-romeo",
+  "name": "Lovi Romeo Theme",
+  "version": "1.0.0",
+  "api": 4,
+  "enabled": true,
+  "description": "Data-only Lovi Romeo Theme pack (colors + optional nvim side-effect metadata). Side effects are dry-run by default.",
+  "icon": "preferences-desktop-color",
+  "showWhen": "always",
+  "options": {
+    "nvimReloadCommand": "LoviReload romeo"
+  },
+  "themes": [
+    {
+      "name": "lovi-romeo",
+      "palette": {
+        "name": "lovi-romeo",
+        "bg": "#2A233B",
+        "surface": "#433B53",
+        "fg": "#DCDBDD",
+        "muted": "#645D71",
+        "accent": "#9584BE",
+        "border": "#A39FAD"
+      },
+      "sideEffects": {
+        "nvimReload": {
+          "command": "LoviReload {variant}",
+          "variant": "romeo"
+        }
+      }
+    }
+  ]
+}
