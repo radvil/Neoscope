@@ -79,6 +79,9 @@ Window {
     property string commandIcon: ""
     readonly property bool commandMode: commandPrefix !== ""
     property bool suppressTextEdit: false
+    // Set by query injection with submit: launch result 0 as soon as the
+    // (async) search for the injected text lands.
+    property bool pendingSubmit: false
 
     readonly property int panelBaseY: searchPanel.y + searchPanel.height + listGap
     readonly property int resultsY: listAbove ? searchY - listGap - activeListHeight : panelBaseY
@@ -172,6 +175,8 @@ Window {
     }
 
     function resetToEmpty() {
+        backend.cancelSearches()
+        root.pendingSubmit = false
         resultsPanel.collapse()
         root.commandPrefix = ""
         root.commandIcon = ""
@@ -203,11 +208,21 @@ Window {
         root.commandIcon = ""
     }
 
+    // Start an async search, disarming any pending submit first: only the
+    // injection flow may arm submit (after its own request starts, see
+    // onQueryInjected), so a superseded submit search can never launch a
+    // later, unrelated result. The backend generation guard drops the
+    // superseded response itself; this clears the intent it may have armed.
+    function requestResults(text, preserveSelection) {
+        root.pendingSubmit = false
+        backend.searchAsync(text, preserveSelection)
+    }
+
     function handleSearchTextEdited(text) {
         if (root.suppressTextEdit)
             return
         if (root.commandMode) {
-            root.syncResults(backend.search(root.commandPrefix + text))
+            root.requestResults(root.commandPrefix + text, false)
             return
         }
         const mode = backend.commandModeForQuery(text)
@@ -218,10 +233,10 @@ Window {
             searchPanel.text = mode.remainder || ""
             searchPanel.cursorPosition = searchPanel.text.length
             root.suppressTextEdit = false
-            root.syncResults(backend.search(root.commandPrefix + searchPanel.text))
+            root.requestResults(root.commandPrefix + searchPanel.text, false)
             return
         }
-        root.syncResults(backend.search(text))
+        root.requestResults(text, false)
     }
 
     // QML has no Qt.keyToString (that is a C++ QKeySequence helper):
@@ -267,20 +282,10 @@ Window {
     }
 
     // After a plugin-handled custom action (e.g. delete): re-query
-    // and keep the selection index (clamped), overlay stays open.
+    // asynchronously and keep the selection index (clamped), overlay
+    // stays open. Applied in onSearchResultsReady on arrival.
     function refreshResultsPreservingSelection() {
-        const idx = root.selectedIndex
-        const nextResults = backend.search(searchPanel.text)
-        root.results = nextResults
-        if (nextResults.length === 0) {
-            root.selectedIndex = 0
-            root.dropdownShown = false
-            resultsPanel.collapse()
-        } else {
-            root.selectedIndex = Math.min(idx, nextResults.length - 1)
-            root.dropdownShown = true
-            resultsPanel.snapOpen()
-        }
+        root.requestResults(searchPanel.text, true)
     }
 
     // === Keyboard ===
@@ -299,7 +304,7 @@ Window {
             event.accepted = true
         } else if (event.key === Qt.Key_Backspace && root.commandMode && searchPanel.text.length === 0) {
             root.exitCommandMode()
-            root.syncResults(backend.search(""))
+            root.requestResults("", false)
             event.accepted = true
         } else if (event.key === Qt.Key_Escape || (ctrl && event.key === Qt.Key_BracketLeft)) {
             hideDebounce.stop()
@@ -355,8 +360,37 @@ Window {
             searchPanel.cursorPosition = text.length
             root.suppressTextEdit = false
             root.handleSearchTextEdited(text)
-            if (submit && root.results.length > 0) {
-                backend.launchResult(root.results[0], false)
+            // Arm submit only after this injection's own request has
+            // started (its requestResults cleared any prior intent).
+            // Same synchronous turn: the queued result signal cannot be
+            // delivered in between, and any later superseding request
+            // clears this again via requestResults.
+            root.pendingSubmit = submit
+        }
+        // Async search landed (backend already dropped stale generations).
+        // Non-preserve: existing syncResults semantics (selection reset).
+        // Preserve: clamped selection kept (post-action refresh).
+        function onSearchResultsReady(nextResults, preserveSelection) {
+            if (preserveSelection) {
+                const idx = root.selectedIndex
+                root.results = nextResults
+                if (nextResults.length === 0) {
+                    root.selectedIndex = 0
+                    root.dropdownShown = false
+                    resultsPanel.collapse()
+                } else {
+                    root.selectedIndex = Math.min(idx, nextResults.length - 1)
+                    root.dropdownShown = true
+                    resultsPanel.snapOpen()
+                }
+            } else {
+                root.syncResults(nextResults)
+            }
+            if (root.pendingSubmit) {
+                root.pendingSubmit = false
+                if (nextResults.length > 0) {
+                    backend.launchResult(nextResults[0], false)
+                }
             }
         }
     }
