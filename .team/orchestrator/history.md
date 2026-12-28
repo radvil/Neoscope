@@ -4,6 +4,7 @@
 
 | Date | Branch | Summary | Commit |
 | --- | --- | --- | --- |
+| 2026-12-29 | `p7-extra-clipboard/clipboard-plugin` | P7-extra clipboard plugin (cliphist, slash triggers); owner-confirmed, approved Round 2, merged to main | `48bf223` |
 | 2026-12-29 | `p7-ux-t1/searchbar-slot` | UX follow-up searchbar QML slot support for Rust GUI; owner-confirmed, approved Round 1, merged to main | `b438271` |
 | 2026-12-29 | `p8-t2/theme-apply-side-effects` | P8-T02 theme-pack side effects (wallpaper+nvim reload, dry-run default); owner-confirmed, approved Round 1, merged to main | `1c29bb0` |
 | 2026-12-29 | `p8-t1/theme-pack-discovery` | P8-T01 data-only theme pack discovery/listing (no side effects); owner-confirmed, approved Round 1, merged to main | `3d4f96f` |

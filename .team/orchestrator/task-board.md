@@ -4,22 +4,16 @@
 
 ## Active Task
 
-- **Branch:** `p7-extra-clipboard/clipboard-plugin`
-- **Goal:** P7 extra (last) — port `clipboard` history plugin as Rust extra plugin (cliphist list/copy; safe actions).
-- **Scope:** New Rust plugin crate + `extras/clipboard/plugin.json` implementing v4 JSONL `init/search/activate/action/shutdown/clear_cache`. Triggers `clip`/`cp` (and filter). List recent text entries via `cliphist list` (skip binary). Enter copies decoded entry to clipboard; Alt+Enter copies preview. Ctrl+D delete action deletes one entry (real action - must NOT be tested on real history). clear_cache maps to `cliphist wipe` (real destructive action - must NOT be tested). Dormant when cliphist missing.
-- **Acceptance criteria:** `cargo fmt --check`/`clippy -D warnings` pass. Manual owner check (temp runtime/extras): `clip` lists entries (or empty) with no crash; filter works; copy preview/entry only if owner chooses. **DO NOT** test delete/wipe/clear_cache on real clipboard history. `src/` unchanged; no unit tests.
+- **Branch:** `p7-ux-t2/plugin-ordering`
+- **Goal:** UX follow-up — plugin result ordering via manifest `after` (lazy.nvim-style).
+- **Scope:** Add optional manifest field `after` (plugin id) to control result ordering. Default (no `after`): apps first, then non-slash plugins (no commandPrefixes), then slash-command plugins; preserve stable order within groups. Apply to normal search only (slash-command mode keeps existing filtered behavior). Update relevant plugin manifests/docs as needed.
+- **Acceptance criteria:** `cargo fmt --check`/`clippy -D warnings` pass. Manual owner check (temp runtime/extras): normal query shows apps before non-slash plugins (google/calculator/converter) before slash plugins; `after` in manifest changes order as configured. `src/` unchanged; no unit tests.
 - **Unit tests:** not required
-- **Out of scope:** clipboard watcher, image/binary entries, real wipe/delete testing, P9.
-
-### Developer findings (before merge, Round 2 fix)
-
-- **DF-1:** Extra plugin convention: use slash trigger `/clip` (and `/cp` if appropriate) instead of bare `clip`/`cp`; add commandPrefixes so slash-command mode works.
-- **DF-2 (report):** `clip` showed nothing for owner; owner also said clipboard history appears empty. Confirm clean empty/dormant behavior (no crash); likely not a code bug.
+- **Out of scope:** config override for `after`, complex dependency graph resolution, slash-command mode reordering.
 
 ## Backlog
 
-1. UX follow-up: remaining plugin result ranking/noise rules.
-2. P9: switchover (owner approval required).
+1. P9: switchover (owner approval required; includes build/install/service/path changes).
 
 ## Known Flakes
 
