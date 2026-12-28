@@ -4,7 +4,6 @@
 //! `{"ok":true/false,...}` as JSON line. Socket is separate from the live
 //! Python daemon (`neoscope-rs.sock`).
 
-use std::collections::hash_map::Entry;
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::net::{UnixListener, UnixStream};
@@ -38,6 +37,20 @@ pub fn send_request(socket: &Path, msg: &Value) -> Result<Value, String> {
     serde_json::from_str(resp_line.trim()).map_err(|e| format!("invalid response: {e}"))
 }
 
+/// Max consecutive spawn/init/search failures for one plugin before the
+/// daemon stops (re)spawning it. Reset by a successful search or `reload`.
+pub const MAX_PLUGIN_RESTARTS: u32 = 3;
+
+/// Persistent per-plugin session: the reused process (if any) plus its
+/// consecutive-failure count toward `MAX_PLUGIN_RESTARTS`.
+#[derive(Default)]
+pub struct PluginSession {
+    /// Reused plugin process, if currently spawned and not yet evicted.
+    pub proc: Option<PluginProcess>,
+    /// Consecutive failures since the last successful search.
+    pub consecutive_failures: u32,
+}
+
 /// Minimal daemon state (no UI).
 #[derive(Default)]
 pub struct DaemonState {
@@ -59,8 +72,8 @@ pub struct DaemonState {
     pub config: Config,
     /// Discovered plugins.
     pub plugins: Vec<DiscoveredPlugin>,
-    /// Persistent (reused) plugin processes, keyed by plugin id.
-    pub plugin_processes: HashMap<String, PluginProcess>,
+    /// Persistent (reused) plugin sessions, keyed by plugin id.
+    pub plugin_sessions: HashMap<String, PluginSession>,
 }
 
 impl std::fmt::Debug for DaemonState {
@@ -358,17 +371,26 @@ impl DaemonState {
         }
     }
 
-    /// Stop (best effort) and forget all persistent plugin processes.
+    /// Stop (best effort) and forget all persistent plugin sessions,
+    /// including their restart budgets. Used on `reload` and daemon exit.
     pub fn stop_all_plugins(&mut self) {
-        for (_, mut proc) in self.plugin_processes.drain() {
-            let _ = proc.shutdown(plugin_host::DEFAULT_TIMEOUT);
+        for (_, mut session) in self.plugin_sessions.drain() {
+            if let Some(mut proc) = session.proc.take() {
+                let _ = proc.shutdown(plugin_host::DEFAULT_TIMEOUT);
+            }
         }
     }
 
     /// Search via the persistent process for `plugin_id`, spawning and
-    /// initializing it only when absent or no longer running. If init or
-    /// the search itself fails, the process is evicted (not retried here)
-    /// so the caller fails safely and the next search spawns fresh.
+    /// initializing it only when absent or no longer running.
+    ///
+    /// Bounded restart (P0-2b): a crashed/dead-before-use process, a
+    /// spawn/init failure, or a failed/timed-out search counts one
+    /// consecutive failure and evicts/terminates the bad process (hung
+    /// processes are shut down/killed, never left for reuse). At
+    /// `MAX_PLUGIN_RESTARTS` consecutive failures this returns an error
+    /// without spawning, until `reload` clears the session. A successful
+    /// search resets the counter. No retry within a single search.
     fn plugin_search_cached(
         &mut self,
         plugin_id: &str,
@@ -378,50 +400,72 @@ impl DaemonState {
         section: Value,
         options: Value,
     ) -> Result<Vec<Value>, String> {
-        let reused_dead = match self.plugin_processes.get_mut(plugin_id) {
-            Some(proc) => !proc.is_running(),
-            None => false,
-        };
-        if reused_dead {
-            // Dead reused process: drop it (reaped/killed by `Drop`).
-            self.plugin_processes.remove(plugin_id);
+        let session = self
+            .plugin_sessions
+            .entry(plugin_id.to_string())
+            .or_default();
+
+        // Crashed/exited while idle: evict (dropped/reaped), count it.
+        if let Some(proc) = session.proc.as_mut() {
+            if !proc.is_running() {
+                session.proc = None;
+                session.consecutive_failures = session.consecutive_failures.saturating_add(1);
+            }
         }
-        let search_result = {
-            let proc = match self.plugin_processes.entry(plugin_id.to_string()) {
-                Entry::Occupied(entry) => entry.into_mut(),
-                Entry::Vacant(entry) => {
-                    let mut proc = PluginProcess::spawn(plugin_dir, exec)?;
-                    // On init failure, `proc` is dropped (killed) and
-                    // nothing is inserted.
-                    proc.init(
-                        plugin_dir,
-                        section.clone(),
-                        options.clone(),
-                        plugin_host::DEFAULT_TIMEOUT,
-                    )?;
-                    entry.insert(proc)
+
+        if session.proc.is_none() {
+            if session.consecutive_failures >= MAX_PLUGIN_RESTARTS {
+                return Err(format!(
+                    "plugin {plugin_id} restart limit exceeded after {} consecutive failures",
+                    session.consecutive_failures
+                ));
+            }
+            let mut proc = match PluginProcess::spawn(plugin_dir, exec) {
+                Ok(proc) => proc,
+                Err(e) => {
+                    session.consecutive_failures = session.consecutive_failures.saturating_add(1);
+                    return Err(e);
                 }
             };
-            proc.search(
-                query,
-                section,
-                options,
-                Value::Array(vec![]),
+            // On init failure `proc` is dropped (killed) and not stored.
+            if let Err(e) = proc.init(
+                plugin_dir,
+                section.clone(),
+                options.clone(),
                 plugin_host::DEFAULT_TIMEOUT,
-            )
+            ) {
+                session.consecutive_failures = session.consecutive_failures.saturating_add(1);
+                return Err(e);
+            }
+            session.proc = Some(proc);
+        }
+
+        let Some(proc) = session.proc.as_mut() else {
+            return Err(format!("plugin {plugin_id} has no running process"));
         };
-        match search_result {
-            Ok(result) => Ok(result
-                .get("items")
-                .and_then(Value::as_array)
-                .cloned()
-                .unwrap_or_default()),
+        match proc.search(
+            query,
+            section,
+            options,
+            Value::Array(vec![]),
+            plugin_host::DEFAULT_TIMEOUT,
+        ) {
+            Ok(result) => {
+                session.consecutive_failures = 0;
+                Ok(result
+                    .get("items")
+                    .and_then(Value::as_array)
+                    .cloned()
+                    .unwrap_or_default())
+            }
             Err(e) => {
-                // Unusable reused process: evict it so no later search
-                // reuses a broken/hung process. No retry in this slice.
-                if let Some(mut proc) = self.plugin_processes.remove(plugin_id) {
+                // Evict the unusable/hung process: take it out, shut it
+                // down (best effort; `shutdown`/`Drop` kill a stuck child),
+                // count the failure, and fail this search without retrying.
+                if let Some(mut proc) = session.proc.take() {
                     let _ = proc.shutdown(plugin_host::DEFAULT_TIMEOUT);
                 }
+                session.consecutive_failures = session.consecutive_failures.saturating_add(1);
                 Err(e)
             }
         }
