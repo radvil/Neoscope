@@ -11,6 +11,12 @@
 - **Unit tests:** not required
 - **Out of scope:** volume slider UI, non-pactl/wpctl backends, plugin QML slots, theme/commandline/qmlslot-demo, clipboard/color/tmux extras.
 
+### Developer findings (before merge, Round 2 fix)
+
+- **DF-1 (icon):** Use the same icon as legacy audio plugin (legacy: `src/plugins/audio/audio.svg`; ensure Rust extra uses same icon asset/behavior).
+- **DF-2 (UX):** On sink switch (activate), hook into KDE notification/OSD shown in middle of screen if lightweight possible (e.g. KDE Plasma OSD service via qdbus/dbus, fallback safe/no-crash when unavailable). Keep it lightweight and non-blocking.
+- **Acceptance addendum:** icon matches legacy; sink switch shows middle-screen KDE OSD/notification when available (or degrades silently).
+
 ## Backlog
 
 1. P7-T08: theme plugin.
