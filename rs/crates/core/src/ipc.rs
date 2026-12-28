@@ -150,6 +150,8 @@ pub struct DaemonState {
     pub plugins: Vec<DiscoveredPlugin>,
     /// Persistent (reused) plugin sessions, keyed by plugin id.
     pub plugin_sessions: HashMap<String, PluginSession>,
+    /// Incremented on `reload` so in-flight searches don't re-insert stale processes.
+    reload_generation: u64,
     /// Registered commands (qualified + unqualified names) for IPC/CLI.
     pub commands: HashMap<String, CommandEntry>,
     /// Armed dangerous-command confirmations: name -> (expiry, token).
@@ -650,7 +652,7 @@ impl DaemonState {
                     .get("options")
                     .cloned()
                     .unwrap_or_else(|| Value::Object(Default::default()));
-                match plugin_activate(plugin, exec, payload, secondary, section, options) {
+                match plugin_activate(&plugin.dir, exec, payload, secondary, section, options) {
                     Ok(result) => json!({"ok": true, "result": result}),
                     Err(e) => json!({"ok": false, "error": e}),
                 }
@@ -683,7 +685,7 @@ impl DaemonState {
                     .get("options")
                     .cloned()
                     .unwrap_or_else(|| Value::Object(Default::default()));
-                match plugin_action(plugin, exec, action, payload, section, options) {
+                match plugin_action(&plugin.dir, exec, action, payload, section, options) {
                     Ok(result) => {
                         let handled = result
                             .get("handled")
@@ -695,6 +697,7 @@ impl DaemonState {
                 }
             }
             "reload_config" | "reload" => {
+                self.reload_generation = self.reload_generation.wrapping_add(1);
                 self.stop_all_plugins();
                 self.config = Config::load();
                 self.apps = apps::load_desktop_apps();
@@ -865,14 +868,20 @@ impl DaemonState {
     }
 
     /// Return a process whose search succeeded to its session and reset
-    /// its consecutive-failure counter.
-    fn finish_plugin_search_success(&mut self, plugin_id: &str, proc: PluginProcess) {
+    /// its consecutive-failure counter. Returns any displaced process so
+    /// the caller can shut it down outside the lock.
+    fn finish_plugin_search_success(
+        &mut self,
+        plugin_id: &str,
+        proc: PluginProcess,
+    ) -> Option<PluginProcess> {
         let session = self
             .plugin_sessions
             .entry(plugin_id.to_string())
             .or_default();
-        session.proc = Some(proc);
+        let previous = session.proc.replace(proc);
         session.consecutive_failures = 0;
+        previous
     }
 
     /// Count one consecutive failure for `plugin_id` after a failed/timed
@@ -1162,33 +1171,427 @@ fn lock_state(state: &Mutex<DaemonState>) -> MutexGuard<'_, DaemonState> {
 }
 
 fn plugin_activate(
-    plugin: &DiscoveredPlugin,
+    plugin_dir: &Path,
     exec: &str,
     payload: Value,
     secondary: bool,
     section: Value,
     options: Value,
 ) -> Result<Value, String> {
-    let mut proc = PluginProcess::spawn(&plugin.dir, exec)?;
-    let _ = proc.init(&plugin.dir, section, options, plugin_host::DEFAULT_TIMEOUT)?;
+    let mut proc = PluginProcess::spawn(plugin_dir, exec)?;
+    let _ = proc.init(plugin_dir, section, options, plugin_host::DEFAULT_TIMEOUT)?;
     let result = proc.activate(payload, secondary, plugin_host::DEFAULT_TIMEOUT)?;
     let _ = proc.shutdown(plugin_host::DEFAULT_TIMEOUT);
     Ok(result)
 }
 
 fn plugin_action(
-    plugin: &DiscoveredPlugin,
+    plugin_dir: &Path,
     exec: &str,
     action: &str,
     payload: Value,
     section: Value,
     options: Value,
 ) -> Result<Value, String> {
-    let mut proc = PluginProcess::spawn(&plugin.dir, exec)?;
-    let _ = proc.init(&plugin.dir, section, options, plugin_host::DEFAULT_TIMEOUT)?;
+    let mut proc = PluginProcess::spawn(plugin_dir, exec)?;
+    let _ = proc.init(plugin_dir, section, options, plugin_host::DEFAULT_TIMEOUT)?;
     let result = proc.action(action, payload, plugin_host::DEFAULT_TIMEOUT)?;
     let _ = proc.shutdown(plugin_host::DEFAULT_TIMEOUT);
     Ok(result)
+}
+
+enum PreparedPluginJob {
+    Ready {
+        plugin_id: String,
+        proc: PluginProcess,
+        section: Value,
+        options: Value,
+    },
+    Spawn {
+        plugin_id: String,
+        plugin_dir: std::path::PathBuf,
+        exec: String,
+        section: Value,
+        options: Value,
+    },
+}
+
+impl PreparedPluginJob {
+    fn plugin_id(&self) -> &str {
+        match self {
+            Self::Ready { plugin_id, .. } | Self::Spawn { plugin_id, .. } => plugin_id,
+        }
+    }
+}
+
+fn handle_search_unlocked(state: &Arc<Mutex<DaemonState>>, msg: &Value) -> (Value, bool, u64) {
+    let timing_start = std::time::Instant::now();
+    let query = msg.get("query").and_then(Value::as_str).unwrap_or("");
+    let apps_only = msg.get("appsOnly").and_then(Value::as_bool) == Some(true);
+    let command_mode = query.trim_start().starts_with('/');
+
+    enum Slot {
+        Failed(String, String),
+        Job(usize),
+    }
+
+    let (mut results, jobs, slots, reload_gen, plugins_start) = {
+        let mut st = lock_state(state);
+        st.flush_if_expired();
+        let limit = msg
+            .get("limit")
+            .and_then(Value::as_u64)
+            .map(|v| v as usize)
+            .unwrap_or(st.config.max_results as usize);
+        let results: Vec<Value> = if command_mode {
+            Vec::new()
+        } else {
+            apps::search_apps(&st.apps, query, limit)
+                .into_iter()
+                .map(|app| {
+                    json!({
+                        "kind": "app",
+                        "plugin": "",
+                        "title": app.name,
+                        "subtitle": app.exec,
+                        "icon": app.icon,
+                        "searchBarIcon": "",
+                        "uiSlot": "",
+                        "payload": {"exec": app.exec, "terminal": app.terminal}
+                    })
+                })
+                .collect()
+        };
+
+        if query.trim().is_empty() {
+            crate::timing::log_line(format!(
+                "daemon search empty total={:.2}ms results={}",
+                timing_start.elapsed().as_secs_f64() * 1000.0,
+                results.len()
+            ));
+            return (
+                json!({"ok": true, "results": results}),
+                st.visible,
+                st.version,
+            );
+        }
+
+        if apps_only {
+            crate::timing::log_line(format!(
+                "daemon search apps-only total={:.2}ms results={}",
+                timing_start.elapsed().as_secs_f64() * 1000.0,
+                results.len()
+            ));
+            return (
+                json!({"ok": true, "results": results}),
+                st.visible,
+                st.version,
+            );
+        }
+
+        let plugins_start = std::time::Instant::now();
+        let app_count = results.len();
+        let plugin_order: Vec<usize> = if command_mode {
+            (0..st.plugins.len()).collect()
+        } else {
+            crate::plugins::order_for_normal_search(&st.plugins)
+        };
+
+        let mut jobs: Vec<PreparedPluginJob> = Vec::new();
+        let mut slots: Vec<Slot> = Vec::new();
+        for idx in plugin_order {
+            let (plugin_id, plugin_dir, exec, options) = {
+                let plugin = &st.plugins[idx];
+                if command_mode && plugin.manifest.command_prefixes.is_empty() {
+                    continue;
+                }
+                if plugin.manifest.show_when == "no_results" && app_count > 0 {
+                    continue;
+                }
+                let Some(exec) = plugin.manifest.exec.clone() else {
+                    continue;
+                };
+                let options = plugin
+                    .manifest
+                    .raw
+                    .get("options")
+                    .cloned()
+                    .unwrap_or_else(|| Value::Object(Default::default()));
+                (
+                    plugin.manifest.id.clone(),
+                    plugin.dir.clone(),
+                    exec,
+                    options,
+                )
+            };
+            let section = st
+                .config
+                .plugins
+                .get(&plugin_id)
+                .cloned()
+                .unwrap_or_else(|| Value::Object(Default::default()));
+
+            let session = st.plugin_sessions.entry(plugin_id.clone()).or_default();
+            if let Some(proc) = session.proc.as_mut() {
+                if !proc.is_running() {
+                    session.proc = None;
+                    session.consecutive_failures = session.consecutive_failures.saturating_add(1);
+                }
+            }
+            if let Some(proc) = session.proc.take() {
+                slots.push(Slot::Job(jobs.len()));
+                jobs.push(PreparedPluginJob::Ready {
+                    plugin_id,
+                    proc,
+                    section,
+                    options,
+                });
+            } else if session.consecutive_failures >= MAX_PLUGIN_RESTARTS {
+                let err = format!(
+                    "plugin {plugin_id} restart limit exceeded after {} consecutive failures",
+                    session.consecutive_failures
+                );
+                slots.push(Slot::Failed(plugin_id, err));
+            } else {
+                slots.push(Slot::Job(jobs.len()));
+                jobs.push(PreparedPluginJob::Spawn {
+                    plugin_id,
+                    plugin_dir,
+                    exec,
+                    section,
+                    options,
+                });
+            }
+        }
+        (results, jobs, slots, st.reload_generation, plugins_start)
+    };
+
+    let job_ids: Vec<String> = jobs.iter().map(|j| j.plugin_id().to_string()).collect();
+    let mut outcomes: Vec<Option<Result<(PluginProcess, Result<Value, String>), String>>> =
+        (0..jobs.len()).map(|_| None).collect();
+
+    std::thread::scope(|scope| {
+        let mut handles = Vec::with_capacity(jobs.len());
+        for job in jobs {
+            handles.push(scope.spawn(move || match job {
+                PreparedPluginJob::Ready {
+                    mut proc,
+                    section,
+                    options,
+                    ..
+                } => {
+                    let result = proc.search(
+                        query,
+                        section,
+                        options,
+                        Value::Array(vec![]),
+                        plugin_host::DEFAULT_TIMEOUT,
+                    );
+                    Ok((proc, result))
+                }
+                PreparedPluginJob::Spawn {
+                    plugin_dir,
+                    exec,
+                    section,
+                    options,
+                    ..
+                } => {
+                    let mut proc = PluginProcess::spawn(&plugin_dir, &exec)?;
+                    proc.init(
+                        &plugin_dir,
+                        section.clone(),
+                        options.clone(),
+                        plugin_host::DEFAULT_TIMEOUT,
+                    )?;
+                    let result = proc.search(
+                        query,
+                        section,
+                        options,
+                        Value::Array(vec![]),
+                        plugin_host::DEFAULT_TIMEOUT,
+                    );
+                    Ok((proc, result))
+                }
+            }));
+        }
+        for (job_idx, handle) in handles.into_iter().enumerate() {
+            if let Ok(outcome) = handle.join() {
+                outcomes[job_idx] = Some(outcome);
+            }
+        }
+    });
+
+    let mut procs_to_shutdown: Vec<PluginProcess> = Vec::new();
+    let (visible, version) = {
+        let mut st = lock_state(state);
+        let same_generation = st.reload_generation == reload_gen;
+        for slot in slots {
+            match slot {
+                Slot::Failed(plugin_id, e) => {
+                    eprintln!("warning: plugin {} search failed: {e}", plugin_id);
+                }
+                Slot::Job(job_idx) => {
+                    let plugin_id = &job_ids[job_idx];
+                    match outcomes[job_idx].take() {
+                        Some(Ok((proc, Ok(result)))) => {
+                            let items = result
+                                .get("items")
+                                .and_then(Value::as_array)
+                                .cloned()
+                                .unwrap_or_default();
+                            if same_generation {
+                                if let Some(prev) = st.finish_plugin_search_success(plugin_id, proc)
+                                {
+                                    procs_to_shutdown.push(prev);
+                                }
+                            } else {
+                                procs_to_shutdown.push(proc);
+                            }
+                            results.extend(items);
+                        }
+                        Some(Ok((proc, Err(e)))) => {
+                            eprintln!("warning: plugin {} search failed: {e}", plugin_id);
+                            if same_generation {
+                                st.record_plugin_search_failure(plugin_id);
+                            }
+                            procs_to_shutdown.push(proc);
+                        }
+                        Some(Err(e)) => {
+                            eprintln!("warning: plugin {} search failed: {e}", plugin_id);
+                            if same_generation {
+                                st.record_plugin_search_failure(plugin_id);
+                            }
+                        }
+                        None => {
+                            eprintln!(
+                                "warning: plugin {} search failed: worker thread panicked",
+                                plugin_id
+                            );
+                            if same_generation {
+                                st.record_plugin_search_failure(plugin_id);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        (st.visible, st.version)
+    };
+
+    for mut proc in procs_to_shutdown {
+        let _ = proc.shutdown(plugin_host::DEFAULT_TIMEOUT);
+    }
+
+    crate::timing::log_line(format!(
+        "daemon search full total={:.2}ms plugins={:.2}ms results={} command_mode={}",
+        timing_start.elapsed().as_secs_f64() * 1000.0,
+        plugins_start.elapsed().as_secs_f64() * 1000.0,
+        results.len(),
+        command_mode
+    ));
+    (json!({"ok": true, "results": results}), visible, version)
+}
+
+fn prepare_plugin_exec(
+    st: &DaemonState,
+    plugin_id: &str,
+) -> Result<(std::path::PathBuf, String, Value, Value), Value> {
+    if plugin_id.trim().is_empty() {
+        return Err(json!({"ok": false, "error": "missing plugin"}));
+    }
+    let Some(plugin) = st.plugins.iter().find(|p| p.manifest.id == plugin_id) else {
+        return Err(json!({"ok": false, "error": format!("unknown plugin: {plugin_id}")}));
+    };
+    let Some(exec) = plugin.manifest.exec.clone() else {
+        return Err(
+            json!({"ok": false, "error": format!("plugin '{}' has no exec", plugin.manifest.id)}),
+        );
+    };
+    let section = st
+        .config
+        .plugins
+        .get(&plugin.manifest.id)
+        .cloned()
+        .unwrap_or_else(|| Value::Object(Default::default()));
+    let options = plugin
+        .manifest
+        .raw
+        .get("options")
+        .cloned()
+        .unwrap_or_else(|| Value::Object(Default::default()));
+    Ok((plugin.dir.clone(), exec, section, options))
+}
+
+fn handle_activate_unlocked(state: &Arc<Mutex<DaemonState>>, msg: &Value) -> (Value, bool, u64) {
+    let plugin_id = msg.get("plugin").and_then(Value::as_str).unwrap_or("");
+    let payload = msg.get("payload").cloned().unwrap_or_else(|| json!({}));
+    let secondary = msg
+        .get("secondary")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+
+    let (prepared, visible, version) = {
+        let mut st = lock_state(state);
+        st.flush_if_expired();
+        (prepare_plugin_exec(&st, plugin_id), st.visible, st.version)
+    };
+
+    let (plugin_dir, exec, section, options) = match prepared {
+        Ok(v) => v,
+        Err(resp) => return (resp, visible, version),
+    };
+    let resp = match plugin_activate(&plugin_dir, &exec, payload, secondary, section, options) {
+        Ok(result) => json!({"ok": true, "result": result}),
+        Err(e) => json!({"ok": false, "error": e}),
+    };
+    (resp, visible, version)
+}
+
+fn handle_action_unlocked(state: &Arc<Mutex<DaemonState>>, msg: &Value) -> (Value, bool, u64) {
+    let plugin_id = msg.get("plugin").and_then(Value::as_str).unwrap_or("");
+    let action = msg.get("action").and_then(Value::as_str).unwrap_or("");
+    let payload = msg.get("payload").cloned().unwrap_or_else(|| json!({}));
+
+    let (prepared, visible, version) = {
+        let mut st = lock_state(state);
+        st.flush_if_expired();
+        let res = if action.trim().is_empty() {
+            Err(json!({"ok": false, "error": "missing action"}))
+        } else {
+            prepare_plugin_exec(&st, plugin_id)
+        };
+        (res, st.visible, st.version)
+    };
+
+    let (plugin_dir, exec, section, options) = match prepared {
+        Ok(v) => v,
+        Err(resp) => return (resp, visible, version),
+    };
+    let resp = match plugin_action(&plugin_dir, &exec, action, payload, section, options) {
+        Ok(result) => {
+            let handled = result
+                .get("handled")
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
+            json!({"ok": true, "handled": handled, "result": result})
+        }
+        Err(e) => json!({"ok": false, "error": e}),
+    };
+    (resp, visible, version)
+}
+
+fn handle_ipc(state: &Arc<Mutex<DaemonState>>, msg: &Value) -> (Value, bool, u64) {
+    let cmd = msg.get("cmd").and_then(Value::as_str).unwrap_or("");
+    match cmd {
+        "search" => handle_search_unlocked(state, msg),
+        "activate" => handle_activate_unlocked(state, msg),
+        "action" => handle_action_unlocked(state, msg),
+        _ => {
+            let mut st = lock_state(state);
+            let resp = st.handle(msg);
+            (resp, st.visible, st.version)
+        }
+    }
 }
 
 fn handle_conn(mut conn: UnixStream, state: &Arc<Mutex<DaemonState>>) -> Result<(), String> {
@@ -1200,18 +1603,12 @@ fn handle_conn(mut conn: UnixStream, state: &Arc<Mutex<DaemonState>>) -> Result<
     let mut reader = BufReader::new(conn.try_clone().map_err(|e| e.to_string())?);
     let line = read_line_bounded(&mut reader, MAX_IPC_REQUEST_BYTES).map_err(|e| e.to_string())?;
     let msg: Value = serde_json::from_str(line.trim()).unwrap_or_else(|_| json!({}));
-    // Command execution stays serialized by the mutex (shared state and
-    // plugin sessions are not safe to drive concurrently).
-    let resp = {
-        let mut state = lock_state(state);
-        let resp = state.handle(&msg);
-        let cmd = msg.get("cmd").and_then(Value::as_str).unwrap_or("");
-        eprintln!(
-            "ipc cmd={} visible={} version={} buffer={:?}",
-            cmd, state.visible, state.version, state.buffer
-        );
-        resp
-    };
+    let (resp, visible, version) = handle_ipc(state, &msg);
+    let cmd = msg.get("cmd").and_then(Value::as_str).unwrap_or("");
+    eprintln!(
+        "ipc cmd={} visible={} version={} buffer=<hidden>",
+        cmd, visible, version
+    );
     let out = serde_json::to_string(&resp).map_err(|e| e.to_string())?;
     conn.write_all(out.as_bytes())
         .and_then(|_| conn.write_all(b"\n"))
