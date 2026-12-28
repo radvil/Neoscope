@@ -77,6 +77,9 @@ impl Config {
 
     /// Load the config from `path`, falling back to defaults as Python does.
     pub fn load_from(path: &Path) -> Self {
+        if let Err(err) = migrate_legacy_config(path) {
+            eprintln!("warning: config migration failed: {err}");
+        }
         let mut cfg = Self::default();
         let text = match std::fs::read_to_string(path) {
             Ok(text) => text,
@@ -169,10 +172,60 @@ fn coerce_int_or(value: &Value, default: i64, name: &str) -> i64 {
     }
 }
 
+/// Migrate a legacy data-folder config into `path` (user config) when `path`
+/// is missing. Never overwrites an existing user config.
+pub fn migrate_legacy_config(path: &Path) -> Result<(), String> {
+    if path.exists() {
+        return Ok(());
+    }
+    for legacy in crate::paths::legacy_config_candidates() {
+        if legacy == path || !legacy.is_file() {
+            continue;
+        }
+        let bytes = match std::fs::read(&legacy) {
+            Ok(b) => b,
+            Err(e) => {
+                eprintln!(
+                    "warning: cannot read legacy config {}: {e}",
+                    legacy.display()
+                );
+                continue;
+            }
+        };
+        if let Some(parent) = path.parent() {
+            if !parent.as_os_str().is_empty() {
+                std::fs::create_dir_all(parent)
+                    .map_err(|e| format!("cannot create {}: {e}", parent.display()))?;
+            }
+        }
+        // Never overwrite if target appeared meanwhile.
+        if path.exists() {
+            return Ok(());
+        }
+        let tmp = path.with_extension("migrate-tmp");
+        std::fs::write(&tmp, &bytes)
+            .map_err(|e| format!("cannot migrate {}: {e}", legacy.display()))?;
+        if path.exists() {
+            let _ = std::fs::remove_file(&tmp);
+            return Ok(());
+        }
+        std::fs::rename(&tmp, path)
+            .map_err(|e| format!("cannot migrate {}: {e}", legacy.display()))?;
+        eprintln!(
+            "migrated config: {} -> {}",
+            legacy.display(),
+            path.display()
+        );
+        return Ok(());
+    }
+    Ok(())
+}
+
 /// Load the user's own `config.json` object verbatim (only keys actually
 /// in the file). Missing file yields an empty map; an existing but
 /// unreadable/non-object file is an error so callers never clobber it.
 pub fn load_user_map(path: &Path) -> Result<Map<String, Value>, String> {
+    migrate_legacy_config(path)?;
     match std::fs::read_to_string(path) {
         Ok(text) => match serde_json::from_str::<Value>(&text) {
             Ok(Value::Object(map)) => Ok(map),
@@ -189,6 +242,8 @@ pub fn load_user_map(path: &Path) -> Result<Map<String, Value>, String> {
 /// mid-write cannot corrupt `config.json`). Only the given map is written
 /// — defaults are never injected (BUG-04).
 pub fn save_user_map(path: &Path, map: &Map<String, Value>) -> Result<(), String> {
+    // Preserve legacy settings before first write to the new user config path.
+    migrate_legacy_config(path)?;
     if let Some(parent) = path.parent() {
         if !parent.as_os_str().is_empty() {
             std::fs::create_dir_all(parent)
