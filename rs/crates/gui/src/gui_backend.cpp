@@ -15,6 +15,7 @@ extern "C" {
 char *neoscope_gui_palette_json();
 char *neoscope_gui_search_position();
 int neoscope_gui_max_visible_rows();
+int neoscope_gui_search_debounce_ms();
 bool neoscope_gui_cycle_colorscheme(int delta);
 bool neoscope_gui_poll_kdeglobals();
 char *neoscope_gui_daemon_state_json();
@@ -48,6 +49,15 @@ GuiBackend::GuiBackend(QObject *parent)
     // Startup: show once so owner can see window even without daemon.
     QTimer::singleShot(0, this, [this]() {
         Q_EMIT visibilityChanged(true);
+    });
+
+    m_searchDebounceTimer = new QTimer(this);
+    m_searchDebounceTimer->setSingleShot(true);
+    connect(m_searchDebounceTimer, &QTimer::timeout, this, [this]() {
+        const QString text = m_pendingSearchText;
+        const bool preserve = m_pendingSearchPreserveSelection;
+        m_pendingSearchText.clear();
+        startSearchNow(text, preserve);
     });
 
     // Watch kdeglobals for system palette changes.
@@ -232,11 +242,8 @@ QVariantList GuiBackend::search(const QString &text) const
     return searchBlocking(text, false);
 }
 
-void GuiBackend::searchAsync(const QString &text, bool preserveSelection)
+void GuiBackend::startSearchNow(const QString &text, bool preserveSelection)
 {
-    if (!preserveSelection) {
-        clearArmedCommand();
-    }
     const quint64 generation = ++m_searchGeneration;
     const QString trimmed = text.trimmed();
     // Progressive apps-first staged flow (P0-4c): only for a fresh query
@@ -245,6 +252,32 @@ void GuiBackend::searchAsync(const QString &text, bool preserveSelection)
     const bool stageApps = !preserveSelection && !trimmed.isEmpty()
         && !trimmed.startsWith(QLatin1Char('/'));
     runSearchStage(generation, text, preserveSelection, stageApps);
+}
+
+void GuiBackend::searchAsync(const QString &text, bool preserveSelection)
+{
+    if (!preserveSelection) {
+        clearArmedCommand();
+    }
+
+    if (m_searchDebounceTimer && m_searchDebounceTimer->isActive()) {
+        m_searchDebounceTimer->stop();
+    }
+
+    const QString trimmed = text.trimmed();
+    const int debounceMs = neoscope_gui_search_debounce_ms();
+    const bool debounce = debounceMs > 0 && !preserveSelection && !trimmed.isEmpty()
+        && !trimmed.startsWith(QLatin1Char('/'));
+
+    if (!debounce) {
+        m_pendingSearchText.clear();
+        startSearchNow(text, preserveSelection);
+        return;
+    }
+
+    m_pendingSearchText = text;
+    m_pendingSearchPreserveSelection = preserveSelection;
+    m_searchDebounceTimer->start(debounceMs);
 }
 
 void GuiBackend::runSearchStage(quint64 generation, const QString &text,
@@ -274,6 +307,10 @@ void GuiBackend::runSearchStage(quint64 generation, const QString &text,
 
 void GuiBackend::cancelSearches()
 {
+    if (m_searchDebounceTimer && m_searchDebounceTimer->isActive()) {
+        m_searchDebounceTimer->stop();
+    }
+    m_pendingSearchText.clear();
     ++m_searchGeneration;
 }
 

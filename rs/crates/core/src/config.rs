@@ -41,6 +41,8 @@ pub struct Config {
     pub active_colorscheme: String,
     /// Unflushed buffer timeout in ms (`bufferTimeoutMs`, default 2000, min 0).
     pub buffer_timeout_ms: i64,
+    /// Search debounce in ms (`searchDebounceMs`, default 180, min 0; 0 disables).
+    pub search_debounce_ms: i64,
     /// Maximum app results (`maxResults`, default 12, min 1).
     pub max_results: i64,
     /// Visible rows, clamped to 1..=20 (`maxVisibleRows`); `None` when the
@@ -60,6 +62,7 @@ impl Default for Config {
             follow_system: true,
             active_colorscheme: "tokyonight".to_string(),
             buffer_timeout_ms: 2000,
+            search_debounce_ms: 180,
             max_results: 12,
             max_visible_rows: None,
             search_position: SearchPosition::Center,
@@ -108,6 +111,9 @@ impl Config {
                 }
                 "bufferTimeoutMs" => {
                     self.buffer_timeout_ms = coerce_int_or(&value, 2000, "bufferTimeoutMs").max(0);
+                }
+                "searchDebounceMs" => {
+                    self.search_debounce_ms = coerce_int_or(&value, 180, "searchDebounceMs").max(0);
                 }
                 "maxResults" => {
                     self.max_results = coerce_int_or(&value, 12, "maxResults").max(1);

@@ -6,6 +6,7 @@
 #include <QVariantList>
 #include <QVariantMap>
 #include <QQmlApplicationEngine>
+#include <QTimer>
 
 class GuiBackend final : public QObject
 {
@@ -39,6 +40,7 @@ private:
     static bool timingLoggingEnabled();
     static QVariantList searchBlocking(const QString &text, bool appsOnly);
     void runSearchStage(quint64 generation, const QString &text, bool preserveSelection, bool appsOnly);
+    void startSearchNow(const QString &text, bool preserveSelection);
     void clearArmedCommand();
     QVariantMap launchCommandResult(const QVariantMap &result);
 
@@ -48,6 +50,9 @@ private:
     quint64 m_searchGeneration = 0;
     QString m_armedCommandName;
     QString m_armedCommandToken;
+    QTimer *m_searchDebounceTimer = nullptr;
+    QString m_pendingSearchText;
+    bool m_pendingSearchPreserveSelection = false;
 };
 
 extern "C" GuiBackend *create_gui_backend();
