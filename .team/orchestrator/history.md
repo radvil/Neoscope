@@ -4,6 +4,7 @@
 
 | Date | Branch | Summary | Commit |
 | --- | --- | --- | --- |
+| 2026-12-29 | `p7-t7/audio-plugin` | P7-T07 audio sink plugin (pactl/wpctl, Rust extra); owner-confirmed, approved Round 2 (icon waived), merged to main | `872cb65` |
 | 2026-12-29 | `p7-t6/window-plugin` | P7-T06 window switcher plugin (KWin/busctl, Rust extra); owner-confirmed, approved Round 1, merged to main | `50b6ee0` |
 | 2026-12-29 | `p7-t5/converter-plugin` | P7-T05 converter plugin (units+currency, Rust extra); owner-confirmed, approved Round 1, merged to main | `5b1d986` |
 | 2026-12-29 | `p7-t4/slash-command-mode` | P7-T04 slash-command routing + GUI prefix/icon command mode; owner-confirmed, approved Round 1, merged to main | `e07ad04` |

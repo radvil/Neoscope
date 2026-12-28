@@ -4,26 +4,21 @@
 
 ## Active Task
 
-- **Branch:** `p7-t7/audio-plugin`
-- **Goal:** P7 task 7 — port `audio` sink switcher plugin as Rust extra plugin (PipeWire/PulseAudio via pactl/wpctl).
-- **Scope:** New Rust plugin crate + `extras/audio/plugin.json` implementing v4 JSONL `init/search/activate/shutdown`. Slash triggers `/sink`, `/audio` (and legacy bare forms only if harmless; keep slash prefixes declared for command mode). List sinks via `pactl -f json list sinks` (fallback `wpctl status` parsing), mark default via `pactl get-default-sink`/wpctl state. Enter switches default + moves playing streams (pactl path); Alt+Enter switches default only; mute action if supported by payload/action path. Graceful/dormant when tools missing. No QML slot port.
-- **Acceptance criteria:** `cargo fmt --check`/`clippy -D warnings` pass. Manual owner check (temp runtime/extras): `/sink` lists sinks, Enter/Alt+Enter behave safely on selected sink (no dangerous actions), no crash when unavailable. `src/` unchanged; no unit tests.
+- **Branch:** `p7-t8/theme-plugin`
+- **Goal:** P7 task 8 — port `theme` colorscheme plugin as Rust extra plugin (builtin colorschemes + follow-system).
+- **Scope:** New Rust plugin crate + `extras/theme/plugin.json` implementing v4 JSONL `init/search/activate/shutdown`. Triggers `/theme`, `/themes` (+ filter). List follow-system option and builtin colorschemes from Rust core; Enter applies selected colorscheme or follow-system (writes user config safely/atomically via core). No wallpaper/neovim reload/apply-theme-files (P8). Add commandPrefixes. No QML slot port.
+- **Acceptance criteria:** `cargo fmt --check`/`clippy -D warnings` pass. Manual owner check (temp runtime/extras, temp config dir): `/theme` lists options, Enter on colorscheme/follow-system updates config safely; no crash. `src/` unchanged; no unit tests.
 - **Unit tests:** not required
-- **Out of scope:** volume slider UI, non-pactl/wpctl backends, plugin QML slots, theme/commandline/qmlslot-demo, clipboard/color/tmux extras.
-
-### Developer findings (before merge, Round 2 fix)
-
-- **DF-1 (icon):** Use the same icon as legacy audio plugin (legacy: `src/plugins/audio/audio.svg`; ensure Rust extra uses same icon asset/behavior).
-- **DF-2 (UX):** On sink switch (activate), hook into KDE notification/OSD shown in middle of screen if lightweight possible (e.g. KDE Plasma OSD service via qdbus/dbus, fallback safe/no-crash when unavailable). Keep it lightweight and non-blocking.
-- **Acceptance addendum:** icon matches legacy; sink switch shows middle-screen KDE OSD/notification when available (or degrades silently).
+- **Out of scope:** wallpaper apply, neovim reload, theme-pack install/import, plugin-provided theme registry beyond builtins, P8 data model.
 
 ## Backlog
 
-1. P7-T08: theme plugin.
-2. P7-T09+: commandline/qmlslot-demo per roadmap; `clipboard`, `color`, `tmux` as extras (optional).
-3. UX follow-up: remaining plugin result ranking/noise rules and Rust GUI plugin searchbar-slot support beyond slash-command mode.
-4. P8: theme plugin data model / apply wallpaper+neovim reload.
-5. P9: switchover (owner approval required).
+1. P7-T09: commandline plugin.
+2. P7-T10: qmlslot-demo plugin (stays off by default).
+3. P7 extras (optional): `clipboard`, `color`, `tmux`.
+4. UX follow-up: remaining plugin result ranking/noise rules and Rust GUI plugin searchbar-slot support beyond slash-command mode.
+5. P8: theme plugin data model / apply wallpaper+neovim reload.
+6. P9: switchover (owner approval required).
 
 ## Known Flakes
 
