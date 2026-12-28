@@ -194,8 +194,7 @@ pub extern "C" fn neoscope_gui_command_mode_json(query: *const c_char) -> *mut c
     cstring(json!({"active": false}).to_string())
 }
 
-#[no_mangle]
-pub extern "C" fn neoscope_gui_search(query: *const c_char) -> *mut c_char {
+fn search_to_json(query: *const c_char, apps_only: bool) -> String {
     let query = unsafe {
         if query.is_null() {
             ""
@@ -203,18 +202,32 @@ pub extern "C" fn neoscope_gui_search(query: *const c_char) -> *mut c_char {
             CStr::from_ptr(query).to_str().unwrap_or("")
         }
     };
-    let resp = ipc::send_request(
-        &neoscope_core::paths::socket_path(),
-        &json!({"cmd":"search","query": query}),
-    );
-    let json = match resp {
+    let mut cmd = json!({"cmd":"search","query": query});
+    if apps_only {
+        cmd["appsOnly"] = json!(true);
+    }
+    let resp = ipc::send_request(&neoscope_core::paths::socket_path(), &cmd);
+    match resp {
         Ok(v) => v
             .get("results")
             .cloned()
             .unwrap_or_else(|| json!([]))
             .to_string(),
         Err(_) => "[]".to_string(),
-    };
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn neoscope_gui_search(query: *const c_char) -> *mut c_char {
+    let json = search_to_json(query, false);
+    CString::new(json)
+        .unwrap_or_else(|_| CString::new("[]").unwrap())
+        .into_raw()
+}
+
+#[no_mangle]
+pub extern "C" fn neoscope_gui_search_apps_only(query: *const c_char) -> *mut c_char {
+    let json = search_to_json(query, true);
     CString::new(json)
         .unwrap_or_else(|_| CString::new("[]").unwrap())
         .into_raw()
