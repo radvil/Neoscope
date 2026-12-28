@@ -4,20 +4,19 @@
 
 ## Active Task
 
-- **Branch:** `p7-t9/commandline-plugin`
-- **Goal:** P7 task 9 — port `commandline` plugin as Rust extra plugin (`/cmd` registered commands, safe confirmation flow).
-- **Scope:** New Rust plugin crate + `extras/commandline/plugin.json` implementing v4 JSONL `init/search/activate/action/shutdown` as needed. `/cmd` lists/filters registered commands. Port builtins: Reboot/Power Off/Lock Screen (dangerous two-step confirm), Clear Cache, Switch Dark/Light Mode. Keep allowlisted argv execution only (no arbitrary shell). Preserve dangerous-command confirmation semantics (arm/confirm) minimally compatible with rs daemon command/arm_command surface; extend core/daemon IPC only as needed. Add commandPrefixes. No QML slot port.
-- **Acceptance criteria:** `cargo fmt --check`/`clippy -D warnings` pass. Manual owner check (temp runtime/extras): `/cmd` lists commands; dangerous commands show confirm/arm flow but DO NOT execute reboot/poweroff; Lock Screen may be tested only if owner chooses (allowed by safety rule). Clear Cache can be tested safely. No crash. `src/` unchanged; no unit tests.
+- **Branch:** `p7-t10/qmlslot-demo-plugin`
+- **Goal:** P7 task 10 — port `qmlslot-demo` plugin as disabled Rust extra plugin (search-only demo payload).
+- **Scope:** New Rust plugin crate + `extras/qmlslot-demo/plugin.json` implementing v4 JSONL `init/search/activate/shutdown`. Keep disabled by default (`enabled: false`). Trigger `/slotdemo` returns demo result with payload text (same as Python). Copy/reference QML slot files into extras for parity, but do NOT implement GUI QML-slot loading in Rust GUI (out of scope). Document/keep limitation clear.
+- **Acceptance criteria:** `cargo fmt --check`/`clippy -D warnings` pass. Manual owner check (temp runtime/extras, plugin enabled via temp config override): `/slotdemo hello` returns demo result payload; no crash. `src/` unchanged; no unit tests.
 - **Unit tests:** not required
-- **Out of scope:** arbitrary shell execution, kapture/wallpaper side effects beyond existing command argv, real reboot/poweroff test, qmlslot-demo, clipboard/color/tmux extras.
+- **Out of scope:** Rust GUI QML slot rendering/support, enabling by default, clipboard/color/tmux extras.
 
 ## Backlog
 
-1. P7-T10: qmlslot-demo plugin (stays off by default).
-2. P7 extras (optional): `clipboard`, `color`, `tmux`.
-3. UX follow-up: remaining plugin result ranking/noise rules and Rust GUI plugin searchbar-slot support beyond slash-command mode.
-4. P8: theme plugin data model / apply wallpaper+neovim reload.
-5. P9: switchover (owner approval required).
+1. P7 extras (optional): `clipboard`, `color`, `tmux` (only if requested/selected next).
+2. UX follow-up: remaining plugin result ranking/noise rules and Rust GUI plugin searchbar-slot support beyond slash-command mode.
+3. P8: theme plugin data model / apply wallpaper+neovim reload.
+4. P9: switchover (owner approval required).
 
 ## Known Flakes
 

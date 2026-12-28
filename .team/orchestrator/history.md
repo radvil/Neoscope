@@ -4,6 +4,7 @@
 
 | Date | Branch | Summary | Commit |
 | --- | --- | --- | --- |
+| 2026-12-29 | `p7-t9/commandline-plugin` | P7-T09 commandline plugin (/cmd, safe confirmation flow, Rust extra); owner-confirmed, approved Round 1, merged to main | `32a1f7a` |
 | 2026-12-29 | `p7-t8/theme-plugin` | P7-T08 theme colorscheme plugin (builtin/follow-system, Rust extra); owner-confirmed, approved Round 1, merged to main | `b7c9902` |
 | 2026-12-29 | `p7-t7/audio-plugin` | P7-T07 audio sink plugin (pactl/wpctl, Rust extra); owner-confirmed, approved Round 2 (icon waived), merged to main | `872cb65` |
 | 2026-12-29 | `p7-t6/window-plugin` | P7-T06 window switcher plugin (KWin/busctl, Rust extra); owner-confirmed, approved Round 1, merged to main | `50b6ee0` |
