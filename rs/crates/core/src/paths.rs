@@ -1,12 +1,13 @@
 //! Filesystem locations shared by the daemon and CLI.
 //!
-//! The data root (config, colorschemes, ui) comes from `NEO_SCOPE_DIR` when
+//! The bundled data root (colorschemes, ui) comes from `NEO_SCOPE_DIR` when
 //! set. For development runs from the repository root, `./assets` is used
-//! when it holds a `config.json`.
+//! when it holds a `config.json`. User settings live in
+//! `~/.config/neoscope/config.json` (never a data folder).
 
 use std::path::PathBuf;
 
-/// The data root holding `config.json` (and later colorschemes/plugins/ui).
+/// Bundled data root holding colorschemes/ui (and dev default config asset).
 pub fn base_dir() -> PathBuf {
     if let Ok(dir) = std::env::var("NEO_SCOPE_DIR") {
         if !dir.is_empty() {
@@ -22,9 +23,54 @@ pub fn base_dir() -> PathBuf {
     PathBuf::from(".")
 }
 
-/// Path to the user `config.json` under [`base_dir`].
+/// Directory for user settings (`~/.config/neoscope` by default).
+/// `NEO_SCOPE_CONFIG_DIR` overrides for tests/manual checks.
+pub fn user_config_dir() -> PathBuf {
+    if let Ok(path) = std::env::var("NEO_SCOPE_CONFIG_DIR") {
+        if !path.is_empty() {
+            return PathBuf::from(path);
+        }
+    }
+    if let Some(xdg) = std::env::var_os("XDG_CONFIG_HOME") {
+        return PathBuf::from(xdg).join("neoscope");
+    }
+    match std::env::var_os("HOME") {
+        Some(home) => PathBuf::from(home).join(".config/neoscope"),
+        None => PathBuf::from(".config/neoscope"),
+    }
+}
+
+/// User settings path (`~/.config/neoscope/config.json`). Never a data folder.
 pub fn config_path() -> PathBuf {
-    base_dir().join("config.json")
+    user_config_dir().join("config.json")
+}
+
+/// Legacy config locations to migrate from when user config is missing.
+/// Never includes the current user config path or bundled dev assets.
+pub fn legacy_config_candidates() -> Vec<PathBuf> {
+    let target = config_path();
+    let mut out: Vec<PathBuf> = Vec::new();
+
+    // Old installed data-folder location.
+    let xdg_data = std::env::var_os("XDG_DATA_HOME")
+        .map(PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/share")));
+    if let Some(data) = xdg_data {
+        out.push(data.join("neoscope/config.json"));
+    }
+
+    // Old base_dir location (installed/runtime data root), but not bundled dev assets.
+    let base = base_dir();
+    let is_bundled_dev = base == PathBuf::from("assets") || base == PathBuf::from("src");
+    if !is_bundled_dev {
+        let candidate = base.join("config.json");
+        if candidate != target {
+            out.push(candidate);
+        }
+    }
+
+    out.retain(|p| p != &target);
+    out
 }
 
 /// Directory holding builtin colorscheme JSON files.
