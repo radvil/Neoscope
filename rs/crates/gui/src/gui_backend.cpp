@@ -22,6 +22,7 @@ bool neoscope_gui_launch(const char *exec, bool terminal);
 bool neoscope_gui_activate(const char *plugin, const char *payload_json, bool secondary);
 bool neoscope_gui_action(const char *plugin, const char *action, const char *payload_json);
 char *neoscope_gui_keybinding_action(const char *plugin, const char *combo);
+char *neoscope_gui_ui_slot_json(const char *plugin, const char *slot);
 void neoscope_gui_free_string(char *s);
 }
 
@@ -136,9 +137,28 @@ QVariantMap GuiBackend::currentPalette() const
 
 QVariantMap GuiBackend::uiSlotForResult(const QVariantMap &result, const QString &slot) const
 {
-    Q_UNUSED(result);
-    Q_UNUSED(slot);
-    return {};
+    const QString plugin = result.value(QStringLiteral("plugin")).toString().trimmed();
+    const QString slotName = slot.trimmed();
+    if (plugin.isEmpty() || slotName.isEmpty()) {
+        return {};
+    }
+    const QByteArray pluginBytes = plugin.toUtf8();
+    const QByteArray slotBytes = slotName.toUtf8();
+    char *json = neoscope_gui_ui_slot_json(pluginBytes.constData(), slotBytes.constData());
+    if (json == nullptr) {
+        return {};
+    }
+    const QByteArray bytes(json);
+    neoscope_gui_free_string(json);
+    const QJsonDocument doc = QJsonDocument::fromJson(bytes);
+    if (!doc.isObject()) {
+        return {};
+    }
+    const QVariantMap out = doc.object().toVariantMap();
+    if (out.value(QStringLiteral("source")).toString().trimmed().isEmpty()) {
+        return {};
+    }
+    return out;
 }
 
 QVariantList GuiBackend::search(const QString &text) const

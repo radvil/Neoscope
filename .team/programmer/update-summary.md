@@ -11,23 +11,24 @@
 
 ## Recent Changes Summary
 
-**Branch:** `p8-t2/theme-apply-side-effects`
+**Branch:** `p7-ux-t1/searchbar-slot`
 **Round:** 1
 
 ### Contract Compliance
 
 - Project Contract: `none`; following "Rules for the Programmer" in PROJECT.md (none).
-- P8-T02 scope only: theme-pack activation applies colors (existing) plus optional wallpaper/command and Neovim reload command from theme metadata/config (`nvimReloadCommand`), with **safe dry-run mode** by default for dev/manual checks (no real wallpaper/kapture/nvim changes unless explicitly enabled). Added data-only packs for mapped wallpaper themes (arlecchino, patricia, sophia, swampy). No legacy `plugins/` edits.
+- UX follow-up scope only: smallest possible Rust GUI support for plugin-provided searchbar QML slot. Added GUI FFI/backend resolution of `uiSlots.<slot>` from plugin manifest + plugin dir (`neoscope_gui_ui_slot_json`, wired `GuiBackend::uiSlotForResult`). QML loader already existed in `src/ui/Main.qml`; no QML/src changes made.
+- Added google extras searchbar slot asset + manifest `uiSlots.searchbar` metadata so google results can resolve the slot.
 - `src/` unchanged; no unit tests added/run (`reviewer.unitTests: disabled`). Testing policy is `shared` (ran fmt/clippy/build).
 
 ### Changes
 
-- `rs/crates/core/src/plugins.rs` + `rs/crates/core/src/palette.rs`: theme-pack discovery now preserves `sideEffects` metadata (alongside wallpaper) in palette extra for data-only packs.
-- `rs/plugins/theme/src/main.rs`: on `set-colorscheme`, after safe config apply, plugin plans side effects from theme metadata/config (`sideEffects.wallpaper`, `sideEffects.nvimReload`/`nvimReloadCommand`, config override) and returns intended actions. Default mode is `dry-run` (no commands executed). Real execution only when `NEOSCOPE_THEME_APPLY_SIDEEFFECTS=real` is explicitly set; wallpaper execution is allowlisted to `plasma-apply-wallpaperimage` and nvim reload targets interactive nvim sockets only.
-- `extras/theme-arlecchino/plugin.json`, `extras/theme-patricia/plugin.json`, `extras/theme-sophia/plugin.json`, `extras/theme-swampy/plugin.json`: data-only P8 mapped wallpaper theme packs (colors + wallpaper path + nvim reload metadata/options), no executable code.
+- `rs/crates/gui/src/ipc_bridge.rs`: added `neoscope_gui_ui_slot_json(plugin, slot)` to resolve manifest `uiSlots` file path from discovered plugin dir (returns file:// source only when file exists).
+- `rs/crates/gui/src/gui_backend.cpp`: implemented `uiSlotForResult` to call FFI and return slot source for the selected result/plugin; safe empty fallback on missing/broken slot.
+- `extras/google/searchbar.qml`: copied legacy google rainbow searchbar slot for Rust extras plugin.
+- `extras/google/plugin.json`: declared `"uiSlots": { "searchbar": "searchbar.qml" }`.
 
 ### Notes for the Reviewer
 
-- Verify (from `rs/`): `cargo fmt --all -- --check` pass; `cargo clippy --manifest-path Cargo.toml --workspace -- -D warnings` pass; `scripts/dev-plugins.sh` pass.
-- Safe smoke (temp config, default dry-run, no real side effects): activating `lovi-arlecchino` applied colors (`followSystem=false`, `activeColorscheme=lovi-arlecchino`) and returned planned wallpaper+nvim actions with `mode=dry-run` / applied status `dry-run`; no wallpaper/kapture/nvim commands executed.
-- Manual owner check uses dry-run/safe mode only. `src/` unchanged.
+- Verify (from `rs/`): `cargo fmt --all -- --check` pass; `cargo clippy --manifest-path Cargo.toml --workspace -- -D warnings` pass.
+- Manual owner check required (temp runtime/extras): google result shows its searchbar slot visual (rainbow frame) without crash; normal results unaffected. `src/` unchanged.

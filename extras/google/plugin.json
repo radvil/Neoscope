@@ -8,6 +8,7 @@
   "icon": "google.svg",
   "searchBarIcon": "google.svg",
   "showWhen": "no_results",
+  "uiSlots": { "searchbar": "searchbar.qml" },
   "exec": "google",
   "options": {
     "url": "https://www.google.com/search?q={query}"

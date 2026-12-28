@@ -318,6 +318,61 @@ pub extern "C" fn neoscope_gui_action(
 }
 
 #[no_mangle]
+pub extern "C" fn neoscope_gui_ui_slot_json(
+    plugin: *const c_char,
+    slot: *const c_char,
+) -> *mut c_char {
+    let plugin = unsafe {
+        if plugin.is_null() {
+            ""
+        } else {
+            CStr::from_ptr(plugin).to_str().unwrap_or("")
+        }
+    };
+    let slot = unsafe {
+        if slot.is_null() {
+            ""
+        } else {
+            CStr::from_ptr(slot).to_str().unwrap_or("")
+        }
+    };
+    if plugin.is_empty() || slot.is_empty() {
+        return cstring("{}".to_string());
+    }
+    let config = Config::load();
+    let discovered = neoscope_core::plugins::discover_plugins(&config);
+    let Some(p) = discovered.into_iter().find(|p| p.manifest.id == plugin) else {
+        return cstring("{}".to_string());
+    };
+    let rel = p
+        .manifest
+        .raw
+        .get("uiSlots")
+        .and_then(|v| v.as_object())
+        .and_then(|m| m.get(slot))
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .trim();
+    if rel.is_empty() {
+        return cstring("{}".to_string());
+    }
+    let path = p.dir.join(rel);
+    let path = std::fs::canonicalize(&path).unwrap_or(path);
+    if !path.is_file() {
+        return cstring("{}".to_string());
+    }
+    let source = format!("file://{}", path.to_string_lossy());
+    cstring(
+        json!({
+            "plugin": plugin,
+            "slot": slot,
+            "source": source,
+        })
+        .to_string(),
+    )
+}
+
+#[no_mangle]
 pub extern "C" fn neoscope_gui_keybinding_action(
     plugin: *const c_char,
     combo: *const c_char,
