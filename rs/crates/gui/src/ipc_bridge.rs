@@ -17,7 +17,7 @@ struct GuiState {
 
 fn load_state() -> GuiState {
     let config = Config::load();
-    let schemes = palette::load_builtin_themes(&paths::schemes_dir());
+    let schemes = palette::load_theme_registry(&config);
     let system_palette = palette::read_kde_palette(&paths::kdeglobals_path());
     let kdeglobals_mtime = std::fs::metadata(paths::kdeglobals_path())
         .and_then(|m| m.modified())
@@ -56,10 +56,14 @@ fn cstring(s: String) -> *mut c_char {
 
 #[no_mangle]
 pub extern "C" fn neoscope_gui_palette_json() -> *mut c_char {
-    let st = match state().lock() {
+    let mut st = match state().lock() {
         Ok(s) => s,
         Err(_) => return cstring(palette_to_json(&palette::default_palette())),
     };
+    // Reload config/registry so external config writes (theme plugin) and
+    // newly discovered theme packs are visible without GUI restart.
+    st.config = Config::load();
+    st.schemes = palette::load_theme_registry(&st.config);
     let p = palette::effective_palette(&st.config, &st.schemes, &st.system_palette);
     cstring(palette_to_json(&p))
 }
@@ -88,6 +92,8 @@ pub extern "C" fn neoscope_gui_cycle_colorscheme(delta: i32) -> bool {
         Ok(s) => s,
         Err(_) => return false,
     };
+    st.config = Config::load();
+    st.schemes = palette::load_theme_registry(&st.config);
     let names: Vec<String> = st.schemes.keys().cloned().collect();
     let Some(next) =
         palette::cycle_colorscheme(&names, &st.config.active_colorscheme, delta as i64)

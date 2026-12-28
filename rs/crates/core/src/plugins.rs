@@ -72,6 +72,19 @@ pub struct DiscoveredPlugin {
     pub source: PluginSource,
 }
 
+/// A theme entry declared by a data-only theme-pack plugin manifest.
+#[derive(Debug, Clone)]
+pub struct ThemePackTheme {
+    /// Plugin id that provides this theme.
+    pub plugin_id: String,
+    /// Theme name (used as colorscheme key).
+    pub name: String,
+    /// Raw color palette object (bg/surface/fg/muted/accent/border/...).
+    pub colors: serde_json::Map<String, Value>,
+    /// Optional wallpaper metadata (not executed in P8-T01).
+    pub wallpaper: Option<Value>,
+}
+
 /// Discover plugins using default dirs and config.
 pub fn discover_plugins(cfg: &Config) -> Vec<DiscoveredPlugin> {
     discover_plugins_from(
@@ -156,6 +169,58 @@ pub fn discover_plugins_from(
     }
 
     found.into_values().collect()
+}
+
+/// Discover data-only theme pack entries from enabled plugin manifests.
+pub fn discover_theme_packs(cfg: &Config) -> Vec<ThemePackTheme> {
+    discover_theme_packs_from(
+        &crate::paths::extras_dir(),
+        &crate::paths::user_plugins_dir(),
+        cfg,
+    )
+}
+
+/// Discover data-only theme pack entries from explicit plugin dirs.
+pub fn discover_theme_packs_from(
+    extras_dir: &Path,
+    user_dir: &Path,
+    cfg: &Config,
+) -> Vec<ThemePackTheme> {
+    let plugins = discover_plugins_from(extras_dir, user_dir, cfg);
+    let mut out = Vec::new();
+    for p in plugins {
+        let Some(themes) = p.manifest.raw.get("themes").and_then(Value::as_array) else {
+            continue;
+        };
+        for entry in themes {
+            let Some(obj) = entry.as_object() else {
+                continue;
+            };
+            let Some(name) = obj.get("name").and_then(Value::as_str).map(str::trim) else {
+                continue;
+            };
+            if name.is_empty() {
+                continue;
+            }
+            let colors = obj
+                .get("palette")
+                .or_else(|| obj.get("colors"))
+                .and_then(Value::as_object)
+                .cloned()
+                .unwrap_or_else(serde_json::Map::new);
+            if colors.is_empty() {
+                continue;
+            }
+            let wallpaper = obj.get("wallpaper").cloned().filter(|v| !v.is_null());
+            out.push(ThemePackTheme {
+                plugin_id: p.manifest.id.clone(),
+                name: name.to_string(),
+                colors,
+                wallpaper,
+            });
+        }
+    }
+    out
 }
 
 fn plugin_enabled(cfg: &Config, manifest: &PluginManifest) -> bool {

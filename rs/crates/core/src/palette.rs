@@ -127,6 +127,27 @@ pub fn load_builtin_themes(dir: &Path) -> BTreeMap<String, Palette> {
     themes
 }
 
+/// Load the theme registry: builtin colorschemes plus data-only theme packs
+/// discovered from plugin manifests (enabled, api v4). Theme pack entries
+/// override same-name builtins (user/extras plugin discovery order applies).
+pub fn load_theme_registry(cfg: &crate::config::Config) -> BTreeMap<String, Palette> {
+    let mut themes = load_builtin_themes(&crate::paths::schemes_dir());
+    for pack in crate::plugins::discover_theme_packs(cfg) {
+        let key = pack.name.to_lowercase();
+        if key.is_empty() {
+            continue;
+        }
+        let mut p = Palette::from_object(&pack.colors, &pack.name);
+        p.extra
+            .insert("sourcePlugin".to_string(), Value::String(pack.plugin_id));
+        if let Some(wp) = pack.wallpaper {
+            p.extra.insert("wallpaper".to_string(), wp);
+        }
+        themes.insert(key, p);
+    }
+    themes
+}
+
 /// Read the system palette from a `kdeglobals` file, mapping
 /// `Colors:Window/View/Selection` onto palette fields with per-field
 /// defaults. A missing/unreadable file yields [`default_palette`].

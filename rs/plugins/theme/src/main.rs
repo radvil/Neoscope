@@ -1,8 +1,8 @@
 use std::io::{self, BufRead, Write};
 
 use neoscope_core::config::{load_user_map, save_user_map, Config};
-use neoscope_core::palette::load_builtin_themes;
-use neoscope_core::paths::{config_path, schemes_dir};
+use neoscope_core::palette::load_theme_registry;
+use neoscope_core::paths::config_path;
 use neoscope_plugin_sdk::{decode_line, encode_line, Request, Response};
 use serde_json::{json, Map, Value};
 
@@ -144,7 +144,7 @@ fn search(query: &str, options: &Value) -> Vec<Value> {
         }));
     }
 
-    let themes = load_builtin_themes(&schemes_dir());
+    let themes = load_theme_registry(&cfg);
     for (key, palette) in &themes {
         let name = if palette.name.trim().is_empty() {
             key.clone()
@@ -156,16 +156,32 @@ fn search(query: &str, options: &Value) -> Vec<Value> {
             continue;
         }
         let is_active = !follow && (key.to_lowercase() == active || name.to_lowercase() == active);
+        let source_plugin = palette
+            .extra
+            .get("sourcePlugin")
+            .and_then(|v| v.as_str())
+            .unwrap_or("");
+        let badge = if is_active {
+            "active".to_string()
+        } else if source_plugin.is_empty() {
+            "builtin".to_string()
+        } else {
+            "theme-pack".to_string()
+        };
+        let mut subtitle = "Enter: apply colorscheme".to_string();
+        if !source_plugin.is_empty() {
+            subtitle.push_str(&format!(" · {source_plugin}"));
+        }
         results.push(json!({
             "kind": "theme",
             "plugin": "theme",
             "provider": "theme",
             "title": name,
-            "subtitle": "Enter: apply colorscheme",
+            "subtitle": subtitle,
             "icon": "preferences-desktop-color",
             "searchBarIcon": "preferences-desktop-color",
             "uiSlot": "",
-            "badge": if is_active { "active" } else { "builtin" },
+            "badge": badge,
             "payload": {"action": "set-colorscheme", "name": key},
             "actions": []
         }));
@@ -204,8 +220,9 @@ fn activate(payload: &Value) -> Value {
             if name.is_empty() {
                 return json!({"ok": false, "error": "missing name"});
             }
-            // Only allow known builtin colorschemes.
-            let themes = load_builtin_themes(&schemes_dir());
+            // Only allow known colorschemes (builtins + discovered theme packs).
+            let cfg = Config::load();
+            let themes = load_theme_registry(&cfg);
             if !themes.contains_key(&name.to_lowercase()) {
                 return json!({"ok": false, "error": "unknown colorscheme"});
             }
