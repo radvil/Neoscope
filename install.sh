@@ -74,14 +74,18 @@ trap cleanup EXIT
 
 install_from_dir() {
   local SRC="$1"
+  local SYSTEMD_USER_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
   echo "==> Installing files"
-  mkdir -p "$BIN_DIR" "$LIB_DIR" "$SHARE_DIR/ui" "$SHARE_DIR/colorschemes" "$SHARE_DIR/extras"
+  mkdir -p "$BIN_DIR" "$LIB_DIR" "$SHARE_DIR/ui" "$SHARE_DIR/colorschemes" "$SHARE_DIR/extras" "$SHARE_DIR/systemd/user" "$SYSTEMD_USER_DIR"
   install -m 0755 "$SRC/lib/neoscope/neoscope" "$LIB_DIR/neoscope"
   install -m 0755 "$SRC/lib/neoscope/neoscope-gui" "$LIB_DIR/neoscope-gui"
   cp -R "$SRC/share/neoscope/ui/." "$SHARE_DIR/ui/"
   cp -R "$SRC/share/neoscope/colorschemes/." "$SHARE_DIR/colorschemes/"
   cp "$SRC/share/neoscope/config.json" "$SHARE_DIR/config.json"
   cp -R "$SRC/share/neoscope/extras/." "$SHARE_DIR/extras/"
+  if [ -d "$SRC/share/neoscope/systemd/user" ]; then
+    cp -R "$SRC/share/neoscope/systemd/user/." "$SHARE_DIR/systemd/user/"
+  fi
 
   cat > "$BIN_DIR/neoscope" <<'WRAP'
 #!/usr/bin/env bash
@@ -105,10 +109,29 @@ exec "$PREFIX/lib/neoscope/neoscope-gui" "$@"
 WRAP
   chmod +x "$BIN_DIR/neoscope-gui"
 
+  cat > "$SYSTEMD_USER_DIR/neoscope.service" <<UNIT
+[Unit]
+Description=Neoscope daemon
+Documentation=https://github.com/radvil/Neoscope
+
+[Service]
+Type=simple
+ExecStart=$BIN_DIR/neoscope daemon
+Restart=on-failure
+RestartSec=1
+
+[Install]
+WantedBy=default.target
+UNIT
+  if command -v systemctl >/dev/null 2>&1; then
+    systemctl --user daemon-reload >/dev/null 2>&1 || true
+  fi
+
   echo "==> Installed"
   echo "  $BIN_DIR/neoscope"
   echo "  $BIN_DIR/neoscope-gui"
   echo "  $SHARE_DIR/"
+  echo "  $SYSTEMD_USER_DIR/neoscope.service"
 }
 
 try_prebuilt() {
@@ -147,13 +170,14 @@ build_from_source() {
     -p neoscope-plugin-audio -p neoscope-plugin-theme -p neoscope-plugin-commandline \
     -p neoscope-plugin-qmlslot-demo -p neoscope-plugin-color -p neoscope-plugin-tmux \
     -p neoscope-plugin-clipboard
-  mkdir -p "$TMP/prebuilt/bin" "$TMP/prebuilt/lib/neoscope" "$TMP/prebuilt/share/neoscope/ui" "$TMP/prebuilt/share/neoscope/colorschemes" "$TMP/prebuilt/share/neoscope/extras"
+  mkdir -p "$TMP/prebuilt/bin" "$TMP/prebuilt/lib/neoscope" "$TMP/prebuilt/share/neoscope/ui" "$TMP/prebuilt/share/neoscope/colorschemes" "$TMP/prebuilt/share/neoscope/extras" "$TMP/prebuilt/share/neoscope/systemd/user"
   cp rs/target/release/neoscope "$TMP/prebuilt/lib/neoscope/"
   cp rs/target/release/neoscope-gui "$TMP/prebuilt/lib/neoscope/"
   cp -R assets/ui/. "$TMP/prebuilt/share/neoscope/ui/"
   cp -R assets/colorschemes/. "$TMP/prebuilt/share/neoscope/colorschemes/"
   cp assets/config.json "$TMP/prebuilt/share/neoscope/config.json"
   cp -R extras/. "$TMP/prebuilt/share/neoscope/extras/"
+  cp -R assets/systemd/user/. "$TMP/prebuilt/share/neoscope/systemd/user/"
   for bin in calculator google youtube emoji converter window audio theme commandline qmlslot-demo color tmux clipboard; do
     if [ -f "rs/target/release/$bin" ]; then
       for dir in "$TMP"/prebuilt/share/neoscope/extras/*/; do
@@ -186,14 +210,21 @@ esac
 
 echo ""
 echo "==> Starting neoscope daemon"
-if "$BIN_DIR/neoscope" daemon >/dev/null 2>&1 & then
-  disown || true
-  echo "    daemon started"
+if command -v systemctl >/dev/null 2>&1 && systemctl --user is-enabled --quiet neoscope.service 2>/dev/null; then
+  echo "    systemd user service is enabled; starting via systemctl"
+  systemctl --user start neoscope.service >/dev/null 2>&1 || true
 else
-  echo "    could not auto-start daemon (you can run: neoscope daemon)"
+  if "$BIN_DIR/neoscope" daemon >/dev/null 2>&1 & then
+    disown || true
+    echo "    daemon started"
+  else
+    echo "    could not auto-start daemon (you can run: neoscope daemon)"
+  fi
 fi
 
 echo ""
 echo "==> Neoscope installed"
 echo "Run: neoscope-gui"
 echo "Tip: Bind it to a shortcut for easy access."
+echo "Optional (systemd user service):"
+echo "  systemctl --user enable --now neoscope.service"
