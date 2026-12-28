@@ -109,6 +109,8 @@ cp -r /path/to/plugin-folder ~/.config/neoscope/plugins/
 
 Each plugin folder should contain `plugin.json` (and the executable named by `exec` for executable plugins). See `extras/<plugin>/README.md`.
 
+> Future plan: `neoscope plugin install <url-or-path>` for easier plugin installs.
+
 ### Bundled extra plugins
 
 | Plugin | Trigger | Notes |
