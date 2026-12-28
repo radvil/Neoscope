@@ -1,7 +1,7 @@
 //! Colorscheme registry and the system palette from KDE `kdeglobals`.
 //!
-//! Mirrors `src/backend/themes.py` (builtin JSON schemes keyed by filename
-//! stem, broken files skipped with a warning) and `src/backend/palette.py`
+//! Builtin JSON schemes are keyed by filename stem (broken files skipped
+//! with a warning). Palette mapping follows the same field semantics:
 //! (`Colors:Window/View/Selection` mapping onto palette fields), with the
 //! BUG-10 fix: RGB components are range-checked to 0..=255 instead of
 //! Python's unchecked formatting.
