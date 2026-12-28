@@ -1,0 +1,16 @@
+{
+  "id": "theme",
+  "name": "Themes",
+  "version": "1.0.0",
+  "api": 4,
+  "enabled": true,
+  "description": "Switch Neoscope colorschemes: /theme or /themes lists options, /theme <name> filters. Enter applies. Includes Follow system colors.",
+  "icon": "preferences-desktop-color",
+  "searchBarIcon": "preferences-desktop-color",
+  "showWhen": "always",
+  "exec": "theme",
+  "commandPrefixes": ["/theme ", "/themes ", "/theme:", "/themes:"],
+  "options": {
+    "limit": 12
+  }
+}

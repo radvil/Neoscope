@@ -11,6 +11,7 @@ members = [
     "plugins/converter",
     "plugins/window",
     "plugins/audio",
+    "plugins/theme",
 ]
 resolver = "2"
 
