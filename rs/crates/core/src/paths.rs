@@ -109,7 +109,15 @@ pub fn extras_dir() -> PathBuf {
     if cwd.is_dir() {
         return cwd;
     }
-    base_dir().join("extras")
+    let from_base = base_dir().join("extras");
+    if from_base.is_dir() {
+        return from_base;
+    }
+    let system = PathBuf::from("/usr/share/neoscope/extras");
+    if system.is_dir() {
+        return system;
+    }
+    from_base
 }
 
 /// User plugins directory (`~/.config/neoscope/plugins/`).
