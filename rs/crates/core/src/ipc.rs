@@ -69,6 +69,12 @@ pub struct DaemonState {
     pub buffer: String,
     /// Whether Return was buffered (submit intent).
     pub submit_pending: bool,
+    /// Deadline at which buffered input auto-flushes (`bufferTimeoutMs`
+    /// after the last `buffer_key`), if armed.
+    pub buffer_deadline: Option<std::time::Instant>,
+    /// Flushed `(text, submit)` awaiting delivery to the GUI via the next
+    /// `state` poll (consume-on-read), mirroring Python `queryInjected`.
+    pub pending_injection: Option<(String, bool)>,
     /// Buffer version counter.
     pub version: u64,
     /// Buffer file path (rs runtime path).
@@ -102,6 +108,7 @@ impl std::fmt::Debug for DaemonState {
 impl DaemonState {
     /// Handle one IPC command.
     pub fn handle(&mut self, msg: &Value) -> Value {
+        self.flush_if_expired();
         let cmd = msg.get("cmd").and_then(Value::as_str).unwrap_or("");
         match cmd {
             "ping" => json!({"ok": true, "name": crate::PROGRAM_NAME, "visible": self.visible}),
@@ -121,8 +128,7 @@ impl DaemonState {
                 if self.visible {
                     self.visible = false;
                     self.last_seed.clear();
-                    self.buffer.clear();
-                    self.submit_pending = false;
+                    self.clear_buffer_state();
                 } else {
                     let seed = msg
                         .get("seed")
@@ -139,8 +145,7 @@ impl DaemonState {
             "hide" => {
                 self.visible = false;
                 self.last_seed.clear();
-                self.buffer.clear();
-                self.submit_pending = false;
+                self.clear_buffer_state();
                 json!({"ok": true, "visible": self.visible})
             }
             "buffer_key" => {
@@ -149,13 +154,21 @@ impl DaemonState {
                     self.visible = true;
                 }
                 self.apply_buffered_key(key);
+                // (Re)arm the auto-flush deadline from config (BUG-01),
+                // mirroring Python's single-shot buffer timer. Escape
+                // hides and clears the deadline, so arm only when visible.
+                if self.visible {
+                    let timeout_ms = self.config.buffer_timeout_ms.max(0) as u64;
+                    self.buffer_deadline = Some(
+                        std::time::Instant::now() + std::time::Duration::from_millis(timeout_ms),
+                    );
+                }
                 json!({"ok": true, "version": self.version, "buffer": self.buffer, "visible": self.visible})
             }
             "flush" => {
-                // No UI to inject into yet; clear buffer state and persist.
-                self.buffer.clear();
-                self.submit_pending = false;
-                self.write_buffer_file();
+                // Deliver buffered text+submit to the GUI via the next
+                // `state` poll instead of silently discarding (BUG-13).
+                self.flush_buffer_to_pending();
                 json!({"ok": true, "version": self.version, "buffer": self.buffer})
             }
             "search" => {
@@ -457,7 +470,13 @@ impl DaemonState {
                 json!({"ok": true, "cleared": [], "apps": self.apps.len()})
             }
             "state" => {
-                json!({"ok": true, "visible": self.visible, "seed": self.last_seed, "version": self.version, "buffer": self.buffer})
+                // Consume-on-read: a flushed injection is reported once.
+                let (injected_text, injected_submit, has_injection) =
+                    match self.pending_injection.take() {
+                        Some((text, submit)) => (text, submit, true),
+                        None => (String::new(), false, false),
+                    };
+                json!({"ok": true, "visible": self.visible, "seed": self.last_seed, "version": self.version, "buffer": self.buffer, "submitPending": self.submit_pending, "hasInjection": has_injection, "injectedText": injected_text, "injectedSubmit": injected_submit})
             }
             "commands" => {
                 json!({"ok": true, "commands": []})
@@ -574,16 +593,48 @@ impl DaemonState {
         session.consecutive_failures = session.consecutive_failures.saturating_add(1);
     }
 
+    /// Clear buffered input, its deadline, and any undelivered injection.
+    fn clear_buffer_state(&mut self) {
+        self.buffer.clear();
+        self.submit_pending = false;
+        self.buffer_deadline = None;
+        self.pending_injection = None;
+    }
+
+    /// Move buffered `(text, submit)` into `pending_injection` for GUI
+    /// delivery via the next `state` poll (mirrors Python `flush_buffer`:
+    /// emit only when there is text or a pending submit).
+    fn flush_buffer_to_pending(&mut self) {
+        self.buffer_deadline = None;
+        if self.buffer.is_empty() && !self.submit_pending {
+            return;
+        }
+        self.pending_injection = Some((std::mem::take(&mut self.buffer), self.submit_pending));
+        self.submit_pending = false;
+        self.version += 1;
+        self.write_buffer_file();
+    }
+
+    /// Auto-flush when the `bufferTimeoutMs` deadline has passed. Checked
+    /// on every command; the GUI polls `state` every 250ms, which drives it.
+    fn flush_if_expired(&mut self) {
+        if matches!(self.buffer_deadline, Some(deadline) if deadline <= std::time::Instant::now()) {
+            self.flush_buffer_to_pending();
+        }
+    }
+
     fn apply_buffered_key(&mut self, key: &str) {
         if key == "Escape" {
-            self.buffer.clear();
-            self.submit_pending = false;
+            self.clear_buffer_state();
             self.visible = false;
             self.write_buffer_file();
             return;
         }
         if key == "Backspace" {
             self.buffer.pop();
+            // Continued editing cancels an armed submit (the GUI submits
+            // live on Return, unlike Python's flush-only delivery).
+            self.submit_pending = false;
             self.version += 1;
         } else if key == "Return" {
             self.submit_pending = true;
@@ -592,6 +643,7 @@ impl DaemonState {
             let ch = key.chars().next().unwrap();
             if ch.is_alphanumeric() || " -.".contains(ch) {
                 self.buffer.push(ch);
+                self.submit_pending = false;
                 self.version += 1;
             }
         }
