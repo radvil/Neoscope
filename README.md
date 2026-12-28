@@ -29,6 +29,8 @@ NEOSCOPE_TARBALL=/path/to/neoscope-v1.0.0-linux-x86_64.tar.gz bash ./install.sh
 env NEOSCOPE_TARBALL=/path/to/neoscope-v1.0.0-linux-x86_64.tar.gz bash ./install.sh
 ```
 
+For clean-Nobara/Fedora tarball validation before release, see `scripts/tarball-verification.md` (includes `scripts/verify-tarball.sh`).
+
 ### Option B — install from a prebuilt release URL
 
 When a prebuilt release asset is published:
