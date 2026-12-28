@@ -9,6 +9,6 @@
   "searchBarIcon": "",
   "showWhen": "always",
   "exec": "qmlslot-demo",
-  "commandPrefixes": ["/slotdemo ", "/slotdemo:"],
+  "commandPrefixes": ["/slotdemo ", "/slotdemo:", "/slotdemo"],
   "options": {}
 }

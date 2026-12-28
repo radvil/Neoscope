@@ -18,7 +18,7 @@ int neoscope_gui_max_visible_rows();
 int neoscope_gui_search_debounce_ms();
 bool neoscope_gui_cycle_colorscheme(int delta);
 bool neoscope_gui_poll_kdeglobals();
-char *neoscope_gui_daemon_state_json();
+char *neoscope_gui_wait_daemon_state_json(qint64 since_seq);
 bool neoscope_gui_hide();
 char *neoscope_gui_search(const char *query);
 char *neoscope_gui_search_apps_only(const char *query);
@@ -48,6 +48,7 @@ GuiBackend::GuiBackend(QObject *parent)
 {
     // Startup: show once so owner can see window even without daemon.
     QTimer::singleShot(0, this, [this]() {
+        m_daemonVisible = true;
         Q_EMIT visibilityChanged(true);
     });
 
@@ -70,65 +71,105 @@ GuiBackend::GuiBackend(QObject *parent)
     });
     paletteTimer->start();
 
-    // Poll daemon state for open/toggle/hide/seed.
-    auto *daemonTimer = new QTimer(this);
-    daemonTimer->setInterval(250);
-    connect(daemonTimer, &QTimer::timeout, this, [this]() {
-        const QString json = take_string(neoscope_gui_daemon_state_json());
-        if (json.isEmpty() || json == QStringLiteral("{}")) {
+    // Watch daemon state via long-poll IPC off the Qt main thread so
+    // toggle/open/hide/buffer_key wake the GUI immediately without polling lag.
+    m_daemonPollWatcher = new QFutureWatcher<QString>(this);
+    connect(m_daemonPollWatcher, &QFutureWatcher<QString>::finished, this, [this]() {
+        const QString json = m_daemonPollWatcher->result();
+        const bool ok = !json.isEmpty() && json != QStringLiteral("{}");
+        handleDaemonStateJson(json);
+        if (m_shuttingDown) {
             return;
         }
-        const QJsonDocument doc = QJsonDocument::fromJson(json.toUtf8());
-        if (!doc.isObject()) {
-            return;
-        }
-        const QJsonObject obj = doc.object();
-        if (!obj.value(QStringLiteral("ok")).toBool(false)) {
-            return;
-        }
-        const bool visible = obj.value(QStringLiteral("visible")).toBool(false);
-        const QString seed = obj.value(QStringLiteral("seed")).toString();
-        const qint64 version = static_cast<qint64>(obj.value(QStringLiteral("version")).toDouble(0));
-        const QString buffer = obj.value(QStringLiteral("buffer")).toString();
-        const bool submitPending = obj.value(QStringLiteral("submitPending")).toBool(false);
-        const bool hasInjection = obj.value(QStringLiteral("hasInjection")).toBool(false);
-        const QString injectedText = obj.value(QStringLiteral("injectedText")).toString();
-        const bool injectedSubmit = obj.value(QStringLiteral("injectedSubmit")).toBool(false);
-
-        if (visible && (!m_daemonVisible || seed != m_lastSeed || version != m_lastVersion)) {
-            const bool firstSync = !m_daemonVisible;
-            const bool versionChanged = (version != m_lastVersion);
-            m_daemonVisible = true;
-            m_lastSeed = seed;
-            m_lastVersion = version;
-            Q_EMIT visibilityChanged(true);
-            // Prefer live buffer text when buffer-key updated version; keep seed on first
-            // open when no buffered text exists (initial version is 0).
-            // A flushed injection (below) supersedes this poll's buffer/seed.
-            const bool bufferUpdate = versionChanged && (!firstSync || !buffer.isEmpty());
-            if (hasInjection) {
-                // Emitted after this block, once.
-            } else if (bufferUpdate) {
-                Q_EMIT queryInjected(buffer, submitPending);
-            } else {
-                Q_EMIT queryInjected(seed, false);
-            }
-        } else if (!visible && m_daemonVisible) {
-            clearArmedCommand();
-            m_daemonVisible = false;
-            m_lastSeed.clear();
-            m_lastVersion = version;
-            Q_EMIT visibilityChanged(false);
-        }
-        if (hasInjection) {
-            // Daemon already consumed-on-read; deliver flush/timeout text
-            // with its submit intent exactly once (BUG-13/BUG-01).
-            m_lastSeed = seed;
-            m_lastVersion = version;
-            Q_EMIT queryInjected(injectedText, injectedSubmit);
+        if (ok) {
+            startDaemonStateWatch();
+        } else {
+            QTimer::singleShot(250, this, [this]() {
+                if (!m_shuttingDown) {
+                    startDaemonStateWatch();
+                }
+            });
         }
     });
-    daemonTimer->start();
+    startDaemonStateWatch();
+}
+
+GuiBackend::~GuiBackend()
+{
+    m_shuttingDown = true;
+    if (m_daemonPollWatcher != nullptr) {
+        m_daemonPollWatcher->disconnect(this);
+    }
+}
+
+void GuiBackend::startDaemonStateWatch()
+{
+    if (m_shuttingDown || m_daemonPollWatcher == nullptr || m_daemonPollWatcher->isRunning()) {
+        return;
+    }
+    const qint64 sinceSeq = m_lastStateSeq;
+    m_daemonPollWatcher->setFuture(QtConcurrent::run([sinceSeq]() -> QString {
+        return take_string(neoscope_gui_wait_daemon_state_json(sinceSeq));
+    }));
+}
+
+void GuiBackend::handleDaemonStateJson(const QString &json)
+{
+    if (json.isEmpty() || json == QStringLiteral("{}")) {
+        return;
+    }
+    const QJsonDocument doc = QJsonDocument::fromJson(json.toUtf8());
+    if (!doc.isObject()) {
+        return;
+    }
+    const QJsonObject obj = doc.object();
+    if (!obj.value(QStringLiteral("ok")).toBool(false)) {
+        return;
+    }
+    if (obj.contains(QStringLiteral("seq"))) {
+        m_lastStateSeq = static_cast<qint64>(obj.value(QStringLiteral("seq")).toDouble(-1));
+    }
+    const bool visible = obj.value(QStringLiteral("visible")).toBool(false);
+    const QString seed = obj.value(QStringLiteral("seed")).toString();
+    const qint64 version = static_cast<qint64>(obj.value(QStringLiteral("version")).toDouble(0));
+    const QString buffer = obj.value(QStringLiteral("buffer")).toString();
+    const bool submitPending = obj.value(QStringLiteral("submitPending")).toBool(false);
+    const bool hasInjection = obj.value(QStringLiteral("hasInjection")).toBool(false);
+    const QString injectedText = obj.value(QStringLiteral("injectedText")).toString();
+    const bool injectedSubmit = obj.value(QStringLiteral("injectedSubmit")).toBool(false);
+
+    if (visible && (!m_daemonVisible || seed != m_lastSeed || version != m_lastVersion)) {
+        const bool firstSync = !m_daemonVisible;
+        const bool versionChanged = (version != m_lastVersion);
+        m_daemonVisible = true;
+        m_lastSeed = seed;
+        m_lastVersion = version;
+        Q_EMIT visibilityChanged(true);
+        // Prefer live buffer text when buffer-key updated version; keep seed on first
+        // open when no buffered text exists (initial version is 0).
+        // A flushed injection (below) supersedes this poll's buffer/seed.
+        const bool bufferUpdate = versionChanged && (!firstSync || !buffer.isEmpty());
+        if (hasInjection) {
+            // Emitted after this block, once.
+        } else if (bufferUpdate) {
+            Q_EMIT queryInjected(buffer, submitPending);
+        } else {
+            Q_EMIT queryInjected(seed, false);
+        }
+    } else if (!visible && m_daemonVisible) {
+        clearArmedCommand();
+        m_daemonVisible = false;
+        m_lastSeed.clear();
+        m_lastVersion = version;
+        Q_EMIT visibilityChanged(false);
+    }
+    if (hasInjection) {
+        // Daemon already consumed-on-read; deliver flush/timeout text
+        // with its submit intent exactly once (BUG-13/BUG-01).
+        m_lastSeed = seed;
+        m_lastVersion = version;
+        Q_EMIT queryInjected(injectedText, injectedSubmit);
+    }
 }
 
 QString GuiBackend::searchPosition() const
@@ -373,7 +414,7 @@ void GuiBackend::notifyHidden()
 {
     clearArmedCommand();
     m_daemonVisible = false;
-    neoscope_gui_hide();
+    Q_UNUSED(QtConcurrent::run([]() { neoscope_gui_hide(); }));
     qInfo() << "neoscope-gui: notifyHidden";
 }
 
@@ -448,7 +489,7 @@ QVariantMap GuiBackend::launchResult(const QVariantMap &result, bool secondary)
             return res;
         }
         if (res.value(QStringLiteral("ok")).toBool()) {
-            neoscope_gui_hide();
+            Q_UNUSED(QtConcurrent::run([]() { neoscope_gui_hide(); }));
             Q_EMIT visibilityChanged(false);
             m_daemonVisible = false;
             return res;
@@ -465,7 +506,7 @@ QVariantMap GuiBackend::launchResult(const QVariantMap &result, bool secondary)
         const QByteArray execBytes = exec.toUtf8();
         const bool ok = neoscope_gui_launch(execBytes.constData(), terminal);
         if (ok) {
-            neoscope_gui_hide();
+            Q_UNUSED(QtConcurrent::run([]() { neoscope_gui_hide(); }));
             Q_EMIT visibilityChanged(false);
             m_daemonVisible = false;
             return {{"ok", true}};
@@ -482,7 +523,7 @@ QVariantMap GuiBackend::launchResult(const QVariantMap &result, bool secondary)
         const bool ok = neoscope_gui_activate(pluginBytes.constData(), payloadJson.constData(),
                                               secondary);
         if (ok) {
-            neoscope_gui_hide();
+            Q_UNUSED(QtConcurrent::run([]() { neoscope_gui_hide(); }));
             Q_EMIT visibilityChanged(false);
             m_daemonVisible = false;
             return {{"ok", true}};

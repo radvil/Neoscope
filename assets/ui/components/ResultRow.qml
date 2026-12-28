@@ -60,7 +60,7 @@ Rectangle {
                 height: Math.round(44 * Theme.uiScale)
                 source: "image://theme/" + encodeURIComponent((row.entry && row.entry.icon) || "")
                 cache: true
-                asynchronous: false
+                asynchronous: true
             }
 
             Text {

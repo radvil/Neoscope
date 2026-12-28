@@ -9,7 +9,7 @@
   "searchBarIcon": "tmux.svg",
   "showWhen": "always",
   "exec": "tmux",
-  "commandPrefixes": ["/tmux", "/mx", "/tmux ", "/mx ", "/tmux:", "/mx:"],
+  "commandPrefixes": ["/tmux ", "/mx ", "/tmux:", "/mx:", "/tmux", "/mx"],
   "keybindings": {
     "delete": "Ctrl+D"
   },

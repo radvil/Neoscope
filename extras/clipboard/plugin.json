@@ -9,7 +9,7 @@
   "searchBarIcon": "clipboard.svg",
   "showWhen": "always",
   "exec": "clipboard",
-  "commandPrefixes": ["/clip", "/cp"],
+  "commandPrefixes": ["/clip ", "/cp ", "/clip:", "/cp:", "/clip", "/cp"],
   "keybindings": {
     "delete": "Ctrl+D"
   },

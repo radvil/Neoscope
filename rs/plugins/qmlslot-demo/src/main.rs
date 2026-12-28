@@ -67,10 +67,13 @@ fn handle(req: &Request) -> Response {
 fn search(query: &str) -> Vec<Value> {
     let q = query.trim();
     let lowered = q.to_lowercase();
-    if !lowered.starts_with("/slotdemo") {
+    let rest = if lowered == "/slotdemo" {
+        ""
+    } else if lowered.starts_with("/slotdemo ") || lowered.starts_with("/slotdemo:") {
+        q["/slotdemo".len() + 1..].trim()
+    } else {
         return vec![];
-    }
-    let rest = q["/slotdemo".len()..].trim();
+    };
     let text = if rest.is_empty() {
         "hello from qml slot".to_string()
     } else {

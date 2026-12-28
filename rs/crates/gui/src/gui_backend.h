@@ -1,5 +1,6 @@
 #pragma once
 
+#include <QFutureWatcher>
 #include <QObject>
 #include <QVariant>
 #include <QString>
@@ -14,6 +15,7 @@ class GuiBackend final : public QObject
 
 public:
     explicit GuiBackend(QObject *parent = nullptr);
+    ~GuiBackend() override;
 
     Q_INVOKABLE QString searchPosition() const;
     Q_INVOKABLE int maxVisibleRows() const;
@@ -42,15 +44,20 @@ private:
     void runSearchStage(quint64 generation, const QString &text, bool preserveSelection, bool appsOnly);
     void startSearchNow(const QString &text, bool preserveSelection);
     void clearArmedCommand();
+    void startDaemonStateWatch();
+    void handleDaemonStateJson(const QString &json);
     QVariantMap launchCommandResult(const QVariantMap &result);
 
     bool m_daemonVisible = false;
+    bool m_shuttingDown = false;
     QString m_lastSeed;
     qint64 m_lastVersion = -1;
+    qint64 m_lastStateSeq = -1;
     quint64 m_searchGeneration = 0;
     QString m_armedCommandName;
     QString m_armedCommandToken;
     QTimer *m_searchDebounceTimer = nullptr;
+    QFutureWatcher<QString> *m_daemonPollWatcher = nullptr;
     QString m_pendingSearchText;
     bool m_pendingSearchPreserveSelection = false;
 };

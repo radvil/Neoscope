@@ -197,6 +197,21 @@ pub extern "C" fn neoscope_gui_daemon_state_json() -> *mut c_char {
     cstring(json)
 }
 
+#[no_mangle]
+pub extern "C" fn neoscope_gui_wait_daemon_state_json(since_seq: i64) -> *mut c_char {
+    let req = if since_seq < 0 {
+        json!({"cmd": "state"})
+    } else {
+        json!({"cmd": "wait_state", "since": since_seq as u64, "timeoutMs": 5000})
+    };
+    let resp = ipc::send_request(&neoscope_core::paths::socket_path(), &req);
+    let json = match resp {
+        Ok(v) => v.to_string(),
+        Err(_) => "{}".to_string(),
+    };
+    cstring(json)
+}
+
 fn split_after_case_insensitive_prefix<'a>(
     original: &'a str,
     lower_prefix: &str,
@@ -241,19 +256,39 @@ pub extern "C" fn neoscope_gui_command_mode_json(query: *const c_char) -> *mut c
         Err(_) => return cstring(json!({"active": false}).to_string()),
     };
     st.refresh_config_if_changed();
-    let lower = query.to_lowercase();
+    let trimmed = query.trim_start();
+    let lower = trimmed.to_lowercase();
     for p in &st.plugins {
         for prefix in &p.manifest.command_prefixes {
             let lp = prefix.to_lowercase();
             let is_exact = lower == lp;
-            let is_arg_prefix = (lp.ends_with(' ') || lp.ends_with(':')) && lower.starts_with(&lp);
+            let is_delim_prefix = lp.ends_with(' ') || lp.ends_with(':');
+            let is_arg_prefix = if is_delim_prefix {
+                lower.starts_with(&lp)
+            } else {
+                lower.starts_with(&lp)
+                    && matches!(lower.as_bytes().get(lp.len()), Some(b' ' | b':'))
+            };
             if is_exact || is_arg_prefix {
-                let remainder = if is_exact {
-                    String::new()
+                let (stored_prefix, remainder) = if is_exact {
+                    let normalized = if is_delim_prefix {
+                        prefix.clone()
+                    } else {
+                        format!("{prefix} ")
+                    };
+                    (normalized, String::new())
+                } else if is_delim_prefix {
+                    (
+                        prefix.clone(),
+                        split_after_case_insensitive_prefix(trimmed, &lp)
+                            .unwrap_or("")
+                            .to_string(),
+                    )
                 } else {
-                    split_after_case_insensitive_prefix(query, &lp)
-                        .unwrap_or("")
-                        .to_string()
+                    let rest = split_after_case_insensitive_prefix(trimmed, &lp).unwrap_or("");
+                    let delim = rest.chars().next().unwrap_or(' ');
+                    let after_delim = rest.strip_prefix(delim).unwrap_or(rest);
+                    (format!("{prefix}{delim}"), after_delim.to_string())
                 };
                 let icon = if !p.manifest.search_bar_icon.is_empty() {
                     p.manifest.search_bar_icon.clone()
@@ -263,7 +298,7 @@ pub extern "C" fn neoscope_gui_command_mode_json(query: *const c_char) -> *mut c
                 return cstring(
                     json!({
                         "active": true,
-                        "prefix": prefix,
+                        "prefix": stored_prefix,
                         "icon": icon,
                         "remainder": remainder,
                     })

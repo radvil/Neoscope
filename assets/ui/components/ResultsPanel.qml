@@ -21,21 +21,17 @@ Rectangle {
 
     // Collapse instantly (hidden/empty list).
     function collapse() {
-        dropdownReveal.stop()
         opacity = 0
         y = panelY + slideOffset
     }
 
-    // First results: slide + fade in.
+    // First results: snap open immediately (no show/hide animation delay).
     function reveal() {
-        opacity = 0
-        y = panelY + slideOffset
-        dropdownReveal.restart()
+        snapOpen()
     }
 
     // Results already visible: snap open, keep position.
     function snapOpen() {
-        dropdownReveal.stop()
         opacity = 1
         y = panelY
     }
@@ -49,44 +45,6 @@ Rectangle {
     radius: rowRadius
     color: Theme.panelBg
     clip: true
-
-    Behavior on height {
-        NumberAnimation {
-            duration: 180
-            easing.type: Easing.OutCubic
-        }
-    }
-
-    // Keeps the panel anchored to the search bar when the list
-    // flips above it and its height animates.
-    Behavior on y {
-        NumberAnimation {
-            duration: 180
-            easing.type: Easing.OutCubic
-        }
-    }
-
-    ParallelAnimation {
-        id: dropdownReveal
-
-        NumberAnimation {
-            target: panel
-            property: "opacity"
-            from: 0
-            to: 1
-            duration: 270
-            easing.type: Easing.OutCubic
-        }
-
-        NumberAnimation {
-            target: panel
-            property: "y"
-            from: panel.panelY + panel.slideOffset
-            to: panel.panelY
-            duration: 270
-            easing.type: Easing.OutCubic
-        }
-    }
 
     ListView {
         id: resultsList

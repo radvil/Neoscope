@@ -171,7 +171,6 @@ Window {
         root.pal = backend.currentPalette()
         root.searchPosition = backend.searchPosition()
         root.maxVisibleRows = backend.maxVisibleRows()
-        root.detailGeneration += 1
         root.syncDetailItem()
         root.syncSearchbarItem()
     }
@@ -267,6 +266,19 @@ Window {
         if (root.suppressTextEdit)
             return
         if (root.commandMode) {
+            if (text.trimStart().startsWith("/")) {
+                const switched = backend.commandModeForQuery(text)
+                if (switched && switched.active) {
+                    root.commandPrefix = switched.prefix || ""
+                    root.commandIcon = switched.icon || ""
+                    root.suppressTextEdit = true
+                    searchPanel.text = switched.remainder || ""
+                    searchPanel.cursorPosition = searchPanel.text.length
+                    root.suppressTextEdit = false
+                    root.requestResults(root.commandPrefix + searchPanel.text, false)
+                    return
+                }
+            }
             root.requestResults(root.commandPrefix + text, false)
             return
         }
@@ -330,7 +342,8 @@ Window {
     // asynchronously and keep the selection index (clamped), overlay
     // stays open. Applied in onSearchResultsReady on arrival.
     function refreshResultsPreservingSelection() {
-        root.requestResults(searchPanel.text, true)
+        const q = root.commandMode ? (root.commandPrefix + searchPanel.text) : searchPanel.text
+        root.requestResults(q, true)
     }
 
     // === Keyboard ===
@@ -384,6 +397,7 @@ Window {
     Connections {
         target: backend
         function onPaletteChanged() {
+            root.detailGeneration += 1
             root.refreshTheme()
         }
         function onVisibilityChanged(vis) {
@@ -391,12 +405,10 @@ Window {
             if (vis) {
                 root.refreshTheme()
                 root.resetToEmpty()
-                content.opacity = 0
-                content.scale = 0.97
-                entranceAnim.restart()
+                content.opacity = 1
+                content.scale = 1.0
                 searchPanel.forceInputFocus()
             } else {
-                hideDebounce.stop()
                 root.resetToEmpty()
             }
         }
@@ -469,49 +481,12 @@ Window {
         }
     }
 
-    // Auto-hide when the overlay loses focus.
-    Timer {
-        id: hideDebounce
-        interval: 100
-        repeat: false
-        onTriggered: {
-            if (!root.active && root.visible) {
-                root.visible = false
-                root.resetToEmpty()
-                backend.notifyHidden()
-            }
-        }
-    }
-
+    // Auto-hide immediately when the overlay loses focus (no hide debounce).
     onActiveChanged: {
         if (!active && visible) {
-            hideDebounce.restart()
-        } else {
-            hideDebounce.stop()
-        }
-    }
-
-    // === Entrance motion ===
-    // Quick fade + slight scale-up from the anchor edge.
-    ParallelAnimation {
-        id: entranceAnim
-
-        NumberAnimation {
-            target: content
-            property: "opacity"
-            from: 0
-            to: 1
-            duration: 160
-            easing.type: Easing.OutCubic
-        }
-
-        NumberAnimation {
-            target: content
-            property: "scale"
-            from: 0.97
-            to: 1.0
-            duration: 220
-            easing.type: Easing.OutCubic
+            root.visible = false
+            root.resetToEmpty()
+            backend.notifyHidden()
         }
     }
 
@@ -550,7 +525,7 @@ Window {
             height: root.searchHeight
             active: !!(root.searchbarSlot && root.searchbarSlot.source)
             source: active ? root.searchbarSlot.source + "?reload=" + root.detailGeneration : ""
-            asynchronous: false
+            asynchronous: true
             visible: status === Loader.Ready && item !== null
 
             onLoaded: root.syncSearchbarItem()
@@ -592,7 +567,7 @@ Window {
             height: item ? item.implicitHeight : 0
             active: !!(root.detailSlot && root.detailSlot.source)
             source: active ? root.detailSlot.source + "?reload=" + root.detailGeneration : ""
-            asynchronous: false
+            asynchronous: true
             visible: status === Loader.Ready && item !== null
 
             onLoaded: root.syncDetailItem()

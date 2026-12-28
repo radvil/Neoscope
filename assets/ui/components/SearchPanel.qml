@@ -58,8 +58,6 @@ Item {
             : (queryInput.activeFocus ? Theme.accentColor : Theme.borderColor)
         opacity: (root.decorationBorder === "none" || root.decorationSuppressed) ? 0 : 1
         visible: opacity > 0
-        Behavior on opacity { NumberAnimation { duration: 450; easing.type: Easing.OutCubic } }
-        Behavior on color { ColorAnimation { duration: 150; easing.type: Easing.OutCubic } }
     }
 
     Rectangle {
@@ -70,20 +68,6 @@ Item {
         color: Theme.fieldBg
         border.color: "transparent"
         border.width: 0
-
-        Behavior on border.color {
-            ColorAnimation {
-                duration: 150
-                easing.type: Easing.OutCubic
-            }
-        }
-
-        Behavior on border.width {
-            NumberAnimation {
-                duration: 150
-                easing.type: Easing.OutCubic
-            }
-        }
 
         RowLayout {
             anchors.fill: parent
@@ -102,20 +86,6 @@ Item {
                     font.pixelSize: Math.round(56 * Theme.uiScale)
                     opacity: root.searchBarIcon === "" ? 1 : 0
                     visible: opacity > 0
-
-                    Behavior on color {
-                        ColorAnimation {
-                            duration: 150
-                            easing.type: Easing.OutCubic
-                        }
-                    }
-
-                    Behavior on opacity {
-                        NumberAnimation {
-                            duration: 150
-                            easing.type: Easing.OutCubic
-                        }
-                    }
                 }
 
                 Image {
@@ -124,7 +94,7 @@ Item {
                     height: Math.round(44 * Theme.uiScale)
                     source: root.searchBarIcon !== ""
                         ? "image://theme/" + encodeURIComponent(root.searchBarIcon) : ""
-                    asynchronous: false
+                    asynchronous: true
                     opacity: status === Image.Ready ? 1 : 0
                     visible: opacity > 0
 

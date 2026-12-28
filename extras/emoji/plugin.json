@@ -4,7 +4,7 @@
   "version": "1.0.0",
   "api": 4,
   "enabled": true,
-  "description": "Search emoji by name: emoji fire, emoji thumbs up, or :rocket:. Enter copies the emoji, Alt+Enter copies its :shortcode:. Index is built from compiled Unicode data at startup — no network, no runtime data files.",
+  "description": "Search emoji by name: /emoji fire, /emo fire, emoji fire, or :rocket:. Enter copies the emoji, Alt+Enter copies its :shortcode:. Index is built from compiled Unicode data at startup — no network, no runtime data files.",
   "icon": "emoji.svg",
   "searchBarIcon": "emoji.svg",
   "showWhen": "always",
