@@ -76,9 +76,25 @@ cargo build --manifest-path rs/Cargo.toml --release -p neoscope -p neoscope-gui
 
 ## Usage
 
+Run manually:
+
 ```bash
 neoscope daemon
 neoscope-gui
+```
+
+Or install/enable the user service (installed by `install.sh`):
+
+```bash
+systemctl --user daemon-reload
+systemctl --user enable --now neoscope.service
+```
+
+Check status/logs:
+
+```bash
+systemctl --user status neoscope.service
+journalctl --user -u neoscope.service -f
 ```
 
 Useful CLI commands:
@@ -135,6 +151,14 @@ Each plugin folder should contain `plugin.json` (and the executable named by `ex
 | `youtube` | `/yt ...` | YouTube search |
 
 ## Uninstall
+
+If you enabled the systemd user service:
+
+```bash
+systemctl --user disable --now neoscope.service
+rm -f ~/.config/systemd/user/neoscope.service
+systemctl --user daemon-reload
+```
 
 Remove installed binaries and bundled data:
 

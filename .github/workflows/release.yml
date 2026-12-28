@@ -49,13 +49,14 @@ jobs:
       - name: Package release tarball and checksum
         run: |
           staging="neoscope-${VERSION}-linux-x86_64"
-          mkdir -p "$staging/bin" "$staging/lib/neoscope" "$staging/share/neoscope/ui" "$staging/share/neoscope/colorschemes" "$staging/share/neoscope/extras"
+          mkdir -p "$staging/bin" "$staging/lib/neoscope" "$staging/share/neoscope/ui" "$staging/share/neoscope/colorschemes" "$staging/share/neoscope/extras" "$staging/share/neoscope/systemd/user"
           install -m 0755 rs/target/release/neoscope "$staging/lib/neoscope/neoscope"
           install -m 0755 rs/target/release/neoscope-gui "$staging/lib/neoscope/neoscope-gui"
           cp -R assets/ui/. "$staging/share/neoscope/ui/"
           cp -R assets/colorschemes/. "$staging/share/neoscope/colorschemes/"
           cp assets/config.json "$staging/share/neoscope/config.json"
           cp -R extras/. "$staging/share/neoscope/extras/"
+          cp -R assets/systemd/user/. "$staging/share/neoscope/systemd/user/"
           for bin in calculator google youtube emoji converter window audio theme commandline qmlslot-demo color tmux clipboard; do
             if [ -f "rs/target/release/$bin" ]; then
               for dir in "$staging"/share/neoscope/extras/*/; do
