@@ -146,7 +146,7 @@ impl Config {
 }
 
 /// Python `bool(value)` truthiness for JSON values.
-fn python_truthy(value: &Value) -> bool {
+pub(crate) fn python_truthy(value: &Value) -> bool {
     match value {
         Value::Null => false,
         Value::Bool(b) => *b,
