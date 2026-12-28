@@ -5,10 +5,54 @@ use neoscope_core::palette::{
     read_kde_palette,
 };
 use serde_json::{json, Map, Value};
+use std::io::IsTerminal;
+
+fn color_enabled_stdout() -> bool {
+    std::io::stdout().is_terminal() && std::env::var_os("NO_COLOR").is_none()
+}
+
+fn color_enabled_stderr() -> bool {
+    std::io::stderr().is_terminal() && std::env::var_os("NO_COLOR").is_none()
+}
+
+fn style(text: &str, code: &str, enabled: bool) -> String {
+    if enabled {
+        format!("\x1b[{code}m{text}\x1b[0m")
+    } else {
+        text.to_string()
+    }
+}
+
+fn dim(text: &str, enabled: bool) -> String {
+    style(text, "2", enabled)
+}
+
+fn warn_label(enabled: bool) -> String {
+    style("WARN", "1;33", enabled)
+}
+
+fn info_label(enabled: bool) -> String {
+    style("INFO", "1;36", enabled)
+}
+
+fn error_label(enabled: bool) -> String {
+    style("error", "1;31", enabled)
+}
+
+fn print_warn(msg: &str) {
+    let enabled = color_enabled_stderr();
+    eprintln!("{}: {msg}", warn_label(enabled));
+}
+
+fn print_info(msg: &str) {
+    let enabled = color_enabled_stderr();
+    eprintln!("{}: {msg}", info_label(enabled));
+}
 
 fn main() {
     if let Err(err) = run() {
-        eprintln!("error: {err}");
+        let enabled = color_enabled_stderr();
+        eprintln!("{}: {err}", error_label(enabled));
         std::process::exit(1);
     }
 }
@@ -66,8 +110,8 @@ fn run() -> Result<(), String> {
             print_response(&resp, json_out);
         }
         [cmd] if cmd == "clear-cache" => {
-            eprintln!(
-                "Warning: clear-cache will wipe plugin caches (including clipboard history) and rebuild the app index."
+            print_warn(
+                "clear-cache will wipe plugin caches (including clipboard history) and rebuild the app index.",
             );
             let confirmed = if yes {
                 true
@@ -83,6 +127,7 @@ fn run() -> Result<(), String> {
                 answer == "y" || answer == "Y" || answer == "yes" || answer == "YES"
             };
             if !confirmed {
+                print_info("clear-cache cancelled.");
                 let resp = json!({"ok": false, "cancelled": true});
                 print_response(&resp, json_out);
                 return Ok(());
@@ -404,10 +449,11 @@ fn print_response(resp: &Value, _json_out: bool) {
 
 fn usage_error(args: &[String]) -> String {
     let cmd = args.first().map(String::as_str).unwrap_or("");
+    let hint = dim("Run `neoscope --help` for usage.", color_enabled_stderr());
     if cmd.is_empty() {
-        "missing command. Run `neoscope --help` for usage.".to_string()
+        format!("missing command. {hint}")
     } else {
-        format!("unknown command '{cmd}'. Run `neoscope --help` for usage.")
+        format!("unknown command '{cmd}'. {hint}")
     }
 }
 
@@ -561,6 +607,7 @@ fn print_summary(
     schemes: &std::collections::BTreeMap<String, neoscope_core::palette::Palette>,
 ) {
     let s = summary_json(cfg, schemes);
+    let color = color_enabled_stdout();
     println!("{} (Rust rewrite)", neoscope_core::PROGRAM_NAME);
     println!(
         "config: followSystem={} activeColorscheme={} bufferTimeoutMs={} searchDebounceMs={} maxResults={} maxVisibleRows={} searchPosition={} plugins={} extraKeys={}",
@@ -575,23 +622,41 @@ fn print_summary(
         cfg.plugins.len(),
         cfg.extra.len(),
     );
-    println!("plugin api {}", neoscope_plugin_sdk::API_VERSION);
+    println!(
+        "{}",
+        dim(
+            &format!("plugin api {}", neoscope_plugin_sdk::API_VERSION),
+            color
+        )
+    );
     let names = s["colorschemes"].as_array().cloned().unwrap_or_default();
     let names: Vec<String> = names
         .into_iter()
         .filter_map(|v| v.as_str().map(ToOwned::to_owned))
         .collect();
-    println!("colorschemes=[{}]", names.join(","));
+    println!(
+        "{}",
+        dim(&format!("colorschemes=[{}]", names.join(",")), color)
+    );
     let p = &s["palette"];
     println!(
-        "palette: name={} bg={} surface={} fg={} muted={} accent={} border={}",
-        p["name"].as_str().unwrap_or(""),
-        p["bg"].as_str().unwrap_or(""),
-        p["surface"].as_str().unwrap_or(""),
-        p["fg"].as_str().unwrap_or(""),
-        p["muted"].as_str().unwrap_or(""),
-        p["accent"].as_str().unwrap_or(""),
-        p["border"].as_str().unwrap_or(""),
+        "{}",
+        dim(
+            &format!(
+                "palette: name={} bg={} surface={} fg={} muted={} accent={} border={}",
+                p["name"].as_str().unwrap_or(""),
+                p["bg"].as_str().unwrap_or(""),
+                p["surface"].as_str().unwrap_or(""),
+                p["fg"].as_str().unwrap_or(""),
+                p["muted"].as_str().unwrap_or(""),
+                p["accent"].as_str().unwrap_or(""),
+                p["border"].as_str().unwrap_or(""),
+            ),
+            color
+        )
     );
-    println!("apps={}", s["apps"].as_u64().unwrap_or(0));
+    println!(
+        "{}",
+        dim(&format!("apps={}", s["apps"].as_u64().unwrap_or(0)), color)
+    );
 }
