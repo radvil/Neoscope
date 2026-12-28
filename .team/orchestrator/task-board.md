@@ -4,18 +4,17 @@
 
 ## Active Task
 
-- **Branch:** `p7-ux-t1/searchbar-slot`
-- **Goal:** UX follow-up — support plugin searchbar QML slot in Rust GUI (smallest possible).
-- **Scope:** Allow Rust GUI to load/display a plugin-provided searchbar QML slot (e.g. google rainbow) when active result/plugin provides it. Reuse manifest/plugin dir metadata; smallest possible QML/C++ changes (P6/P7 exception). Keep safe fallback when slot missing/broken.
-- **Acceptance criteria:** `cargo fmt --check`/`clippy -D warnings` pass. Manual owner check (temp runtime/extras): google result shows its searchbar slot visual (rainbow frame) without crash; normal results unaffected. `src/` unchanged except smallest possible QML if required.
+- **Branch:** `p7-extra-clipboard/clipboard-plugin`
+- **Goal:** P7 extra (last) — port `clipboard` history plugin as Rust extra plugin (cliphist list/copy; safe actions).
+- **Scope:** New Rust plugin crate + `extras/clipboard/plugin.json` implementing v4 JSONL `init/search/activate/action/shutdown/clear_cache`. Triggers `clip`/`cp` (and filter). List recent text entries via `cliphist list` (skip binary). Enter copies decoded entry to clipboard; Alt+Enter copies preview. Ctrl+D delete action deletes one entry (real action - must NOT be tested on real history). clear_cache maps to `cliphist wipe` (real destructive action - must NOT be tested). Dormant when cliphist missing.
+- **Acceptance criteria:** `cargo fmt --check`/`clippy -D warnings` pass. Manual owner check (temp runtime/extras): `clip` lists entries (or empty) with no crash; filter works; copy preview/entry only if owner chooses. **DO NOT** test delete/wipe/clear_cache on real clipboard history. `src/` unchanged; no unit tests.
 - **Unit tests:** not required
-- **Out of scope:** full detail/row slot system parity, plugin slot authoring API beyond existing files, clipboard extra.
+- **Out of scope:** clipboard watcher, image/binary entries, real wipe/delete testing, P9.
 
 ## Backlog
 
 1. UX follow-up: remaining plugin result ranking/noise rules.
-2. P7 extra: `clipboard` plugin (last, per owner order).
-3. P9: switchover (owner approval required).
+2. P9: switchover (owner approval required).
 
 ## Known Flakes
 
