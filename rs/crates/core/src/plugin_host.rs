@@ -143,6 +143,11 @@ impl PluginProcess {
         self.wait_exit(timeout)
     }
 
+    /// Whether the plugin process is still running (reaps it if exited).
+    pub fn is_running(&mut self) -> bool {
+        matches!(self.child.try_wait(), Ok(None))
+    }
+
     /// Send a request and wait for a matching response.
     pub fn call(
         &mut self,
