@@ -18,6 +18,34 @@ use crate::config::Config;
 use crate::plugin_host::{self, PluginProcess};
 use crate::plugins::{self, DiscoveredPlugin};
 
+const MAX_IPC_REQUEST_BYTES: usize = 1024 * 1024;
+
+fn read_line_bounded<R: BufRead>(reader: &mut R, max_bytes: usize) -> std::io::Result<String> {
+    let mut buf = Vec::new();
+    loop {
+        let available = reader.fill_buf()?;
+        if available.is_empty() {
+            break;
+        }
+        let (take, found_newline) = match available.iter().position(|&b| b == b'\n') {
+            Some(pos) => (pos + 1, true),
+            None => (available.len(), false),
+        };
+        if buf.len() + take > max_bytes {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                "line too long",
+            ));
+        }
+        buf.extend_from_slice(&available[..take]);
+        reader.consume(take);
+        if found_newline {
+            break;
+        }
+    }
+    String::from_utf8(buf).map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))
+}
+
 /// Send one IPC request and return parsed response.
 pub fn send_request(socket: &Path, msg: &Value) -> Result<Value, String> {
     let mut stream = UnixStream::connect(socket)
@@ -29,9 +57,7 @@ pub fn send_request(socket: &Path, msg: &Value) -> Result<Value, String> {
         .and_then(|_| stream.flush())
         .map_err(|e| format!("write failed: {e}"))?;
     let mut reader = BufReader::new(stream);
-    let mut resp_line = String::new();
-    reader
-        .read_line(&mut resp_line)
+    let resp_line = read_line_bounded(&mut reader, MAX_IPC_REQUEST_BYTES)
         .map_err(|e| format!("read failed: {e}"))?;
     if resp_line.trim().is_empty() {
         return Err("empty response".to_string());
@@ -1168,8 +1194,7 @@ fn handle_conn(mut conn: UnixStream, state: &Arc<Mutex<DaemonState>>) -> Result<
     // out here (error propagated, connection dropped by caller thread)
     // without holding the lock or blocking other connections.
     let mut reader = BufReader::new(conn.try_clone().map_err(|e| e.to_string())?);
-    let mut line = String::new();
-    reader.read_line(&mut line).map_err(|e| e.to_string())?;
+    let line = read_line_bounded(&mut reader, MAX_IPC_REQUEST_BYTES).map_err(|e| e.to_string())?;
     let msg: Value = serde_json::from_str(line.trim()).unwrap_or_else(|_| json!({}));
     // Command execution stays serialized by the mutex (shared state and
     // plugin sessions are not safe to drive concurrently).
