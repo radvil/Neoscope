@@ -7,11 +7,20 @@ use std::time::{Duration, Instant};
 use neoscope_plugin_sdk::{decode_line, encode_line, Request, Response};
 use serde_json::{json, Value};
 
+/// How long a currency search waits for the initial rates fetch to land
+/// before answering empty. Bounded under the daemon's 3s plugin timeout;
+/// the background fetch continues afterwards, so the next search succeeds.
+const RATES_WAIT_BUDGET: Duration = Duration::from_millis(2000);
+
 #[derive(Clone, Default)]
 struct RatesState {
     rates: BTreeMap<String, f64>,
     fetched_at: Option<Instant>,
     started: bool,
+    /// A fetch attempt is currently running (background thread).
+    fetching: bool,
+    /// At least one fetch attempt has completed (success or failure).
+    attempted: bool,
     rates_url: String,
 }
 
@@ -185,18 +194,53 @@ fn currency_enabled(state: &State) -> bool {
 
 fn rates_loop(rates: Arc<Mutex<RatesState>>, url: String, refresh_secs: f64) {
     loop {
-        match fetch_rates(&url) {
-            Ok(map) => {
-                if let Ok(mut st) = rates.lock() {
-                    st.rates = map;
-                    st.fetched_at = Some(Instant::now());
-                }
-                std::thread::sleep(Duration::from_secs(refresh_secs as u64));
-            }
-            Err(_) => {
-                std::thread::sleep(Duration::from_secs(300));
+        if let Ok(mut st) = rates.lock() {
+            st.fetching = true;
+        }
+        let result = fetch_rates(&url);
+        let succeeded = result.is_ok();
+        if let Ok(mut st) = rates.lock() {
+            st.fetching = false;
+            st.attempted = true;
+            if let Ok(map) = result {
+                st.rates = map;
+                st.fetched_at = Some(Instant::now());
             }
         }
+        if succeeded {
+            std::thread::sleep(Duration::from_secs(refresh_secs as u64));
+        } else {
+            std::thread::sleep(Duration::from_secs(300));
+        }
+    }
+}
+
+/// Wait (bounded by `RATES_WAIT_BUDGET`) for the initial rates fetch to
+/// land. Returns early when rates are present, when an attempt has
+/// finished without rates (failure — don't burn the budget), or when the
+/// budget expires with a fetch still in flight (the background thread
+/// keeps going; a later search will see the rates).
+fn wait_for_rates(state: &State) {
+    let started = Instant::now();
+    loop {
+        match state.rates.lock() {
+            Ok(st) => {
+                if !st.rates.is_empty() {
+                    return;
+                }
+                // Last attempt finished and none is running: don't wait.
+                // (Before the first attempt lands, `attempted` is false
+                // and we keep waiting for the in-flight fetch.)
+                if st.attempted && !st.fetching {
+                    return;
+                }
+            }
+            Err(_) => return,
+        }
+        if started.elapsed() >= RATES_WAIT_BUDGET {
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(25));
     }
 }
 
@@ -661,6 +705,7 @@ fn currency_result(query: &str, state: &State) -> Option<Value> {
     }
 
     ensure_rates(state);
+    wait_for_rates(state);
     let (rates, fetched_at) = {
         let st = state.rates.lock().ok()?;
         (st.rates.clone(), st.fetched_at)
