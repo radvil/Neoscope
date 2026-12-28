@@ -19,6 +19,7 @@ public:
     Q_INVOKABLE QVariantMap currentPalette() const;
     Q_INVOKABLE QVariantMap uiSlotForResult(const QVariantMap &result, const QString &slot) const;
     Q_INVOKABLE QVariantList search(const QString &text) const;
+    Q_INVOKABLE bool timingEnabled() const;
     Q_INVOKABLE void searchAsync(const QString &text, bool preserveSelection);
     Q_INVOKABLE void cancelSearches();
     Q_INVOKABLE QVariantMap commandModeForQuery(const QString &text) const;
@@ -35,6 +36,7 @@ Q_SIGNALS:
     void searchResultsReady(const QVariantList &results, bool preserveSelection, bool appsStage);
 
 private:
+    static bool timingLoggingEnabled();
     static QVariantList searchBlocking(const QString &text, bool appsOnly);
     void runSearchStage(quint64 generation, const QString &text, bool preserveSelection, bool appsOnly);
 

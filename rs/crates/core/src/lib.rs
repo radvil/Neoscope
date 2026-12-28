@@ -20,6 +20,8 @@ pub mod paths;
 pub mod plugin_host;
 /// Plugin manifest discovery/validation.
 pub mod plugins;
+/// Debug-gated timing logs (`NEO_SCOPE_DEBUG_TIMING`).
+pub mod timing;
 
 /// Display/program name shared by the daemon and CLI.
 pub const PROGRAM_NAME: &str = "neoscope";

@@ -7,6 +7,7 @@
 #include <QJsonObject>
 #include <QQmlContext>
 #include <QtConcurrent>
+#include <chrono>
 #include <QTimer>
 #include <QThreadPool>
 
@@ -164,8 +165,25 @@ QVariantMap GuiBackend::uiSlotForResult(const QVariantMap &result, const QString
     return out;
 }
 
+bool GuiBackend::timingLoggingEnabled()
+{
+    // NEO_SCOPE_DEBUG_TIMING=1/true/yes (read once per process).
+    static const bool enabled = []() {
+        const QString v = qEnvironmentVariable("NEO_SCOPE_DEBUG_TIMING").trimmed().toLower();
+        return v == QStringLiteral("1") || v == QStringLiteral("true")
+            || v == QStringLiteral("yes");
+    }();
+    return enabled;
+}
+
+bool GuiBackend::timingEnabled() const
+{
+    return timingLoggingEnabled();
+}
+
 QVariantList GuiBackend::searchBlocking(const QString &text, bool appsOnly)
 {
+    const auto started = std::chrono::steady_clock::now();
     const QByteArray q = text.toUtf8();
     char *json = appsOnly ? neoscope_gui_search_apps_only(q.constData())
                           : neoscope_gui_search(q.constData());
@@ -179,7 +197,17 @@ QVariantList GuiBackend::searchBlocking(const QString &text, bool appsOnly)
     if (!doc.isArray()) {
         return {};
     }
-    return doc.array().toVariantList();
+    const QVariantList results = doc.array().toVariantList();
+    if (timingLoggingEnabled()) {
+        const double ms = std::chrono::duration<double, std::milli>(
+                              std::chrono::steady_clock::now() - started)
+                              .count();
+        qInfo() << QStringLiteral("[timing] gui search appsOnly=%1 elapsed=%2ms results=%3")
+                       .arg(appsOnly)
+                       .arg(ms, 0, 'f', 2)
+                       .arg(results.size());
+    }
+    return results;
 }
 
 QVariantList GuiBackend::search(const QString &text) const

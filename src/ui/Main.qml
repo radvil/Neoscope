@@ -82,6 +82,8 @@ Window {
     // Set by query injection with submit: launch result 0 as soon as the
     // (async) search for the injected text lands.
     property bool pendingSubmit: false
+    // Debug timing logs (NEO_SCOPE_DEBUG_TIMING env, off by default).
+    readonly property bool timingEnabled: backend.timingEnabled()
 
     readonly property int panelBaseY: searchPanel.y + searchPanel.height + listGap
     readonly property int resultsY: listAbove ? searchY - listGap - activeListHeight : panelBaseY
@@ -219,6 +221,13 @@ Window {
     }
 
     function handleSearchTextEdited(text) {
+        const startedMs = root.timingEnabled ? Date.now() : 0
+        root.handleSearchTextEditedImpl(text)
+        if (root.timingEnabled)
+            console.info("[timing] gui typing handled ms=" + (Date.now() - startedMs).toFixed(2) + " len=" + text.length)
+    }
+
+    function handleSearchTextEditedImpl(text) {
         if (root.suppressTextEdit)
             return
         if (root.commandMode) {
@@ -373,8 +382,11 @@ Window {
         // Non-preserve: existing syncResults semantics (selection reset).
         // Preserve: clamped selection kept (post-action refresh).
         function onSearchResultsReady(nextResults, preserveSelection, appsStage) {
+            const startedMs = root.timingEnabled ? Date.now() : 0
             if (appsStage) {
                 root.syncResults(nextResults)
+                if (root.timingEnabled)
+                    console.info("[timing] gui results applied (apps) ms=" + (Date.now() - startedMs).toFixed(2) + " results=" + nextResults.length)
                 return
             }
             if (preserveSelection) {
@@ -398,6 +410,8 @@ Window {
                     backend.launchResult(nextResults[0], false)
                 }
             }
+            if (root.timingEnabled)
+                console.info("[timing] gui results applied (full) ms=" + (Date.now() - startedMs).toFixed(2) + " results=" + nextResults.length)
         }
     }
 
