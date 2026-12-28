@@ -21,6 +21,7 @@ char *neoscope_gui_command_mode_json(const char *query);
 bool neoscope_gui_launch(const char *exec, bool terminal);
 bool neoscope_gui_activate(const char *plugin, const char *payload_json, bool secondary);
 bool neoscope_gui_action(const char *plugin, const char *action, const char *payload_json);
+char *neoscope_gui_keybinding_action(const char *plugin, const char *combo);
 void neoscope_gui_free_string(char *s);
 }
 
@@ -175,9 +176,19 @@ QVariantMap GuiBackend::commandModeForQuery(const QString &text) const
 
 QString GuiBackend::keybindingAction(const QVariantMap &result, const QString &combo) const
 {
-    Q_UNUSED(result);
-    Q_UNUSED(combo);
-    return QString();
+    const QString plugin = result.value(QStringLiteral("plugin")).toString().trimmed();
+    if (plugin.isEmpty() || combo.trimmed().isEmpty()) {
+        return QString();
+    }
+    const QByteArray pluginBytes = plugin.toUtf8();
+    const QByteArray comboBytes = combo.toUtf8();
+    char *json = neoscope_gui_keybinding_action(pluginBytes.constData(), comboBytes.constData());
+    if (json == nullptr) {
+        return QString();
+    }
+    const QString out = QString::fromUtf8(json);
+    neoscope_gui_free_string(json);
+    return out.trimmed();
 }
 
 bool GuiBackend::activateAction(const QVariantMap &result, const QString &action) const

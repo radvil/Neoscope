@@ -309,6 +309,54 @@ pub extern "C" fn neoscope_gui_action(
 }
 
 #[no_mangle]
+pub extern "C" fn neoscope_gui_keybinding_action(
+    plugin: *const c_char,
+    combo: *const c_char,
+) -> *mut c_char {
+    let plugin = unsafe {
+        if plugin.is_null() {
+            ""
+        } else {
+            CStr::from_ptr(plugin).to_str().unwrap_or("")
+        }
+    };
+    let combo = unsafe {
+        if combo.is_null() {
+            ""
+        } else {
+            CStr::from_ptr(combo).to_str().unwrap_or("")
+        }
+    }
+    .trim()
+    .to_string();
+    if plugin.is_empty() || combo.is_empty() {
+        return cstring(String::new());
+    }
+    let config = Config::load();
+    let discovered = neoscope_core::plugins::discover_plugins(&config);
+    let Some(p) = discovered.into_iter().find(|p| p.manifest.id == plugin) else {
+        return cstring(String::new());
+    };
+    let action = p
+        .manifest
+        .raw
+        .get("keybindings")
+        .and_then(|v| v.as_object())
+        .and_then(|m| {
+            m.iter().find_map(|(k, v)| {
+                let s = v.as_str()?.trim();
+                if s.eq_ignore_ascii_case(&combo) {
+                    Some(k.clone())
+                } else {
+                    None
+                }
+            })
+        })
+        .unwrap_or_default();
+    cstring(action)
+}
+
+#[no_mangle]
 pub extern "C" fn neoscope_gui_free_string(s: *mut c_char) {
     if s.is_null() {
         return;

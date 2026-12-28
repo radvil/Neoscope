@@ -380,6 +380,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "neoscope-plugin-commandline"
+version = "0.1.0"
+dependencies = [
+ "neoscope-core",
+ "neoscope-plugin-sdk",
+ "serde_json",
+]
+
+[[package]]
 name = "neoscope-plugin-converter"
 version = "0.1.0"
 dependencies = [

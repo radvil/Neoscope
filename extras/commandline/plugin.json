@@ -1,0 +1,15 @@
+{
+  "id": "commandline",
+  "name": "Command Line",
+  "version": "1.0.0",
+  "api": 4,
+  "enabled": true,
+  "description": "Run registered commands only: /cmd [filter]. Defaults: Reboot, Power Off, Lock Screen (dangerous: two-step Enter confirmation), Clear Cache (all plugin caches + app index rebuild), Switch to Dark/Light Mode. No arbitrary shell.",
+  "icon": "commandline.svg",
+  "searchBarIcon": "commandline.svg",
+  "showWhen": "always",
+  "exec": "commandline",
+  "commandPrefixes": ["/cmd ", "/cmd:"],
+  "keybindings": { "confirm": "Return" },
+  "options": {}
+}

@@ -12,6 +12,7 @@ members = [
     "plugins/window",
     "plugins/audio",
     "plugins/theme",
+    "plugins/commandline",
 ]
 resolver = "2"
 
