@@ -1,0 +1,100 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Build and publish release assets
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the tagged commit
+        uses: actions/checkout@v4
+
+      - name: Verify tag matches Cargo version
+        run: |
+          tag_version="${GITHUB_REF_NAME#v}"
+          cargo_version="$(grep -m1 '^version = ' rs/Cargo.toml | cut -d'"' -f2)"
+          if [ "$tag_version" != "$cargo_version" ]; then
+            echo "Tag '$GITHUB_REF_NAME' does not match rs/Cargo.toml version '$cargo_version'" >&2
+            exit 1
+          fi
+          echo "VERSION=$tag_version" >> "$GITHUB_ENV"
+
+      - name: Install Qt6 and build deps
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y qt6-base-dev qt6-declarative-dev qt6-tools-dev qml6-module-qtquick qml6-module-qtquick-controls qml6-module-qtquick-layouts
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Build release binaries
+        run: |
+          cargo build --manifest-path rs/Cargo.toml --release \
+            -p neoscope -p neoscope-gui \
+            -p neoscope-plugin-calculator -p neoscope-plugin-google -p neoscope-plugin-youtube \
+            -p neoscope-plugin-emoji -p neoscope-plugin-converter -p neoscope-plugin-window \
+            -p neoscope-plugin-audio -p neoscope-plugin-theme -p neoscope-plugin-commandline \
+            -p neoscope-plugin-qmlslot-demo -p neoscope-plugin-color -p neoscope-plugin-tmux \
+            -p neoscope-plugin-clipboard
+
+      - name: Package release tarball and checksum
+        run: |
+          staging="neoscope-${VERSION}-linux-x86_64"
+          mkdir -p "$staging/bin" "$staging/lib/neoscope" "$staging/share/neoscope/ui" "$staging/share/neoscope/colorschemes" "$staging/share/neoscope/extras"
+          install -m 0755 rs/target/release/neoscope "$staging/lib/neoscope/neoscope"
+          install -m 0755 rs/target/release/neoscope-gui "$staging/lib/neoscope/neoscope-gui"
+          cp -R src/ui/. "$staging/share/neoscope/ui/"
+          cp -R src/colorschemes/. "$staging/share/neoscope/colorschemes/"
+          cp src/config.json "$staging/share/neoscope/config.json"
+          cp -R extras/. "$staging/share/neoscope/extras/"
+          for bin in calculator google youtube emoji converter window audio theme commandline qmlslot-demo color tmux clipboard; do
+            if [ -f "rs/target/release/$bin" ]; then
+              for dir in "$staging"/share/neoscope/extras/*/; do
+                id="$(basename "$dir")"
+                if [ "$id" = "$bin" ]; then install -m 0755 "rs/target/release/$bin" "$dir/$bin"; fi
+              done
+            fi
+          done
+          cat > "$staging/bin/neoscope" <<'WRAP'
+          #!/usr/bin/env bash
+          set -euo pipefail
+          ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+          export NEO_SCOPE_UI_DIR="${NEO_SCOPE_UI_DIR:-$ROOT/share/neoscope/ui}"
+          export NEO_SCOPE_DIR="${NEO_SCOPE_DIR:-$ROOT/share/neoscope}"
+          export NEO_SCOPE_EXTRAS_DIR="${NEO_SCOPE_EXTRAS_DIR:-$ROOT/share/neoscope/extras}"
+          exec "$ROOT/lib/neoscope/neoscope" "$@"
+          WRAP
+          cat > "$staging/bin/neoscope-gui" <<'WRAP'
+          #!/usr/bin/env bash
+          set -euo pipefail
+          ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+          export NEO_SCOPE_UI_DIR="${NEO_SCOPE_UI_DIR:-$ROOT/share/neoscope/ui}"
+          export NEO_SCOPE_DIR="${NEO_SCOPE_DIR:-$ROOT/share/neoscope}"
+          export NEO_SCOPE_EXTRAS_DIR="${NEO_SCOPE_EXTRAS_DIR:-$ROOT/share/neoscope/extras}"
+          exec "$ROOT/lib/neoscope/neoscope-gui" "$@"
+          WRAP
+          chmod +x "$staging/bin/neoscope" "$staging/bin/neoscope-gui"
+          tar -czf "${staging}.tar.gz" "$staging"
+          sha256sum "${staging}.tar.gz" > "${staging}.tar.gz.sha256"
+          ls -la "${staging}.tar.gz" "${staging}.tar.gz.sha256"
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          assets=(
+            "neoscope-${VERSION}-linux-x86_64.tar.gz"
+            "neoscope-${VERSION}-linux-x86_64.tar.gz.sha256"
+          )
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" "${assets[@]}" --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" "${assets[@]}" --title "Neoscope $GITHUB_REF_NAME" --generate-notes
+          fi
