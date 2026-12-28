@@ -160,25 +160,28 @@ pub extern "C" fn neoscope_gui_command_mode_json(query: *const c_char) -> *mut c
     for p in &plugins {
         for prefix in &p.manifest.command_prefixes {
             let lp = prefix.to_lowercase();
-            if lower.starts_with(&lp) {
-                let last = prefix.chars().last().unwrap_or(' ');
-                if last == ' ' || last == ':' {
-                    let remainder = query[prefix.len()..].to_string();
-                    let icon = if !p.manifest.search_bar_icon.is_empty() {
-                        p.manifest.search_bar_icon.clone()
-                    } else {
-                        p.manifest.icon.clone()
-                    };
-                    return cstring(
-                        json!({
-                            "active": true,
-                            "prefix": prefix,
-                            "icon": icon,
-                            "remainder": remainder,
-                        })
-                        .to_string(),
-                    );
-                }
+            let is_exact = lower == lp;
+            let is_arg_prefix = (lp.ends_with(' ') || lp.ends_with(':')) && lower.starts_with(&lp);
+            if is_exact || is_arg_prefix {
+                let remainder = if is_exact {
+                    String::new()
+                } else {
+                    query[prefix.len()..].to_string()
+                };
+                let icon = if !p.manifest.search_bar_icon.is_empty() {
+                    p.manifest.search_bar_icon.clone()
+                } else {
+                    p.manifest.icon.clone()
+                };
+                return cstring(
+                    json!({
+                        "active": true,
+                        "prefix": prefix,
+                        "icon": icon,
+                        "remainder": remainder,
+                    })
+                    .to_string(),
+                );
             }
         }
     }

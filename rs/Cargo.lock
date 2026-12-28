@@ -446,6 +446,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "neoscope-plugin-tmux"
+version = "0.1.0"
+dependencies = [
+ "neoscope-plugin-sdk",
+ "serde_json",
+]
+
+[[package]]
 name = "neoscope-plugin-window"
 version = "0.1.0"
 dependencies = [

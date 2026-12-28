@@ -1,0 +1,458 @@
+use std::io::{self, BufRead, Write};
+use std::process::{Command, Stdio};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+use neoscope_plugin_sdk::{decode_line, encode_line, Request, Response};
+use serde_json::{json, Value};
+
+#[derive(Clone, Default)]
+struct Session {
+    name: String,
+    windows: String,
+    attached: bool,
+    activity: String,
+    activity_epoch: f64,
+}
+
+#[derive(Default)]
+struct State {
+    options: Value,
+    cache_at: Option<Instant>,
+    cache: Vec<Session>,
+}
+
+fn main() {
+    let stdin = io::stdin();
+    let mut stdout = io::stdout();
+    let mut state = State::default();
+    for line in stdin.lock().lines() {
+        let line = match line {
+            Ok(l) => l,
+            Err(_) => break,
+        };
+        if line.trim().is_empty() {
+            continue;
+        }
+        let req: Request = match decode_line(&line) {
+            Ok(r) => r,
+            Err(e) => {
+                let _ = writeln!(
+                    stdout,
+                    "{}",
+                    json!({"id":0,"error":{"code":"bad_request","message":e.to_string()}})
+                );
+                let _ = stdout.flush();
+                continue;
+            }
+        };
+        let resp = handle(&req, &mut state);
+        let out = match encode_line(&resp) {
+            Ok(s) => s,
+            Err(_) => continue,
+        };
+        if stdout.write_all(out.as_bytes()).is_err() {
+            break;
+        }
+        if stdout.flush().is_err() {
+            break;
+        }
+        if req.method == "shutdown" {
+            break;
+        }
+    }
+}
+
+fn handle(req: &Request, state: &mut State) -> Response {
+    match req.method.as_str() {
+        "init" => {
+            if let Some(opts) = req.params.get("options") {
+                state.options = opts.clone();
+            }
+            Response::ok(req.id, json!({"ready": true}))
+        }
+        "search" => {
+            let query = req
+                .params
+                .get("query")
+                .and_then(Value::as_str)
+                .unwrap_or("");
+            if let Some(opts) = req.params.get("options") {
+                state.options = opts.clone();
+            }
+            Response::ok(req.id, json!({"items": search(query, state)}))
+        }
+        "activate" => {
+            let payload = req.params.get("payload").cloned().unwrap_or(Value::Null);
+            let secondary = req
+                .params
+                .get("secondary")
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
+            let ok = activate(&payload, secondary);
+            state.cache_at = None;
+            Response::ok(req.id, json!({"ok": ok}))
+        }
+        "action" => {
+            let action = req
+                .params
+                .get("action")
+                .and_then(Value::as_str)
+                .unwrap_or("");
+            let payload = req.params.get("payload").cloned().unwrap_or(Value::Null);
+            if action != "delete" {
+                return Response::ok(req.id, json!({"handled": false}));
+            }
+            let ok = delete_session(&payload);
+            state.cache_at = None;
+            Response::ok(req.id, json!({"handled": ok}))
+        }
+        "shutdown" => Response::ok(req.id, json!({"ok": true})),
+        _ => Response::err(
+            req.id,
+            "unknown_method",
+            format!("unknown method: {}", req.method),
+        ),
+    }
+}
+
+fn extract(query: &str) -> Option<String> {
+    let q = query.trim();
+    let lowered = q.to_lowercase();
+    if matches!(lowered.as_str(), "/tmux" | "/mx" | "tmux" | "mx") {
+        return Some(String::new());
+    }
+    for prefix in [
+        "/tmux ", "/mx ", "/tmux:", "/mx:", "tmux ", "mx ", "tmux:", "mx:",
+    ] {
+        if lowered.starts_with(prefix) {
+            return Some(q[prefix.len()..].trim().to_string());
+        }
+    }
+    None
+}
+
+fn search(query: &str, state: &mut State) -> Vec<Value> {
+    let Some(rest) = extract(query) else {
+        return vec![];
+    };
+    let limit = state
+        .options
+        .get("limit")
+        .and_then(Value::as_u64)
+        .unwrap_or(8)
+        .max(1) as usize;
+    let terms: Vec<String> = rest
+        .to_lowercase()
+        .split_whitespace()
+        .map(|s| s.to_string())
+        .collect();
+    refresh_cache(state);
+    let mut out = Vec::new();
+    for s in &state.cache {
+        let hay = s.name.to_lowercase();
+        if !terms.is_empty() && !terms.iter().all(|t| hay.contains(t)) {
+            continue;
+        }
+        let mut parts = Vec::new();
+        if !s.windows.is_empty() {
+            parts.push(format!("{} windows", s.windows));
+        }
+        if s.attached {
+            parts.push("attached".to_string());
+        }
+        if !s.activity.is_empty() {
+            parts.push(s.activity.clone());
+        }
+        let flags = parts.join(" · ");
+        out.push(json!({
+            "kind": "tmux",
+            "plugin": "tmux",
+            "provider": "tmux",
+            "title": s.name,
+            "subtitle": format!("{flags} · Enter: switch/attach · Alt+Enter: new terminal · Ctrl+D: kill"),
+            "icon": "tmux.svg",
+            "searchBarIcon": "tmux.svg",
+            "uiSlot": "",
+            "badge": if s.attached { "attached" } else { "" },
+            "payload": {
+                "name": s.name,
+                "windows": s.windows,
+                "attached": s.attached,
+                "activity": s.activity
+            },
+            "actions": [{"name":"delete","label":"Kill session"}]
+        }));
+        if out.len() >= limit {
+            break;
+        }
+    }
+    out
+}
+
+fn refresh_cache(state: &mut State) {
+    if let Some(at) = state.cache_at {
+        if at.elapsed() < Duration::from_millis(500) {
+            return;
+        }
+    }
+    let mut sessions = list_sessions();
+    // Most recent activity first.
+    sessions.sort_by(|a, b| {
+        b.activity_epoch
+            .partial_cmp(&a.activity_epoch)
+            .unwrap_or(std::cmp::Ordering::Equal)
+    });
+    state.cache = sessions;
+    state.cache_at = Some(Instant::now());
+}
+
+fn tmux_bin() -> Option<String> {
+    // simple PATH lookup
+    let path = std::env::var_os("PATH")?;
+    for dir in std::env::split_paths(&path) {
+        let c = dir.join("tmux");
+        if c.is_file() {
+            return Some(c.to_string_lossy().to_string());
+        }
+    }
+    None
+}
+
+fn run_tmux(args: &[&str]) -> Option<std::process::Output> {
+    let bin = tmux_bin()?;
+    Command::new(bin)
+        .args(args)
+        .stdin(Stdio::null())
+        .output()
+        .ok()
+}
+
+fn list_sessions() -> Vec<Session> {
+    let Some(out) = run_tmux(&[
+        "list-sessions",
+        "-F",
+        "#{session_name}\t#{session_windows}\t#{session_attached}\t#{session_activity}",
+    ]) else {
+        return vec![];
+    };
+    if !out.status.success() {
+        return vec![];
+    }
+    let text = String::from_utf8_lossy(&out.stdout);
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs_f64())
+        .unwrap_or(0.0);
+    let mut sessions = Vec::new();
+    for line in text.lines() {
+        let parts: Vec<&str> = line.split('\t').collect();
+        if parts.len() < 4 {
+            continue;
+        }
+        let name = parts[0].to_string();
+        let windows = parts[1].to_string();
+        let attached = !parts[2].is_empty() && parts[2] != "0";
+        let activity_epoch: f64 = parts[3].parse().unwrap_or(0.0);
+        let activity = if activity_epoch > 0.0 {
+            format!("last active {}", age(now - activity_epoch))
+        } else {
+            String::new()
+        };
+        sessions.push(Session {
+            name,
+            windows,
+            attached,
+            activity,
+            activity_epoch,
+        });
+    }
+    sessions
+}
+
+fn age(seconds: f64) -> String {
+    let s = seconds.max(0.0) as u64;
+    if s < 60 {
+        return format!("{s}s ago");
+    }
+    if s < 3600 {
+        return format!("{}m ago", s / 60);
+    }
+    if s < 86400 {
+        return format!("{}h ago", s / 3600);
+    }
+    format!("{}d ago", s / 86400)
+}
+
+fn switch_most_recent_client(name: &str) -> bool {
+    let Some(out) = run_tmux(&["list-clients", "-F", "#{client_name}\t#{client_activity}"]) else {
+        return false;
+    };
+    if !out.status.success() {
+        return false;
+    }
+    let text = String::from_utf8_lossy(&out.stdout);
+    let mut best: Option<(f64, String)> = None;
+    for line in text.lines() {
+        let mut it = line.splitn(2, '\t');
+        let tty = it.next().unwrap_or("").trim();
+        let activity = it.next().unwrap_or("0").trim();
+        if tty.is_empty() {
+            continue;
+        }
+        let a: f64 = activity.parse().unwrap_or(0.0);
+        match &best {
+            Some((ba, _)) if *ba >= a => {}
+            _ => best = Some((a, tty.to_string())),
+        }
+    }
+    let Some((_, tty)) = best else {
+        return false;
+    };
+    let Some(out2) = run_tmux(&["switch-client", "-c", &tty, "-t", name]) else {
+        return false;
+    };
+    out2.status.success()
+}
+
+fn terminal_attach_argv(name: &str) -> Option<Vec<String>> {
+    if let Some(kitty) = which("kitty") {
+        return Some(vec![
+            kitty,
+            "tmux".to_string(),
+            "attach".to_string(),
+            "-t".to_string(),
+            name.to_string(),
+        ]);
+    }
+    if let Ok(terminal) = std::env::var("TERMINAL") {
+        let base = shell_split_like(&terminal);
+        if !base.is_empty() {
+            let mut argv = base;
+            argv.extend([
+                "-e".to_string(),
+                "tmux".to_string(),
+                "attach".to_string(),
+                "-t".to_string(),
+                name.to_string(),
+            ]);
+            return Some(argv);
+        }
+    }
+    if let Some(xdg) = which("xdg-terminal-exec") {
+        return Some(vec![
+            xdg,
+            "tmux".to_string(),
+            "attach".to_string(),
+            "-t".to_string(),
+            name.to_string(),
+        ]);
+    }
+    None
+}
+
+fn which(bin: &str) -> Option<String> {
+    let path = std::env::var_os("PATH")?;
+    for dir in std::env::split_paths(&path) {
+        let c = dir.join(bin);
+        if c.is_file() {
+            return Some(c.to_string_lossy().to_string());
+        }
+    }
+    None
+}
+
+fn shell_split_like(s: &str) -> Vec<String> {
+    // minimal split (no shell exec). Handles quotes/spaces.
+    let mut out = Vec::new();
+    let mut cur = String::new();
+    let mut chars = s.chars().peekable();
+    let mut quote: Option<char> = None;
+    while let Some(c) = chars.next() {
+        match quote {
+            Some(q) => {
+                if c == q {
+                    quote = None;
+                } else if c == '\\' && q == '"' {
+                    if let Some(n) = chars.next() {
+                        cur.push(n);
+                    }
+                } else {
+                    cur.push(c);
+                }
+            }
+            None => match c {
+                '\'' | '"' => quote = Some(c),
+                c if c.is_whitespace() => {
+                    if !cur.is_empty() {
+                        out.push(std::mem::take(&mut cur));
+                    }
+                }
+                '\\' => {
+                    if let Some(n) = chars.next() {
+                        cur.push(n);
+                    }
+                }
+                _ => cur.push(c),
+            },
+        }
+    }
+    if !cur.is_empty() {
+        out.push(cur);
+    }
+    out
+}
+
+fn activate(payload: &Value, secondary: bool) -> bool {
+    let name = payload
+        .get("name")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .trim()
+        .to_string();
+    if name.is_empty() {
+        return false;
+    }
+    if tmux_bin().is_none() {
+        return false;
+    }
+    if !secondary && switch_most_recent_client(&name) {
+        return true;
+    }
+    let Some(argv) = terminal_attach_argv(&name) else {
+        return false;
+    };
+    if argv.is_empty() {
+        return false;
+    }
+    Command::new(&argv[0])
+        .args(&argv[1..])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .is_ok()
+}
+
+fn delete_session(payload: &Value) -> bool {
+    let name = payload
+        .get("name")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .trim();
+    if name.is_empty() {
+        return false;
+    }
+    // Refuse attached sessions (could be user's own shell).
+    if let Some(out) = run_tmux(&["list-clients", "-F", "#{client_session}"]) {
+        if out.status.success() {
+            let text = String::from_utf8_lossy(&out.stdout);
+            if text.lines().any(|l| l.trim() == name) {
+                return false;
+            }
+        }
+    }
+    let Some(out) = run_tmux(&["kill-session", "-t", name]) else {
+        return false;
+    };
+    out.status.success()
+}

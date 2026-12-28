@@ -15,6 +15,7 @@ members = [
     "plugins/commandline",
     "plugins/qmlslot-demo",
     "plugins/color",
+    "plugins/tmux",
 ]
 resolver = "2"
 
