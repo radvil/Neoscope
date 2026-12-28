@@ -105,6 +105,25 @@ fn run() -> Result<(), String> {
             );
         }
         [cmd] if cmd == "clear-cache" => {
+            eprintln!(
+                "Warning: clear-cache will wipe plugin caches (including clipboard history) and rebuild the app index."
+            );
+            eprint!("Proceed? [y/N]: ");
+            use std::io::Write as _;
+            let _ = std::io::stderr().flush();
+            let mut line = String::new();
+            std::io::stdin()
+                .read_line(&mut line)
+                .map_err(|e| format!("failed to read confirmation: {e}"))?;
+            let answer = line.trim();
+            if !(answer == "y" || answer == "Y" || answer == "yes" || answer == "YES") {
+                println!(
+                    "{}",
+                    serde_json::to_string(&json!({"ok": false, "cancelled": true}))
+                        .unwrap_or_else(|_| "{\"ok\":false,\"cancelled\":true}".to_string())
+                );
+                return Ok(());
+            }
             match ipc::send_request(
                 &neoscope_core::paths::socket_path(),
                 &json!({"cmd":"clear_cache"}),

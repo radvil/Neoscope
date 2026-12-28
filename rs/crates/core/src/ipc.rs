@@ -673,11 +673,7 @@ impl DaemonState {
                 self.armed_commands.clear();
                 json!({"ok": true, "reloaded": true, "apps": self.apps.len(), "plugins": self.plugins.len()})
             }
-            "clear_cache" => {
-                // No persistent plugin caches yet; rebuild app index.
-                self.apps = apps::load_desktop_apps();
-                json!({"ok": true, "cleared": [], "apps": self.apps.len()})
-            }
+            "clear_cache" => self.clear_caches(),
             "state" => {
                 // Consume-on-read: a flushed injection is reported once.
                 let (injected_text, injected_submit, has_injection) =
@@ -899,14 +895,68 @@ impl DaemonState {
         self.commands.get(name).cloned()
     }
 
+    fn clear_caches(&mut self) -> Value {
+        let mut cleared: Vec<Value> = Vec::new();
+        let plugin_ids: Vec<String> = self
+            .plugins
+            .iter()
+            .filter(|p| p.manifest.enabled && p.manifest.exec.is_some())
+            .map(|p| p.manifest.id.clone())
+            .collect();
+        for plugin_id in plugin_ids {
+            let Some(plugin) = self.plugins.iter().find(|p| p.manifest.id == plugin_id) else {
+                continue;
+            };
+            let Some(exec) = plugin.manifest.exec.clone() else {
+                continue;
+            };
+            let plugin_dir = plugin.dir.clone();
+            let options = plugin
+                .manifest
+                .raw
+                .get("options")
+                .cloned()
+                .unwrap_or_else(|| Value::Object(Default::default()));
+            let section = self
+                .config
+                .plugins
+                .get(&plugin_id)
+                .cloned()
+                .unwrap_or_else(|| Value::Object(Default::default()));
+            let mut proc =
+                match self.take_plugin_proc(&plugin_id, &plugin_dir, &exec, &section, &options) {
+                    Ok(p) => p,
+                    Err(e) => {
+                        cleared.push(json!({"plugin": plugin_id, "ok": false, "error": e}));
+                        continue;
+                    }
+                };
+            match proc.clear_cache(plugin_host::DEFAULT_TIMEOUT) {
+                Ok(result) => {
+                    self.finish_plugin_search_success(&plugin_id, proc);
+                    cleared.push(json!({"plugin": plugin_id, "ok": true, "result": result}));
+                }
+                Err(e) => {
+                    let unsupported = e.contains("unknown_method") || e.contains("unknown method");
+                    if unsupported {
+                        // Plugin has no clear_cache hook; process is healthy.
+                        self.finish_plugin_search_success(&plugin_id, proc);
+                        cleared.push(json!({"plugin": plugin_id, "ok": true, "supported": false}));
+                    } else {
+                        let _ = proc.shutdown(plugin_host::DEFAULT_TIMEOUT);
+                        self.record_plugin_search_failure(&plugin_id);
+                        cleared.push(json!({"plugin": plugin_id, "ok": false, "error": e}));
+                    }
+                }
+            }
+        }
+        self.apps = apps::load_desktop_apps();
+        json!({"ok": true, "cleared": cleared, "apps": self.apps.len()})
+    }
+
     fn execute_command_action(&mut self, action: &CommandAction) -> Result<Value, String> {
         match action {
-            CommandAction::ClearCache => {
-                // Mirror clear_cache IPC: rebuild app index (plugin cache clearing
-                // is handled by plugins themselves / not yet persistent here).
-                self.apps = apps::load_desktop_apps();
-                Ok(json!({"cleared": [], "apps": self.apps.len()}))
-            }
+            CommandAction::ClearCache => Ok(self.clear_caches()),
             CommandAction::Argv(argv) => {
                 spawn_argv(argv)?;
                 Ok(json!({"spawned": true, "argv": argv}))
