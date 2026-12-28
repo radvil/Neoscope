@@ -143,6 +143,9 @@ pub fn load_theme_registry(cfg: &crate::config::Config) -> BTreeMap<String, Pale
         if let Some(wp) = pack.wallpaper {
             p.extra.insert("wallpaper".to_string(), wp);
         }
+        if let Some(se) = pack.side_effects {
+            p.extra.insert("sideEffects".to_string(), se);
+        }
         themes.insert(key, p);
     }
     themes

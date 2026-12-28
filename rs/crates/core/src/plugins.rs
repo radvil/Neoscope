@@ -81,8 +81,10 @@ pub struct ThemePackTheme {
     pub name: String,
     /// Raw color palette object (bg/surface/fg/muted/accent/border/...).
     pub colors: serde_json::Map<String, Value>,
-    /// Optional wallpaper metadata (not executed in P8-T01).
+    /// Optional wallpaper metadata (data only; execution is controlled by caller).
     pub wallpaper: Option<Value>,
+    /// Optional side-effect metadata (wallpaper/nvim reload), data only.
+    pub side_effects: Option<Value>,
 }
 
 /// Discover plugins using default dirs and config.
@@ -212,11 +214,13 @@ pub fn discover_theme_packs_from(
                 continue;
             }
             let wallpaper = obj.get("wallpaper").cloned().filter(|v| !v.is_null());
+            let side_effects = obj.get("sideEffects").cloned().filter(|v| !v.is_null());
             out.push(ThemePackTheme {
                 plugin_id: p.manifest.id.clone(),
                 name: name.to_string(),
                 colors,
                 wallpaper,
+                side_effects,
             });
         }
     }

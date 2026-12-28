@@ -1,0 +1,23 @@
+{
+  "id": "theme-sophia",
+  "name": "Lovi Sophia Theme",
+  "version": "1.0.0",
+  "api": 4,
+  "enabled": true,
+  "description": "Data-only Lovi Sophia theme pack (colors + optional wallpaper/nvim side-effect metadata). Side effects are dry-run by default.",
+  "icon": "preferences-desktop-color",
+  "showWhen": "always",
+  "options": {
+    "nvimReloadCommand": "LoviReload sophia"
+  },
+  "themes": [
+    {
+      "name": "lovi-sophia",
+      "palette": {"bg":"#21283B","surface":"#363A4F","fg":"#EEE0E7","muted":"#5c5f73","accent":"#A6B5D4","border":"#958997"},
+      "sideEffects": {
+        "wallpaper": {"path": "/home/radvil/Pictures/Wallpapers/1440p/wpp-dark-mode.png", "command": ["plasma-apply-wallpaperimage", "{path}"]},
+        "nvimReload": {"command": "LoviReload {variant}", "variant": "sophia"}
+      }
+    }
+  ]
+}
