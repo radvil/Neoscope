@@ -23,6 +23,7 @@
         "border": "#A6BAC3"
       },
       "sideEffects": {
+        "dryRunByDefault": true,
         "nvimReload": {
           "command": "LoviReload {variant}",
           "variant": "simon"

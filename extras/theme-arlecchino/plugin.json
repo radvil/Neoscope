@@ -13,10 +13,27 @@
   "themes": [
     {
       "name": "lovi-arlecchino",
-      "palette": {"bg":"#1F1B1B","surface":"#342725","fg":"#f3e3cf","muted":"#765C55","accent":"#d29f84","border":"#b89c90"},
+      "palette": {
+        "bg": "#1F1B1B",
+        "surface": "#342725",
+        "fg": "#f3e3cf",
+        "muted": "#765C55",
+        "accent": "#d29f84",
+        "border": "#b89c90"
+      },
       "sideEffects": {
-        "wallpaper": {"path": "/home/radvil/Pictures/Wallpapers/1440p/arlecchino.jpg", "command": ["plasma-apply-wallpaperimage", "{path}"]},
-        "nvimReload": {"command": "LoviReload {variant}", "variant": "arlecchino"}
+        "dryRunByDefault": true,
+        "wallpaper": {
+          "path": "/home/radvil/Pictures/Wallpapers/1440p/arlecchino.jpg",
+          "command": [
+            "plasma-apply-wallpaperimage",
+            "{path}"
+          ]
+        },
+        "nvimReload": {
+          "command": "LoviReload {variant}",
+          "variant": "arlecchino"
+        }
       }
     }
   ]

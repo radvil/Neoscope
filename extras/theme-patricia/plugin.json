@@ -13,10 +13,27 @@
   "themes": [
     {
       "name": "lovi-patricia",
-      "palette": {"bg":"#EFEDF7","surface":"#C8CBE0","fg":"#302E43","muted":"#9FA6C3","accent":"#215B8E","border":"#79778F"},
+      "palette": {
+        "bg": "#EFEDF7",
+        "surface": "#C8CBE0",
+        "fg": "#302E43",
+        "muted": "#9FA6C3",
+        "accent": "#215B8E",
+        "border": "#79778F"
+      },
       "sideEffects": {
-        "wallpaper": {"path": "/home/radvil/Pictures/Wallpapers/1440p/wpp-light-mode.png", "command": ["plasma-apply-wallpaperimage", "{path}"]},
-        "nvimReload": {"command": "LoviReload {variant}", "variant": "patricia"}
+        "dryRunByDefault": true,
+        "wallpaper": {
+          "path": "/home/radvil/Pictures/Wallpapers/1440p/wpp-light-mode.png",
+          "command": [
+            "plasma-apply-wallpaperimage",
+            "{path}"
+          ]
+        },
+        "nvimReload": {
+          "command": "LoviReload {variant}",
+          "variant": "patricia"
+        }
       }
     }
   ]

@@ -13,10 +13,27 @@
   "themes": [
     {
       "name": "lovi-sophia",
-      "palette": {"bg":"#21283B","surface":"#363A4F","fg":"#EEE0E7","muted":"#5c5f73","accent":"#A6B5D4","border":"#958997"},
+      "palette": {
+        "bg": "#21283B",
+        "surface": "#363A4F",
+        "fg": "#EEE0E7",
+        "muted": "#5c5f73",
+        "accent": "#A6B5D4",
+        "border": "#958997"
+      },
       "sideEffects": {
-        "wallpaper": {"path": "/home/radvil/Pictures/Wallpapers/1440p/wpp-dark-mode.png", "command": ["plasma-apply-wallpaperimage", "{path}"]},
-        "nvimReload": {"command": "LoviReload {variant}", "variant": "sophia"}
+        "dryRunByDefault": true,
+        "wallpaper": {
+          "path": "/home/radvil/Pictures/Wallpapers/1440p/wpp-dark-mode.png",
+          "command": [
+            "plasma-apply-wallpaperimage",
+            "{path}"
+          ]
+        },
+        "nvimReload": {
+          "command": "LoviReload {variant}",
+          "variant": "sophia"
+        }
       }
     }
   ]

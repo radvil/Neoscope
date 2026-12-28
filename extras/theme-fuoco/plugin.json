@@ -23,6 +23,7 @@
         "border": "#A89AA2"
       },
       "sideEffects": {
+        "dryRunByDefault": true,
         "nvimReload": {
           "command": "LoviReload {variant}",
           "variant": "fuoco"

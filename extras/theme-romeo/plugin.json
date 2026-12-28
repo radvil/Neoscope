@@ -23,6 +23,7 @@
         "border": "#A39FAD"
       },
       "sideEffects": {
+        "dryRunByDefault": true,
         "nvimReload": {
           "command": "LoviReload {variant}",
           "variant": "romeo"
