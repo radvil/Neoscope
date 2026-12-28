@@ -159,6 +159,7 @@ impl DaemonState {
                 json!({"ok": true, "version": self.version, "buffer": self.buffer})
             }
             "search" => {
+                let timing_start = std::time::Instant::now();
                 let query = msg.get("query").and_then(Value::as_str).unwrap_or("");
                 let limit = msg.get("limit").and_then(Value::as_u64).unwrap_or(12) as usize;
                 let command_mode = query.trim_start().starts_with('/');
@@ -183,6 +184,11 @@ impl DaemonState {
                 };
 
                 if query.trim().is_empty() {
+                    crate::timing::log_line(format!(
+                        "daemon search empty total={:.2}ms results={}",
+                        timing_start.elapsed().as_secs_f64() * 1000.0,
+                        results.len()
+                    ));
                     return json!({"ok": true, "results": results});
                 }
 
@@ -190,8 +196,14 @@ impl DaemonState {
                 // immediately without running plugins. Default/absent
                 // keeps the full search below (backward compatible).
                 if msg.get("appsOnly").and_then(Value::as_bool) == Some(true) {
+                    crate::timing::log_line(format!(
+                        "daemon search apps-only total={:.2}ms results={}",
+                        timing_start.elapsed().as_secs_f64() * 1000.0,
+                        results.len()
+                    ));
                     return json!({"ok": true, "results": results});
                 }
+                let plugins_start = std::time::Instant::now();
 
                 let app_count = results.len();
                 let plugin_order: Vec<usize> = if command_mode {
@@ -325,6 +337,13 @@ impl DaemonState {
                 for mut proc in failed_procs {
                     let _ = proc.shutdown(plugin_host::DEFAULT_TIMEOUT);
                 }
+                crate::timing::log_line(format!(
+                    "daemon search full total={:.2}ms plugins={:.2}ms results={} command_mode={}",
+                    timing_start.elapsed().as_secs_f64() * 1000.0,
+                    plugins_start.elapsed().as_secs_f64() * 1000.0,
+                    results.len(),
+                    command_mode
+                ));
                 json!({"ok": true, "results": results})
             }
             "launch" => {
