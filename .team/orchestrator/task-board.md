@@ -11,6 +11,11 @@
 - **Unit tests:** not required
 - **Out of scope:** creating tmux sessions, killing attached/important sessions during tests, P8/P9, clipboard extra.
 
+### Developer findings (before merge, Round 2 fix)
+
+- **DF-1:** Ensure `/mx` prefix triggers tmux plugin (same as `/tmux`), including slash-command mode behavior.
+- **DF-2:** Sort sessions by most recent activity first (most recently active/switched session on top).
+
 ## Backlog
 
 1. P8: theme plugin data model / apply wallpaper+neovim reload.
