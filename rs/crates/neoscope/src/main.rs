@@ -183,6 +183,10 @@ fn run() -> Result<(), String> {
             self_uninstall(json_out, yes, remove_config, remove_plugins, remove_cache)?;
         }
 
+        [cmd] if cmd == "upgrade" => {
+            upgrade_self(json_out, yes)?;
+        }
+
         // Colorschemes / plugins
         [cmd] if cmd == "list-colorschemes" => {
             let cfg = Config::load();
@@ -455,6 +459,461 @@ fn run() -> Result<(), String> {
         }
     }
     Ok(())
+}
+
+struct Spinner {
+    stop: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    handle: Option<std::thread::JoinHandle<()>>,
+}
+
+impl Spinner {
+    fn start(message: &str, enabled: bool) -> Self {
+        let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let handle = if enabled {
+            let stop2 = stop.clone();
+            let msg = message.to_string();
+            Some(std::thread::spawn(move || {
+                let frames = ["|", "/", "-", "\\"];
+                let mut i = 0usize;
+                while !stop2.load(std::sync::atomic::Ordering::Relaxed) {
+                    eprint!("\r{} {msg}", frames[i % frames.len()]);
+                    let _ = std::io::Write::flush(&mut std::io::stderr());
+                    std::thread::sleep(std::time::Duration::from_millis(120));
+                    i += 1;
+                }
+                eprint!("\r\x1b[2K");
+                let _ = std::io::Write::flush(&mut std::io::stderr());
+            }))
+        } else {
+            None
+        };
+        Self { stop, handle }
+    }
+
+    fn finish(&mut self) {
+        self.stop.store(true, std::sync::atomic::Ordering::Relaxed);
+        if let Some(h) = self.handle.take() {
+            let _ = h.join();
+        }
+    }
+}
+
+impl Drop for Spinner {
+    fn drop(&mut self) {
+        self.finish();
+    }
+}
+
+fn progress_enabled(json_out: bool) -> bool {
+    !json_out && std::io::stderr().is_terminal() && std::env::var_os("NO_COLOR").is_none()
+}
+
+fn upgrade_self(json_out: bool, yes: bool) -> Result<(), String> {
+    let exe =
+        std::env::current_exe().map_err(|e| format!("cannot determine current executable: {e}"))?;
+    let exe = std::fs::canonicalize(&exe).unwrap_or(exe);
+
+    if let Some(pm) = detect_package_manager(&exe) {
+        let msg = match pm {
+            "rpm" => "Neoscope appears to be RPM-managed. Upgrade with: sudo dnf upgrade neoscope".to_string(),
+            "deb" => "Neoscope appears to be DEB-managed. Upgrade with: sudo apt update && sudo apt install neoscope".to_string(),
+            _ => "Neoscope appears to be package-managed. Upgrade it with your package manager.".to_string(),
+        };
+        if json_out {
+            println!(
+                "{}",
+                serde_json::to_string(&json!({"ok": false, "managed_by": pm, "message": msg}))
+                    .unwrap_or_else(|_| "{}".to_string())
+            );
+        } else {
+            print_warn(&msg);
+        }
+        return Ok(());
+    }
+
+    let prefix = detect_installer_prefix(&exe).ok_or_else(|| {
+        format!(
+            "cannot confirm installer-managed install for {}. Refusing to self-upgrade.",
+            exe.display()
+        )
+    })?;
+
+    let repo = std::env::var("NEOSCOPE_REPO").unwrap_or_else(|_| "radvil/Neoscope".to_string());
+    let api = format!("https://api.github.com/repos/{repo}/releases/latest");
+    let temp = tempfile_dir("neoscope-upgrade")?;
+    let result = upgrade_self_inner(json_out, yes, &prefix, &repo, &api, &temp);
+    let _ = std::fs::remove_dir_all(&temp);
+    result
+}
+
+fn upgrade_self_inner(
+    json_out: bool,
+    yes: bool,
+    prefix: &std::path::Path,
+    repo: &str,
+    api: &str,
+    temp: &std::path::Path,
+) -> Result<(), String> {
+    let show_progress = progress_enabled(json_out);
+
+    let mut sp = Spinner::start("Checking latest release...", show_progress);
+    let release_json = curl_get_to_string(api)?;
+    sp.finish();
+
+    let release: Value = serde_json::from_str(&release_json)
+        .map_err(|e| format!("failed to parse release metadata: {e}"))?;
+    let tag = release
+        .get("tag_name")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_string();
+    let version = tag.trim_start_matches('v').to_string();
+    let assets = release
+        .get("assets")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+
+    let (tar_name, tar_url) = select_release_asset(&assets, &version, "tar.gz")?;
+    let (_sha_name, sha_url) = select_release_asset(&assets, &version, "sha256")
+        .or_else(|_| select_release_asset(&assets, &version, ".tar.gz.sha256"))?;
+
+    if !json_out {
+        eprintln!(
+            "Latest release: {}",
+            if tag.is_empty() { "(unknown)" } else { &tag }
+        );
+        eprintln!("Asset: {tar_name}");
+        eprintln!("Install prefix: {}", prefix.display());
+        print_warn("This will replace Neoscope binaries and bundled data in the install prefix. User config/plugins are kept.");
+    }
+
+    if !yes {
+        if json_out {
+            return Err("upgrade requires --yes when --json is set".to_string());
+        }
+        let confirmed = prompt_yes_no("Proceed with upgrade?", false)?;
+        if !confirmed {
+            print_info("upgrade cancelled.");
+            println!("cancelled");
+            return Ok(());
+        }
+    }
+
+    let tar_path = temp.join(&tar_name);
+    let sha_path = temp.join(format!("{tar_name}.sha256"));
+
+    let mut sp = Spinner::start("Downloading release asset...", show_progress);
+    curl_download(&tar_url, &tar_path)?;
+    curl_download(&sha_url, &sha_path)?;
+    sp.finish();
+
+    let mut sp = Spinner::start("Verifying SHA-256 checksum...", show_progress);
+    verify_sha256(&tar_path, &sha_path)?;
+    sp.finish();
+
+    let mut sp = Spinner::start("Extracting bundle...", show_progress);
+    extract_tar_gz(&tar_path, temp)?;
+    let root = find_extracted_bundle_root(temp)?;
+    sp.finish();
+
+    let mut sp = Spinner::start("Installing bundle...", show_progress);
+    install_bundle_from_dir(&root, prefix)?;
+    sp.finish();
+
+    if json_out {
+        println!(
+            "{}",
+            serde_json::to_string(&json!({
+                "ok": true,
+                "repo": repo,
+                "tag": tag,
+                "version": version,
+                "asset": tar_name,
+                "prefix": prefix.display().to_string(),
+                "kept_config": true,
+                "kept_plugins": true,
+            }))
+            .unwrap_or_else(|_| "{}".to_string())
+        );
+    } else {
+        println!("Upgraded Neoscope {} in {}", tag, prefix.display());
+        println!("Kept user config/plugins in ~/.config/neoscope/.");
+    }
+    Ok(())
+}
+
+fn curl_get_to_string(url: &str) -> Result<String, String> {
+    let out = std::process::Command::new("curl")
+        .args([
+            "-fsSL",
+            "-H",
+            "Accept: application/vnd.github+json",
+            "-H",
+            "User-Agent: neoscope-upgrade",
+        ])
+        .arg(url)
+        .output()
+        .map_err(|e| format!("failed to run curl: {e}"))?;
+    if !out.status.success() {
+        return Err(format!(
+            "failed to fetch release metadata (curl exit {})",
+            out.status
+        ));
+    }
+    String::from_utf8(out.stdout).map_err(|e| format!("release metadata is not UTF-8: {e}"))
+}
+
+fn select_release_asset(
+    assets: &[Value],
+    version: &str,
+    needle: &str,
+) -> Result<(String, String), String> {
+    // Prefer exact expected names.
+    let mut candidates: Vec<(String, String)> = assets
+        .iter()
+        .filter_map(|a| {
+            let name = a.get("name").and_then(Value::as_str)?.to_string();
+            let url = a
+                .get("browser_download_url")
+                .and_then(Value::as_str)?
+                .to_string();
+            Some((name, url))
+        })
+        .collect();
+
+    let version_no_v = version.trim_start_matches('v');
+    let expected_tar_v = format!("neoscope-v{version_no_v}-linux-x86_64.tar.gz");
+    let expected_tar = format!("neoscope-{version_no_v}-linux-x86_64.tar.gz");
+
+    if needle == "tar.gz" {
+        for want in [&expected_tar_v, &expected_tar] {
+            if let Some(found) = candidates.iter().find(|(n, _)| n == want) {
+                return Ok(found.clone());
+            }
+        }
+        if let Some(found) = candidates
+            .iter()
+            .find(|(n, _)| n.contains("linux-x86_64") && n.ends_with(".tar.gz"))
+        {
+            return Ok(found.clone());
+        }
+        return Err("no linux-x86_64 tar.gz asset found in latest release".to_string());
+    }
+
+    // sha256
+    if let Some(found) = candidates.iter().find(|(n, _)| {
+        n == &format!("{expected_tar_v}.sha256") || n == &format!("{expected_tar}.sha256")
+    }) {
+        return Ok(found.clone());
+    }
+    if let Some(found) = candidates
+        .iter()
+        .find(|(n, _)| n.ends_with("linux-x86_64.tar.gz.sha256"))
+    {
+        return Ok(found.clone());
+    }
+    if needle == ".tar.gz.sha256" {
+        if let Some(found) = candidates.iter().find(|(n, _)| n.ends_with(".sha256")) {
+            return Ok(found.clone());
+        }
+    }
+    // last resort: any sha256
+    candidates.retain(|(n, _)| n.ends_with(".sha256"));
+    candidates
+        .pop()
+        .ok_or_else(|| "no sha256 asset found in latest release".to_string())
+}
+
+fn curl_download(url: &str, out: &std::path::Path) -> Result<(), String> {
+    let status = std::process::Command::new("curl")
+        .args(["-fsSL", "-o"])
+        .arg(out)
+        .arg(url)
+        .status()
+        .map_err(|e| format!("failed to run curl: {e}"))?;
+    if !status.success() {
+        return Err(format!("failed to download {url} (curl exit {status})"));
+    }
+    Ok(())
+}
+
+fn verify_sha256(tar_path: &std::path::Path, sha_path: &std::path::Path) -> Result<(), String> {
+    let sha_text = std::fs::read_to_string(sha_path)
+        .map_err(|e| format!("cannot read {}: {e}", sha_path.display()))?;
+    let expected = sha_text
+        .split_whitespace()
+        .next()
+        .ok_or_else(|| "checksum file is empty".to_string())?
+        .trim()
+        .to_lowercase();
+    if expected.len() < 32 {
+        return Err("checksum file does not contain a valid SHA-256".to_string());
+    }
+
+    let output = std::process::Command::new("sha256sum")
+        .arg(tar_path)
+        .output()
+        .map_err(|e| format!("failed to run sha256sum: {e}"))?;
+    if !output.status.success() {
+        return Err("sha256sum failed".to_string());
+    }
+    let actual = String::from_utf8_lossy(&output.stdout);
+    let actual = actual
+        .split_whitespace()
+        .next()
+        .ok_or_else(|| "sha256sum produced no output".to_string())?
+        .trim()
+        .to_lowercase();
+    if actual != expected {
+        return Err(format!(
+            "SHA-256 mismatch: expected {expected}, got {actual}"
+        ));
+    }
+    Ok(())
+}
+
+fn extract_tar_gz(archive: &std::path::Path, temp: &std::path::Path) -> Result<(), String> {
+    let status = std::process::Command::new("tar")
+        .arg("-xzf")
+        .arg(archive)
+        .arg("-C")
+        .arg(temp)
+        .status()
+        .map_err(|e| format!("failed to run tar: {e}"))?;
+    if !status.success() {
+        return Err(format!(
+            "failed to extract {} (tar exit {status})",
+            archive.display()
+        ));
+    }
+    Ok(())
+}
+
+fn find_extracted_bundle_root(temp: &std::path::Path) -> Result<std::path::PathBuf, String> {
+    let mut dirs: Vec<std::path::PathBuf> = std::fs::read_dir(temp)
+        .map_err(|e| format!("cannot read {}: {e}", temp.display()))?
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| {
+            p.is_dir()
+                && p.file_name()
+                    .and_then(|n| n.to_str())
+                    .map(|n| n != "extract")
+                    .unwrap_or(true)
+        })
+        .collect();
+    dirs.sort();
+    for d in &dirs {
+        if d.join("lib/neoscope/neoscope").is_file() && d.join("share/neoscope/ui").is_dir() {
+            return Ok(d.clone());
+        }
+    }
+    dirs.into_iter()
+        .next()
+        .ok_or_else(|| "extracted bundle root not found".to_string())
+}
+
+fn install_bundle_from_dir(src: &std::path::Path, prefix: &std::path::Path) -> Result<(), String> {
+    let bin_dir = prefix.join("bin");
+    let lib_dir = prefix.join("lib/neoscope");
+    let share_dir = prefix.join("share/neoscope");
+    let systemd_user_dir = systemd_user_service_path()
+        .parent()
+        .map(|p| p.to_path_buf())
+        .unwrap_or_else(|| {
+            std::env::var_os("HOME")
+                .map(|h| std::path::PathBuf::from(h).join(".config/systemd/user"))
+                .unwrap_or_else(|| std::path::PathBuf::from(".config/systemd/user"))
+        });
+
+    std::fs::create_dir_all(&bin_dir)
+        .map_err(|e| format!("cannot create {}: {e}", bin_dir.display()))?;
+    std::fs::create_dir_all(&lib_dir)
+        .map_err(|e| format!("cannot create {}: {e}", lib_dir.display()))?;
+    std::fs::create_dir_all(&share_dir)
+        .map_err(|e| format!("cannot create {}: {e}", share_dir.display()))?;
+    std::fs::create_dir_all(&systemd_user_dir)
+        .map_err(|e| format!("cannot create {}: {e}", systemd_user_dir.display()))?;
+
+    install_file(
+        &src.join("lib/neoscope/neoscope"),
+        &lib_dir.join("neoscope"),
+        0o755,
+    )?;
+    install_file(
+        &src.join("lib/neoscope/neoscope-gui"),
+        &lib_dir.join("neoscope-gui"),
+        0o755,
+    )?;
+
+    copy_dir_replace(&src.join("share/neoscope/ui"), &share_dir.join("ui"))?;
+    copy_dir_replace(
+        &src.join("share/neoscope/colorschemes"),
+        &share_dir.join("colorschemes"),
+    )?;
+    install_file(
+        &src.join("share/neoscope/config.json"),
+        &share_dir.join("config.json"),
+        0o644,
+    )?;
+    copy_dir_replace(
+        &src.join("share/neoscope/extras"),
+        &share_dir.join("extras"),
+    )?;
+    if src.join("share/neoscope/systemd/user").is_dir() {
+        copy_dir_replace(
+            &src.join("share/neoscope/systemd/user"),
+            &share_dir.join("systemd/user"),
+        )?;
+    }
+
+    let neoscope_wrapper = format!("#!/usr/bin/env bash\nset -euo pipefail\nPREFIX=\"${{NEOSCOPE_PREFIX:-{}}}\"\nexport NEO_SCOPE_UI_DIR=\"${{NEO_SCOPE_UI_DIR:-$PREFIX/share/neoscope/ui}}\"\nexport NEO_SCOPE_DIR=\"${{NEO_SCOPE_DIR:-$PREFIX/share/neoscope}}\"\nexport NEO_SCOPE_EXTRAS_DIR=\"${{NEO_SCOPE_EXTRAS_DIR:-$PREFIX/share/neoscope/extras}}\"\nexec \"$PREFIX/lib/neoscope/neoscope\" \"$@\"\n", prefix.display());
+    let gui_wrapper = format!("#!/usr/bin/env bash\nset -euo pipefail\nPREFIX=\"${{NEOSCOPE_PREFIX:-{}}}\"\nexport NEO_SCOPE_UI_DIR=\"${{NEO_SCOPE_UI_DIR:-$PREFIX/share/neoscope/ui}}\"\nexport NEO_SCOPE_DIR=\"${{NEO_SCOPE_DIR:-$PREFIX/share/neoscope}}\"\nexport NEO_SCOPE_EXTRAS_DIR=\"${{NEO_SCOPE_EXTRAS_DIR:-$PREFIX/share/neoscope/extras}}\"\nexec \"$PREFIX/lib/neoscope/neoscope-gui\" \"$@\"\n", prefix.display());
+    write_executable(&bin_dir.join("neoscope"), &neoscope_wrapper)?;
+    write_executable(&bin_dir.join("neoscope-gui"), &gui_wrapper)?;
+
+    let service = format!("[Unit]\nDescription=Neoscope daemon\nDocumentation=https://github.com/radvil/Neoscope\n\n[Service]\nType=simple\nExecStart={}/bin/neoscope daemon\nRestart=on-failure\nRestartSec=1\n\n[Install]\nWantedBy=default.target\n", prefix.display());
+    std::fs::write(systemd_user_service_path(), service)
+        .map_err(|e| format!("cannot write systemd service: {e}"))?;
+    let _ = std::process::Command::new("systemctl")
+        .args(["--user", "daemon-reload"])
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status();
+
+    Ok(())
+}
+
+fn install_file(src: &std::path::Path, dst: &std::path::Path, mode: u32) -> Result<(), String> {
+    std::fs::copy(src, dst)
+        .map_err(|e| format!("cannot copy {} to {}: {e}", src.display(), dst.display()))?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(dst, std::fs::Permissions::from_mode(mode));
+    }
+    #[cfg(not(unix))]
+    let _ = mode;
+    Ok(())
+}
+
+fn write_executable(path: &std::path::Path, content: &str) -> Result<(), String> {
+    std::fs::write(path, content).map_err(|e| format!("cannot write {}: {e}", path.display()))?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755));
+    }
+    Ok(())
+}
+
+fn copy_dir_replace(src: &std::path::Path, dst: &std::path::Path) -> Result<(), String> {
+    if dst.exists() {
+        std::fs::remove_dir_all(dst)
+            .map_err(|e| format!("cannot remove {}: {e}", dst.display()))?;
+    }
+    copy_dir_recursive(src, dst)
 }
 
 fn self_uninstall(
@@ -1149,6 +1608,7 @@ fn print_help() {
         "  plugin install <url-or-path>   Install plugin into ~/.config/neoscope/plugins/<id>/"
     );
     println!("  self-uninstall                 Remove installer-managed install (default: keep config/plugins)");
+    println!("  upgrade                        Check latest release, verify SHA-256, install prebuilt bundle");
     println!();
     println!("Debug / manual:");
     println!("  --list-apps                    List launchable desktop apps");
