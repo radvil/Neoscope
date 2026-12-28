@@ -4,17 +4,17 @@
 
 ## Active Task
 
-- **Branch:** `p7-t6/window-plugin`
-- **Goal:** P7 task 6 — port `window` switcher plugin as Rust extra plugin (KWin WindowsRunner via busctl).
-- **Scope:** New Rust plugin crate + `extras/window/plugin.json` implementing v4 JSONL `init/search/activate/shutdown`. Triggers `/w`, `/win`, `/window` (+ space/colon args) to list/focus open windows via `busctl --user call org.kde.KWin /WindowsRunner org.kde.krunner1 Match/Run` (JSON output). Enter focuses selected window. Graceful/dormant when busctl/KWin unavailable. Add `commandPrefixes` for slash-command mode. No QML slot port.
-- **Acceptance criteria:** `cargo fmt --check`/`clippy -D warnings` pass. Manual owner check (temp runtime/extras, KDE/KWin): `/w` shows windows, Enter focuses selected window; `/win <filter>` filters; no crash when unavailable. `src/` unchanged; no unit tests.
+- **Branch:** `p7-t7/audio-plugin`
+- **Goal:** P7 task 7 — port `audio` sink switcher plugin as Rust extra plugin (PipeWire/PulseAudio via pactl/wpctl).
+- **Scope:** New Rust plugin crate + `extras/audio/plugin.json` implementing v4 JSONL `init/search/activate/shutdown`. Slash triggers `/sink`, `/audio` (and legacy bare forms only if harmless; keep slash prefixes declared for command mode). List sinks via `pactl -f json list sinks` (fallback `wpctl status` parsing), mark default via `pactl get-default-sink`/wpctl state. Enter switches default + moves playing streams (pactl path); Alt+Enter switches default only; mute action if supported by payload/action path. Graceful/dormant when tools missing. No QML slot port.
+- **Acceptance criteria:** `cargo fmt --check`/`clippy -D warnings` pass. Manual owner check (temp runtime/extras): `/sink` lists sinks, Enter/Alt+Enter behave safely on selected sink (no dangerous actions), no crash when unavailable. `src/` unchanged; no unit tests.
 - **Unit tests:** not required
-- **Out of scope:** non-KDE window managers, plugin QML slots, audio/theme/commandline/qmlslot-demo, clipboard/color/tmux extras.
+- **Out of scope:** volume slider UI, non-pactl/wpctl backends, plugin QML slots, theme/commandline/qmlslot-demo, clipboard/color/tmux extras.
 
 ## Backlog
 
-1. P7-T07: audio plugin.
-2. P7-T08+: theme/commandline/qmlslot-demo per roadmap; `clipboard`, `color`, `tmux` as extras (optional).
+1. P7-T08: theme plugin.
+2. P7-T09+: commandline/qmlslot-demo per roadmap; `clipboard`, `color`, `tmux` as extras (optional).
 3. UX follow-up: remaining plugin result ranking/noise rules and Rust GUI plugin searchbar-slot support beyond slash-command mode.
 4. P8: theme plugin data model / apply wallpaper+neovim reload.
 5. P9: switchover (owner approval required).

@@ -4,6 +4,7 @@
 
 | Date | Branch | Summary | Commit |
 | --- | --- | --- | --- |
+| 2026-12-29 | `p7-t6/window-plugin` | P7-T06 window switcher plugin (KWin/busctl, Rust extra); owner-confirmed, approved Round 1, merged to main | `50b6ee0` |
 | 2026-12-29 | `p7-t5/converter-plugin` | P7-T05 converter plugin (units+currency, Rust extra); owner-confirmed, approved Round 1, merged to main | `5b1d986` |
 | 2026-12-29 | `p7-t4/slash-command-mode` | P7-T04 slash-command routing + GUI prefix/icon command mode; owner-confirmed, approved Round 1, merged to main | `e07ad04` |
 | 2026-12-29 | `p7-t3/emoji-plugin` | P7-T03 emoji plugin (Rust extra, v4 JSONL) + slash-command routing fix; owner-confirmed, approved Round 2, merged to main | `ff681d0` |
