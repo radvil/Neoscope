@@ -4,21 +4,16 @@
 
 ## Active Task
 
-- **Branch:** `p7-extra-tmux/tmux-plugin`
-- **Goal:** P7 extra — port `tmux` sessions plugin as Rust extra plugin (list/switch/attach/kill action).
-- **Scope:** New Rust plugin crate + `extras/tmux/plugin.json` implementing v4 JSONL `init/search/activate/action/shutdown`. Triggers `/tmux`, `/mx` (and legacy bare aliases). List sessions via `tmux list-sessions`; Enter switches most-recent attached client or attaches in terminal; Alt+Enter attaches in new terminal; Ctrl+D delete action kills session (refuse attached). Dormant when tmux/server unavailable. Add commandPrefixes. No QML slot port.
-- **Acceptance criteria:** `cargo fmt --check`/`clippy -D warnings` pass. Manual owner check (temp runtime/extras): `/tmux` lists sessions (or empty when no server) with no crash; filter works. Do NOT test kill action on important sessions; attach/switch only if owner chooses. `src/` unchanged; no unit tests.
+- **Branch:** `p8-t1/theme-pack-discovery`
+- **Goal:** P8 task 1 — discover data-only theme packs and list them in `/theme` (no side effects).
+- **Scope:** Define/parse a Rust theme-pack data schema in plugin manifest (`themes`/theme data: name + colors, optional wallpaper path/command metadata) for data-only theme folders under extras/user plugin dirs (no Python program). Core loads these into theme registry; `/theme` plugin lists builtin + discovered theme packs. No wallpaper apply, no neovim reload, no kapture. Do not touch legacy `plugins/`.
+- **Acceptance criteria:** `cargo fmt --check`/`clippy -D warnings` pass. Manual owner check (temp runtime/extras/config): a temp data-only theme pack folder appears in `/theme` list after reload/discovery; selecting it applies colors only safely; no wallpaper/neovim commands executed. `src/` unchanged; no unit tests.
 - **Unit tests:** not required
-- **Out of scope:** creating tmux sessions, killing attached/important sessions during tests, P8/P9, clipboard extra.
-
-### Developer findings (before merge, Round 2 fix)
-
-- **DF-1:** Ensure `/mx` prefix triggers tmux plugin (same as `/tmux`), including slash-command mode behavior.
-- **DF-2:** Sort sessions by most recent activity first (most recently active/switched session on top).
+- **Out of scope:** wallpaper apply, neovim reload command execution, migrating legacy `plugins/theme-*` in place, P9.
 
 ## Backlog
 
-1. P8: theme plugin data model / apply wallpaper+neovim reload.
+1. P8-T02: theme apply side effects (wallpaper + neovim reload) with safe dry-run.
 2. UX follow-up: remaining plugin result ranking/noise rules and Rust GUI plugin searchbar-slot support beyond slash-command mode.
 3. P7 extra: `clipboard` plugin (last, per owner order).
 4. P9: switchover (owner approval required).
