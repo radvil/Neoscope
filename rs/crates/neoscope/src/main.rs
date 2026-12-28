@@ -62,6 +62,9 @@ fn run() -> Result<(), String> {
     let json_out = take_flag(&mut args, "--json");
     let help = take_flag(&mut args, "--help") || take_flag(&mut args, "-h");
     let yes = take_flag(&mut args, "--yes");
+    let remove_config = take_flag(&mut args, "--remove-config");
+    let remove_plugins = take_flag(&mut args, "--remove-plugins");
+    let remove_cache = take_flag(&mut args, "--remove-cache");
 
     if help {
         print_help();
@@ -174,6 +177,10 @@ fn run() -> Result<(), String> {
                 "missing plugin subcommand. Usage: neoscope plugin install <url-or-path>"
                     .to_string(),
             );
+        }
+
+        [cmd] if cmd == "self-uninstall" => {
+            self_uninstall(json_out, yes, remove_config, remove_plugins, remove_cache)?;
         }
 
         // Colorschemes / plugins
@@ -448,6 +455,279 @@ fn run() -> Result<(), String> {
         }
     }
     Ok(())
+}
+
+fn self_uninstall(
+    json_out: bool,
+    yes: bool,
+    remove_config: bool,
+    remove_plugins: bool,
+    remove_cache: bool,
+) -> Result<(), String> {
+    let exe =
+        std::env::current_exe().map_err(|e| format!("cannot determine current executable: {e}"))?;
+    let exe = std::fs::canonicalize(&exe).unwrap_or(exe);
+
+    if let Some(pm) = detect_package_manager(&exe) {
+        let msg = match pm {
+            "rpm" => "Neoscope appears to be RPM-managed. Remove it with: sudo dnf remove neoscope"
+                .to_string(),
+            "deb" => "Neoscope appears to be DEB-managed. Remove it with: sudo apt remove neoscope"
+                .to_string(),
+            _ => "Neoscope appears to be package-managed. Remove it with your package manager."
+                .to_string(),
+        };
+        if json_out {
+            println!(
+                "{}",
+                serde_json::to_string(&json!({"ok": false, "managed_by": pm, "message": msg}))
+                    .unwrap_or_else(|_| "{}".to_string())
+            );
+        } else {
+            print_warn(&msg);
+        }
+        return Ok(());
+    }
+
+    let prefix = detect_installer_prefix(&exe).ok_or_else(|| {
+        format!(
+            "cannot confirm installer-managed install for {}. Refusing to delete files automatically. Remove the install prefix manually.",
+            exe.display()
+        )
+    })?;
+
+    let config_path = neoscope_core::paths::config_path();
+    let plugins_dir = neoscope_core::paths::user_plugins_dir();
+    let cache_dir = xdg_cache_neoscope_dir();
+    let service_path = systemd_user_service_path();
+
+    let mut remove_config = remove_config;
+    let mut remove_plugins = remove_plugins;
+    let mut remove_cache = remove_cache;
+
+    if !yes {
+        eprintln!("Detected installer-managed install:");
+        eprintln!("  executable: {}", exe.display());
+        eprintln!("  prefix: {}", prefix.display());
+        eprintln!("This will remove Neoscope binaries/data under that prefix.");
+        eprintln!("User config/plugins are kept by default.");
+        if !remove_config {
+            remove_config =
+                prompt_yes_no(&format!("Remove config {}?", config_path.display()), false)?;
+        }
+        if !remove_plugins {
+            remove_plugins = prompt_yes_no(
+                &format!("Remove user plugins {}?", plugins_dir.display()),
+                false,
+            )?;
+        }
+        if !remove_cache {
+            remove_cache = prompt_yes_no(&format!("Remove cache {}?", cache_dir.display()), false)?;
+        }
+        let confirmed = prompt_yes_no("Proceed with uninstall?", false)?;
+        if !confirmed {
+            print_info("self-uninstall cancelled.");
+            if json_out {
+                println!(
+                    "{}",
+                    serde_json::to_string(&json!({"ok": false, "cancelled": true}))
+                        .unwrap_or_else(|_| "{}".to_string())
+                );
+            } else {
+                println!("cancelled");
+            }
+            return Ok(());
+        }
+    }
+
+    // Best-effort stop/disable service.
+    if service_path.exists() {
+        let _ = std::process::Command::new("systemctl")
+            .args(["--user", "disable", "--now", "neoscope.service"])
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status();
+    }
+
+    let mut removed: Vec<String> = Vec::new();
+    for p in installer_managed_paths(&prefix, &service_path) {
+        if p.exists() {
+            remove_path(&p)?;
+            removed.push(p.display().to_string());
+        }
+    }
+
+    // Reload systemd user daemon after unit removal.
+    if !service_path.exists() {
+        let _ = std::process::Command::new("systemctl")
+            .args(["--user", "daemon-reload"])
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status();
+    }
+
+    let mut removed_optional: Vec<String> = Vec::new();
+    if remove_config && config_path.exists() {
+        remove_path(&config_path)?;
+        removed_optional.push(config_path.display().to_string());
+        // remove empty config dir
+        if let Some(parent) = config_path.parent() {
+            let _ = std::fs::remove_dir(parent);
+        }
+    }
+    if remove_plugins && plugins_dir.exists() {
+        remove_path(&plugins_dir)?;
+        removed_optional.push(plugins_dir.display().to_string());
+    }
+    if remove_cache && cache_dir.exists() {
+        remove_path(&cache_dir)?;
+        removed_optional.push(cache_dir.display().to_string());
+    }
+
+    if json_out {
+        println!(
+            "{}",
+            serde_json::to_string(&json!({
+                "ok": true,
+                "prefix": prefix.display().to_string(),
+                "removed": removed,
+                "removed_optional": removed_optional,
+                "kept_config": !remove_config,
+                "kept_plugins": !remove_plugins,
+                "kept_cache": !remove_cache,
+            }))
+            .unwrap_or_else(|_| "{}".to_string())
+        );
+    } else {
+        println!("Neoscope uninstalled from {}", prefix.display());
+        if !removed_optional.is_empty() {
+            println!("Removed optional: {}", removed_optional.len());
+        }
+        if !remove_config {
+            println!("Kept config: {}", config_path.display());
+        }
+        if !remove_plugins {
+            println!("Kept plugins: {}", plugins_dir.display());
+        }
+        if !remove_cache {
+            println!("Kept cache: {}", cache_dir.display());
+        }
+    }
+    Ok(())
+}
+
+fn detect_package_manager(exe: &std::path::Path) -> Option<&'static str> {
+    let s = exe.to_string_lossy();
+    // system package locations
+    if s.starts_with("/usr/bin/")
+        || s.starts_with("/usr/lib/neoscope/")
+        || s.starts_with("/usr/lib64/neoscope/")
+    {
+        // try to identify package manager
+        let dpkg = std::process::Command::new("dpkg-query")
+            .args(["-S"])
+            .arg(exe)
+            .output();
+        if let Ok(out) = dpkg {
+            if out.status.success() {
+                return Some("deb");
+            }
+        }
+        let rpm = std::process::Command::new("rpm")
+            .args(["-qf"])
+            .arg(exe)
+            .output();
+        if let Ok(out) = rpm {
+            if out.status.success() {
+                return Some("rpm");
+            }
+        }
+        return Some("system");
+    }
+    None
+}
+
+fn detect_installer_prefix(exe: &std::path::Path) -> Option<std::path::PathBuf> {
+    // real binary: <prefix>/lib/neoscope/neoscope
+    if exe.file_name().and_then(|n| n.to_str()) == Some("neoscope") {
+        if let Some(lib_dir) = exe.parent() {
+            if lib_dir.file_name().and_then(|n| n.to_str()) == Some("neoscope") {
+                if let Some(lib) = lib_dir.parent() {
+                    if lib.file_name().and_then(|n| n.to_str()) == Some("lib") {
+                        if let Some(prefix) = lib.parent() {
+                            return Some(prefix.to_path_buf());
+                        }
+                    }
+                }
+            }
+            // wrapper: <prefix>/bin/neoscope
+            if lib_dir.file_name().and_then(|n| n.to_str()) == Some("bin") {
+                if let Some(prefix) = lib_dir.parent() {
+                    return Some(prefix.to_path_buf());
+                }
+            }
+        }
+    }
+    None
+}
+
+fn installer_managed_paths(
+    prefix: &std::path::Path,
+    service_path: &std::path::Path,
+) -> Vec<std::path::PathBuf> {
+    vec![
+        prefix.join("bin/neoscope"),
+        prefix.join("bin/neoscope-gui"),
+        prefix.join("lib/neoscope"),
+        prefix.join("share/neoscope"),
+        service_path.to_path_buf(),
+    ]
+}
+
+fn systemd_user_service_path() -> std::path::PathBuf {
+    if let Some(xdg) = std::env::var_os("XDG_CONFIG_HOME") {
+        return std::path::PathBuf::from(xdg).join("systemd/user/neoscope.service");
+    }
+    match std::env::var_os("HOME") {
+        Some(home) => std::path::PathBuf::from(home).join(".config/systemd/user/neoscope.service"),
+        None => std::path::PathBuf::from(".config/systemd/user/neoscope.service"),
+    }
+}
+
+fn xdg_cache_neoscope_dir() -> std::path::PathBuf {
+    if let Some(xdg) = std::env::var_os("XDG_CACHE_HOME") {
+        return std::path::PathBuf::from(xdg).join("neoscope");
+    }
+    match std::env::var_os("HOME") {
+        Some(home) => std::path::PathBuf::from(home).join(".cache/neoscope"),
+        None => std::path::PathBuf::from(".cache/neoscope"),
+    }
+}
+
+fn remove_path(path: &std::path::Path) -> Result<(), String> {
+    let meta = std::fs::symlink_metadata(path)
+        .map_err(|e| format!("cannot stat {}: {e}", path.display()))?;
+    if meta.file_type().is_dir() {
+        std::fs::remove_dir_all(path).map_err(|e| format!("cannot remove {}: {e}", path.display()))
+    } else {
+        std::fs::remove_file(path).map_err(|e| format!("cannot remove {}: {e}", path.display()))
+    }
+}
+
+fn prompt_yes_no(question: &str, default_yes: bool) -> Result<bool, String> {
+    let suffix = if default_yes { "[Y/n]" } else { "[y/N]" };
+    eprint!("{question} {suffix}: ");
+    use std::io::Write as _;
+    let _ = std::io::stderr().flush();
+    let mut line = String::new();
+    std::io::stdin()
+        .read_line(&mut line)
+        .map_err(|e| format!("failed to read confirmation: {e}"))?;
+    let answer = line.trim().to_lowercase();
+    if answer.is_empty() {
+        return Ok(default_yes);
+    }
+    Ok(answer == "y" || answer == "yes")
 }
 
 fn plugin_install(src: &str, yes: bool, json_out: bool) -> Result<(), String> {
@@ -868,6 +1148,7 @@ fn print_help() {
     println!(
         "  plugin install <url-or-path>   Install plugin into ~/.config/neoscope/plugins/<id>/"
     );
+    println!("  self-uninstall                 Remove installer-managed install (default: keep config/plugins)");
     println!();
     println!("Debug / manual:");
     println!("  --list-apps                    List launchable desktop apps");
@@ -879,6 +1160,11 @@ fn print_help() {
     println!("Options:");
     println!("  --json                         Emit machine-readable JSON output");
     println!("  --yes                          Auto-confirm prompts (e.g. clear-cache)");
+    println!(
+        "  --remove-config                self-uninstall: remove ~/.config/neoscope/config.json"
+    );
+    println!("  --remove-plugins               self-uninstall: remove ~/.config/neoscope/plugins/");
+    println!("  --remove-cache                 self-uninstall: remove ~/.cache/neoscope/");
     println!("  -h, --help                     Show this help");
 }
 
