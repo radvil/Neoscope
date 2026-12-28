@@ -143,6 +143,26 @@ fn run() -> Result<(), String> {
                 serde_json::to_string(&resp).unwrap_or_else(|_| "{}".to_string())
             );
         }
+        [cmd, name, token] if cmd == "command" => {
+            let resp = ipc::send_request(
+                &neoscope_core::paths::socket_path(),
+                &json!({"cmd":"command","name": name, "confirm_token": token}),
+            )?;
+            println!(
+                "{}",
+                serde_json::to_string(&resp).unwrap_or_else(|_| "{}".to_string())
+            );
+        }
+        [cmd, name] if cmd == "arm-command" => {
+            let resp = ipc::send_request(
+                &neoscope_core::paths::socket_path(),
+                &json!({"cmd":"arm_command","name": name}),
+            )?;
+            println!(
+                "{}",
+                serde_json::to_string(&resp).unwrap_or_else(|_| "{}".to_string())
+            );
+        }
 
         // Manual/debug commands
         [cmd] if cmd == "--list-apps" => {
@@ -290,7 +310,7 @@ fn run() -> Result<(), String> {
         }
         _ => {
             return Err(format!(
-                "usage: {} [daemon|ping|open [text]|toggle [text]|hide|flush|buffer-key <key>|search <query>|launch-exec <exec>|reload|clear-cache|commands|command <name> | --set-colorscheme <name> | --cycle-colorscheme [delta] | --list-apps | --search-apps <query> [limit] | --launch-argv <file.desktop> | --launch <file.desktop> | --list-plugins | --plugin-search <id> <query>]",
+                "usage: {} [daemon|ping|open [text]|toggle [text]|hide|flush|buffer-key <key>|search <query>|launch-exec <exec>|reload|clear-cache|commands|command <name> [token]|arm-command <name> | --set-colorscheme <name> | --cycle-colorscheme [delta] | --list-apps | --search-apps <query> [limit] | --launch-argv <file.desktop> | --launch <file.desktop> | --list-plugins | --plugin-search <id> <query>]",
                 neoscope_core::PROGRAM_NAME
             ));
         }

@@ -58,6 +58,43 @@ pub struct PluginSession {
     pub consecutive_failures: u32,
 }
 
+/// A registered command (reference: api.register_command / runtime).
+#[derive(Debug, Clone)]
+pub struct CommandEntry {
+    /// Command id (unqualified).
+    pub id: String,
+    /// Owning plugin id.
+    pub plugin: String,
+    /// Human description.
+    pub description: String,
+    /// Whether the command requires arm/confirm before execution.
+    pub dangerous: bool,
+    /// Daemon-side execution action.
+    pub action: CommandAction,
+}
+
+/// How a built-in command is executed by the daemon.
+#[derive(Debug, Clone)]
+pub enum CommandAction {
+    /// Spawn an allowlisted argv (fire-and-forget, detached).
+    Argv(Vec<String>),
+    /// Clear plugin/app caches (rebuild app index).
+    ClearCache,
+    /// Run a kapture theme switch argv, then persist the matching theme name.
+    SwitchTheme {
+        /// Argv to spawn (e.g. kapture apply ...).
+        argv: Vec<String>,
+        /// Theme name persisted to config after a successful spawn.
+        theme_name: String,
+    },
+}
+
+#[derive(Debug, Clone)]
+struct ArmedCommand {
+    expires_at: std::time::Instant,
+    token: String,
+}
+
 /// Minimal daemon state (no UI).
 #[derive(Default)]
 pub struct DaemonState {
@@ -87,6 +124,10 @@ pub struct DaemonState {
     pub plugins: Vec<DiscoveredPlugin>,
     /// Persistent (reused) plugin sessions, keyed by plugin id.
     pub plugin_sessions: HashMap<String, PluginSession>,
+    /// Registered commands (qualified + unqualified names) for IPC/CLI.
+    pub commands: HashMap<String, CommandEntry>,
+    /// Armed dangerous-command confirmations: name -> (expiry, token).
+    armed_commands: HashMap<String, ArmedCommand>,
 }
 
 impl std::fmt::Debug for DaemonState {
@@ -103,6 +144,172 @@ impl std::fmt::Debug for DaemonState {
             .field("plugins", &self.plugins)
             .finish_non_exhaustive()
     }
+}
+
+fn builtin_command_entries() -> Vec<CommandEntry> {
+    vec![
+        CommandEntry {
+            id: "reboot".into(),
+            plugin: "commandline".into(),
+            description: "Restart the system".into(),
+            dangerous: true,
+            action: CommandAction::Argv(vec!["systemctl".into(), "reboot".into()]),
+        },
+        CommandEntry {
+            id: "poweroff".into(),
+            plugin: "commandline".into(),
+            description: "Shut down the system".into(),
+            dangerous: true,
+            action: CommandAction::Argv(vec!["systemctl".into(), "poweroff".into()]),
+        },
+        CommandEntry {
+            id: "lockscreen".into(),
+            plugin: "commandline".into(),
+            description: "Lock the current session".into(),
+            dangerous: true,
+            action: CommandAction::Argv(vec!["loginctl".into(), "lock-session".into()]),
+        },
+        CommandEntry {
+            id: "clear-cache".into(),
+            plugin: "commandline".into(),
+            description: "Clear plugin caches and rebuild app index".into(),
+            dangerous: false,
+            action: CommandAction::ClearCache,
+        },
+        CommandEntry {
+            id: "switch-dark-mode".into(),
+            plugin: "commandline".into(),
+            description: "Apply kapture default-dark preset + lovi-sophia theme".into(),
+            dangerous: false,
+            action: CommandAction::SwitchTheme {
+                argv: vec![
+                    "kapture".into(),
+                    "apply".into(),
+                    "default-dark".into(),
+                    "--theme=light".into(),
+                    "--no-overlay".into(),
+                    "--skip=wallpaper,window-rules,panel-layout".into(),
+                    "--yes".into(),
+                ],
+                theme_name: "lovi-sophia".into(),
+            },
+        },
+        CommandEntry {
+            id: "switch-light-mode".into(),
+            plugin: "commandline".into(),
+            description: "Apply kapture default-light preset + lovi-patricia theme".into(),
+            dangerous: false,
+            action: CommandAction::SwitchTheme {
+                argv: vec![
+                    "kapture".into(),
+                    "apply".into(),
+                    "default-light".into(),
+                    "--theme=dark".into(),
+                    "--no-overlay".into(),
+                    "--skip=wallpaper,window-rules,panel-layout".into(),
+                    "--yes".into(),
+                ],
+                theme_name: "lovi-patricia".into(),
+            },
+        },
+    ]
+}
+
+fn build_command_registry(plugins: &[DiscoveredPlugin]) -> HashMap<String, CommandEntry> {
+    let mut commands: HashMap<String, CommandEntry> = HashMap::new();
+    let mut register = |entry: CommandEntry| {
+        let qualified = format!("{}:{}", entry.plugin, entry.id);
+        commands.insert(qualified, entry.clone());
+        // unqualified name only if not taken (reference: setdefault)
+        commands.entry(entry.id.clone()).or_insert(entry);
+    };
+
+    for entry in builtin_command_entries() {
+        register(entry);
+    }
+
+    // Manifest-declared commands (defensive, reference-compatible shape).
+    for plugin in plugins {
+        let Some(declared) = plugin
+            .manifest
+            .raw
+            .get("commands")
+            .and_then(Value::as_array)
+        else {
+            continue;
+        };
+        for item in declared {
+            let Some(id) = item.get("id").and_then(Value::as_str).map(str::trim) else {
+                continue;
+            };
+            if id.is_empty() {
+                continue;
+            }
+            let description = item
+                .get("description")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string();
+            let dangerous = item
+                .get("dangerous")
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
+            let action = if let Some(argv) = item.get("argv").and_then(Value::as_array) {
+                let argv: Vec<String> = argv
+                    .iter()
+                    .filter_map(Value::as_str)
+                    .map(|s| s.to_string())
+                    .collect();
+                if argv.is_empty() {
+                    continue;
+                }
+                CommandAction::Argv(argv)
+            } else if id == "clear-cache" {
+                CommandAction::ClearCache
+            } else {
+                // No safe generic handler declared; skip.
+                continue;
+            };
+            register(CommandEntry {
+                id: id.to_string(),
+                plugin: plugin.manifest.id.clone(),
+                description,
+                dangerous,
+                action,
+            });
+        }
+    }
+    commands
+}
+
+fn new_confirm_token() -> String {
+    use std::io::Read;
+    let mut buf = [0u8; 16];
+    if let Ok(mut f) = std::fs::File::open("/dev/urandom") {
+        let _ = f.read_exact(&mut buf);
+    } else {
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default();
+        for (i, b) in buf.iter_mut().enumerate() {
+            *b = ((now.as_nanos() >> (i * 5)) ^ ((std::process::id() as u128) << (i % 7))) as u8;
+        }
+    }
+    buf.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+fn spawn_argv(argv: &[String]) -> Result<(), String> {
+    let Some(bin) = argv.first() else {
+        return Err("empty argv".to_string());
+    };
+    std::process::Command::new(bin)
+        .args(&argv[1..])
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .map(|_| ())
+        .map_err(|e| format!("failed to spawn '{}': {e}", bin))
 }
 
 impl DaemonState {
@@ -462,6 +669,8 @@ impl DaemonState {
                 self.config = Config::load();
                 self.apps = apps::load_desktop_apps();
                 self.plugins = plugins::discover_plugins(&self.config);
+                self.rebuild_commands();
+                self.armed_commands.clear();
                 json!({"ok": true, "reloaded": true, "apps": self.apps.len(), "plugins": self.plugins.len()})
             }
             "clear_cache" => {
@@ -479,21 +688,80 @@ impl DaemonState {
                 json!({"ok": true, "visible": self.visible, "seed": self.last_seed, "version": self.version, "buffer": self.buffer, "submitPending": self.submit_pending, "hasInjection": has_injection, "injectedText": injected_text, "injectedSubmit": injected_submit})
             }
             "commands" => {
-                json!({"ok": true, "commands": []})
+                // Return unique registered commands (dedupe qualified/unqualified aliases).
+                let mut seen: std::collections::BTreeSet<String> =
+                    std::collections::BTreeSet::new();
+                let mut list: Vec<Value> = Vec::new();
+                // Stable-ish: sort by plugin then id.
+                let mut entries: Vec<&CommandEntry> = self.commands.values().collect();
+                entries.sort_by(|a, b| a.plugin.cmp(&b.plugin).then(a.id.cmp(&b.id)));
+                for c in entries {
+                    let key = format!("{}:{}", c.plugin, c.id);
+                    if !seen.insert(key) {
+                        continue;
+                    }
+                    list.push(json!({
+                        "id": c.id,
+                        "plugin": c.plugin,
+                        "description": c.description,
+                        "dangerous": c.dangerous,
+                    }));
+                }
+                json!({"ok": true, "commands": list})
             }
             "command" => {
                 let name = msg.get("name").and_then(Value::as_str).unwrap_or("");
                 if name.is_empty() {
                     return json!({"ok": false, "error": "missing command name"});
                 }
-                json!({"ok": false, "error": format!("unknown command: {name}")})
+                let Some(entry) = self.command_entry(name) else {
+                    return json!({"ok": false, "error": format!("unknown command: {name}")});
+                };
+                if entry.dangerous {
+                    let token = msg
+                        .get("confirm_token")
+                        .and_then(Value::as_str)
+                        .unwrap_or("");
+                    let armed = self.armed_commands.get(name).cloned();
+                    let ok = armed
+                        .as_ref()
+                        .map(|a| {
+                            a.expires_at > std::time::Instant::now()
+                                && !token.is_empty()
+                                && token == a.token
+                        })
+                        .unwrap_or(false);
+                    if !ok {
+                        self.armed_commands.remove(name);
+                        return json!({"ok": false, "error": format!("dangerous command requires confirmation via /cmd: {name}")});
+                    }
+                    self.armed_commands.remove(name);
+                }
+                match self.execute_command_action(&entry.action) {
+                    Ok(result) => json!({"ok": true, "result": result}),
+                    Err(e) => json!({"ok": false, "error": e}),
+                }
             }
             "arm_command" => {
                 let name = msg.get("name").and_then(Value::as_str).unwrap_or("");
                 if name.is_empty() {
                     return json!({"ok": false, "error": "missing command name"});
                 }
-                json!({"ok": false, "error": format!("unknown command: {name}")})
+                let Some(entry) = self.command_entry(name) else {
+                    return json!({"ok": false, "error": format!("unknown command: {name}")});
+                };
+                if !entry.dangerous {
+                    return json!({"ok": true, "token": ""});
+                }
+                let token = new_confirm_token();
+                self.armed_commands.insert(
+                    name.to_string(),
+                    ArmedCommand {
+                        expires_at: std::time::Instant::now() + std::time::Duration::from_secs(15),
+                        token: token.clone(),
+                    },
+                );
+                json!({"ok": true, "token": token})
             }
             _ => json!({"ok": false, "error": format!("unknown cmd: {cmd}")}),
         }
@@ -623,6 +891,44 @@ impl DaemonState {
         }
     }
 
+    fn rebuild_commands(&mut self) {
+        self.commands = build_command_registry(&self.plugins);
+    }
+
+    fn command_entry(&self, name: &str) -> Option<CommandEntry> {
+        self.commands.get(name).cloned()
+    }
+
+    fn execute_command_action(&mut self, action: &CommandAction) -> Result<Value, String> {
+        match action {
+            CommandAction::ClearCache => {
+                // Mirror clear_cache IPC: rebuild app index (plugin cache clearing
+                // is handled by plugins themselves / not yet persistent here).
+                self.apps = apps::load_desktop_apps();
+                Ok(json!({"cleared": [], "apps": self.apps.len()}))
+            }
+            CommandAction::Argv(argv) => {
+                spawn_argv(argv)?;
+                Ok(json!({"spawned": true, "argv": argv}))
+            }
+            CommandAction::SwitchTheme { argv, theme_name } => {
+                spawn_argv(argv)?;
+                // Persist matching theme name (mirrors commandline plugin).
+                let path = crate::paths::config_path();
+                let mut map = crate::config::load_user_map(&path)?;
+                map.insert("followSystem".to_string(), Value::Bool(false));
+                map.insert(
+                    "activeColorscheme".to_string(),
+                    Value::String(theme_name.clone()),
+                );
+                crate::config::save_user_map(&path, &map)?;
+                // Refresh in-memory config so subsequent reads see it.
+                self.config = Config::load();
+                Ok(json!({"theme": theme_name, "spawned": true}))
+            }
+        }
+    }
+
     fn apply_buffered_key(&mut self, key: &str) {
         if key == "Escape" {
             self.clear_buffer_state();
@@ -730,13 +1036,15 @@ pub fn serve(socket: &Path) -> Result<(), String> {
     eprintln!("neoscope-rs daemon listening on {}", socket.display());
     let config = Config::load();
     let discovered = plugins::discover_plugins(&config);
-    let state = Arc::new(Mutex::new(DaemonState {
+    let mut st = DaemonState {
         buffer_path: crate::paths::buffer_path(),
         apps: apps::load_desktop_apps(),
         config,
         plugins: discovered,
         ..Default::default()
-    }));
+    };
+    st.rebuild_commands();
+    let state = Arc::new(Mutex::new(st));
     {
         let state = lock_state(&state);
         eprintln!(
