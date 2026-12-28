@@ -150,9 +150,9 @@ build_from_source() {
   mkdir -p "$TMP/prebuilt/bin" "$TMP/prebuilt/lib/neoscope" "$TMP/prebuilt/share/neoscope/ui" "$TMP/prebuilt/share/neoscope/colorschemes" "$TMP/prebuilt/share/neoscope/extras"
   cp rs/target/release/neoscope "$TMP/prebuilt/lib/neoscope/"
   cp rs/target/release/neoscope-gui "$TMP/prebuilt/lib/neoscope/"
-  cp -R src/ui/. "$TMP/prebuilt/share/neoscope/ui/"
-  cp -R src/colorschemes/. "$TMP/prebuilt/share/neoscope/colorschemes/"
-  cp src/config.json "$TMP/prebuilt/share/neoscope/config.json"
+  cp -R assets/ui/. "$TMP/prebuilt/share/neoscope/ui/"
+  cp -R assets/colorschemes/. "$TMP/prebuilt/share/neoscope/colorschemes/"
+  cp assets/config.json "$TMP/prebuilt/share/neoscope/config.json"
   cp -R extras/. "$TMP/prebuilt/share/neoscope/extras/"
   for bin in calculator google youtube emoji converter window audio theme commandline qmlslot-demo color tmux clipboard; do
     if [ -f "rs/target/release/$bin" ]; then

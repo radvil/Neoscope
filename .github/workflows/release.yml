@@ -52,9 +52,9 @@ jobs:
           mkdir -p "$staging/bin" "$staging/lib/neoscope" "$staging/share/neoscope/ui" "$staging/share/neoscope/colorschemes" "$staging/share/neoscope/extras"
           install -m 0755 rs/target/release/neoscope "$staging/lib/neoscope/neoscope"
           install -m 0755 rs/target/release/neoscope-gui "$staging/lib/neoscope/neoscope-gui"
-          cp -R src/ui/. "$staging/share/neoscope/ui/"
-          cp -R src/colorschemes/. "$staging/share/neoscope/colorschemes/"
-          cp src/config.json "$staging/share/neoscope/config.json"
+          cp -R assets/ui/. "$staging/share/neoscope/ui/"
+          cp -R assets/colorschemes/. "$staging/share/neoscope/colorschemes/"
+          cp assets/config.json "$staging/share/neoscope/config.json"
           cp -R extras/. "$staging/share/neoscope/extras/"
           for bin in calculator google youtube emoji converter window audio theme commandline qmlslot-demo color tmux clipboard; do
             if [ -f "rs/target/release/$bin" ]; then
