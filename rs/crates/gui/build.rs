@@ -40,7 +40,10 @@ fn main() {
     println!("cargo:rerun-if-changed=src/bridge.rs");
 
     let mut builder = CxxQtBuilder::new();
-    builder = builder.qt_module("Quick").qt_module("Qml");
+    builder = builder
+        .qt_module("Quick")
+        .qt_module("Qml")
+        .qt_module("Concurrent");
     unsafe {
         builder
             .cc_builder(|cc| {

@@ -6,7 +6,9 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QQmlContext>
+#include <QtConcurrent>
 #include <QTimer>
+#include <QThreadPool>
 
 extern "C" {
 char *neoscope_gui_palette_json();
@@ -161,7 +163,7 @@ QVariantMap GuiBackend::uiSlotForResult(const QVariantMap &result, const QString
     return out;
 }
 
-QVariantList GuiBackend::search(const QString &text) const
+QVariantList GuiBackend::searchBlocking(const QString &text)
 {
     const QByteArray q = text.toUtf8();
     char *json = neoscope_gui_search(q.constData());
@@ -176,6 +178,35 @@ QVariantList GuiBackend::search(const QString &text) const
         return {};
     }
     return doc.array().toVariantList();
+}
+
+QVariantList GuiBackend::search(const QString &text) const
+{
+    return searchBlocking(text);
+}
+
+void GuiBackend::searchAsync(const QString &text, bool preserveSelection)
+{
+    const quint64 generation = ++m_searchGeneration;
+    auto *watcher = new QFutureWatcher<QVariantList>(this);
+    connect(watcher, &QFutureWatcher<QVariantList>::finished, this,
+            [this, watcher, generation, preserveSelection]() {
+                const QVariantList results = watcher->result();
+                watcher->deleteLater();
+                // Drop outdated responses: only the latest request applies.
+                if (generation != m_searchGeneration) {
+                    return;
+                }
+                Q_EMIT searchResultsReady(results, preserveSelection);
+            });
+    QFuture<QVariantList> future = QtConcurrent::run(
+        QThreadPool::globalInstance(), [text]() { return searchBlocking(text); });
+    watcher->setFuture(future);
+}
+
+void GuiBackend::cancelSearches()
+{
+    ++m_searchGeneration;
 }
 
 QVariantMap GuiBackend::commandModeForQuery(const QString &text) const

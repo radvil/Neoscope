@@ -19,6 +19,8 @@ public:
     Q_INVOKABLE QVariantMap currentPalette() const;
     Q_INVOKABLE QVariantMap uiSlotForResult(const QVariantMap &result, const QString &slot) const;
     Q_INVOKABLE QVariantList search(const QString &text) const;
+    Q_INVOKABLE void searchAsync(const QString &text, bool preserveSelection);
+    Q_INVOKABLE void cancelSearches();
     Q_INVOKABLE QVariantMap commandModeForQuery(const QString &text) const;
     Q_INVOKABLE QString keybindingAction(const QVariantMap &result, const QString &combo) const;
     Q_INVOKABLE bool activateAction(const QVariantMap &result, const QString &action) const;
@@ -30,11 +32,15 @@ Q_SIGNALS:
     void paletteChanged();
     void visibilityChanged(bool visible);
     void queryInjected(const QString &text, bool submit);
+    void searchResultsReady(const QVariantList &results, bool preserveSelection);
 
 private:
+    static QVariantList searchBlocking(const QString &text);
+
     bool m_daemonVisible = false;
     QString m_lastSeed;
     qint64 m_lastVersion = -1;
+    quint64 m_searchGeneration = 0;
 };
 
 extern "C" GuiBackend *create_gui_backend();
