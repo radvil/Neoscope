@@ -78,6 +78,10 @@ GuiBackend::GuiBackend(QObject *parent)
         const QString seed = obj.value(QStringLiteral("seed")).toString();
         const qint64 version = static_cast<qint64>(obj.value(QStringLiteral("version")).toDouble(0));
         const QString buffer = obj.value(QStringLiteral("buffer")).toString();
+        const bool submitPending = obj.value(QStringLiteral("submitPending")).toBool(false);
+        const bool hasInjection = obj.value(QStringLiteral("hasInjection")).toBool(false);
+        const QString injectedText = obj.value(QStringLiteral("injectedText")).toString();
+        const bool injectedSubmit = obj.value(QStringLiteral("injectedSubmit")).toBool(false);
 
         if (visible && (!m_daemonVisible || seed != m_lastSeed || version != m_lastVersion)) {
             const bool firstSync = !m_daemonVisible;
@@ -88,9 +92,12 @@ GuiBackend::GuiBackend(QObject *parent)
             Q_EMIT visibilityChanged(true);
             // Prefer live buffer text when buffer-key updated version; keep seed on first
             // open when no buffered text exists (initial version is 0).
+            // A flushed injection (below) supersedes this poll's buffer/seed.
             const bool bufferUpdate = versionChanged && (!firstSync || !buffer.isEmpty());
-            if (bufferUpdate) {
-                Q_EMIT queryInjected(buffer, false);
+            if (hasInjection) {
+                // Emitted after this block, once.
+            } else if (bufferUpdate) {
+                Q_EMIT queryInjected(buffer, submitPending);
             } else {
                 Q_EMIT queryInjected(seed, false);
             }
@@ -99,6 +106,13 @@ GuiBackend::GuiBackend(QObject *parent)
             m_lastSeed.clear();
             m_lastVersion = version;
             Q_EMIT visibilityChanged(false);
+        }
+        if (hasInjection) {
+            // Daemon already consumed-on-read; deliver flush/timeout text
+            // with its submit intent exactly once (BUG-13/BUG-01).
+            m_lastSeed = seed;
+            m_lastVersion = version;
+            Q_EMIT queryInjected(injectedText, injectedSubmit);
         }
     });
     daemonTimer->start();
