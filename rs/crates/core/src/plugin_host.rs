@@ -137,6 +137,11 @@ impl PluginProcess {
         self.call("action", params, timeout)
     }
 
+    /// Send `clear_cache` and return the result value.
+    pub fn clear_cache(&mut self, timeout: Duration) -> Result<Value, String> {
+        self.call("clear_cache", json!({}), timeout)
+    }
+
     /// Send `shutdown` (best effort) and wait for exit.
     pub fn shutdown(&mut self, timeout: Duration) -> Result<(), String> {
         let _ = self.call("shutdown", json!({}), timeout);
