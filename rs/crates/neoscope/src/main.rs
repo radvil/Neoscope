@@ -14,183 +14,118 @@ fn main() {
 }
 
 fn run() -> Result<(), String> {
-    let args: Vec<String> = std::env::args().skip(1).collect();
+    let mut args: Vec<String> = std::env::args().skip(1).collect();
+    let json_out = take_flag(&mut args, "--json");
+    let help = take_flag(&mut args, "--help") || take_flag(&mut args, "-h");
+    let yes = take_flag(&mut args, "--yes");
+
+    if help {
+        print_help();
+        return Ok(());
+    }
 
     match args.as_slice() {
-        // P5-T01 IPC/daemon commands
+        // Daemon / IPC
         [cmd] if cmd == "daemon" => {
             ipc::serve(&neoscope_core::paths::socket_path())?;
         }
         [cmd] if cmd == "ping" => {
-            let resp =
-                ipc::send_request(&neoscope_core::paths::socket_path(), &json!({"cmd":"ping"}))?;
-            println!(
-                "{}",
-                serde_json::to_string(&resp).unwrap_or_else(|_| "{}".to_string())
-            );
+            let resp = send(&json!({"cmd":"ping"}))?;
+            print_response(&resp, json_out);
         }
         [cmd] if cmd == "hide" => {
-            let resp =
-                ipc::send_request(&neoscope_core::paths::socket_path(), &json!({"cmd":"hide"}))?;
-            println!(
-                "{}",
-                serde_json::to_string(&resp).unwrap_or_else(|_| "{}".to_string())
-            );
+            let resp = send(&json!({"cmd":"hide"}))?;
+            print_response(&resp, json_out);
         }
         [cmd] if cmd == "open" || cmd == "toggle" => {
-            let resp =
-                ipc::send_request(&neoscope_core::paths::socket_path(), &json!({"cmd": cmd}))?;
-            println!(
-                "{}",
-                serde_json::to_string(&resp).unwrap_or_else(|_| "{}".to_string())
-            );
+            let resp = send(&json!({"cmd": cmd}))?;
+            print_response(&resp, json_out);
         }
         [cmd, seed] if cmd == "open" || cmd == "toggle" => {
-            let resp = ipc::send_request(
-                &neoscope_core::paths::socket_path(),
-                &json!({"cmd": cmd, "seed": seed}),
-            )?;
-            println!(
-                "{}",
-                serde_json::to_string(&resp).unwrap_or_else(|_| "{}".to_string())
-            );
+            let resp = send(&json!({"cmd": cmd, "seed": seed}))?;
+            print_response(&resp, json_out);
         }
         [cmd] if cmd == "flush" => {
-            let resp = ipc::send_request(
-                &neoscope_core::paths::socket_path(),
-                &json!({"cmd":"flush"}),
-            )?;
-            println!(
-                "{}",
-                serde_json::to_string(&resp).unwrap_or_else(|_| "{}".to_string())
-            );
+            let resp = send(&json!({"cmd":"flush"}))?;
+            print_response(&resp, json_out);
         }
         [cmd, key] if cmd == "buffer-key" => {
-            let resp = ipc::send_request(
-                &neoscope_core::paths::socket_path(),
-                &json!({"cmd":"buffer_key","key": key}),
-            )?;
-            println!(
-                "{}",
-                serde_json::to_string(&resp).unwrap_or_else(|_| "{}".to_string())
-            );
+            let resp = send(&json!({"cmd":"buffer_key","key": key}))?;
+            print_response(&resp, json_out);
         }
         [cmd, query] if cmd == "search" => {
-            let resp = ipc::send_request(
-                &neoscope_core::paths::socket_path(),
-                &json!({"cmd":"search","query": query}),
-            )?;
-            println!(
-                "{}",
-                serde_json::to_string(&resp).unwrap_or_else(|_| "{}".to_string())
-            );
+            let resp = send(&json!({"cmd":"search","query": query}))?;
+            print_response(&resp, json_out);
         }
         [cmd, exec] if cmd == "launch-exec" => {
-            let resp = ipc::send_request(
-                &neoscope_core::paths::socket_path(),
-                &json!({"cmd":"launch","exec": exec}),
-            )?;
-            println!(
-                "{}",
-                serde_json::to_string(&resp).unwrap_or_else(|_| "{}".to_string())
-            );
+            let resp = send(&json!({"cmd":"launch","exec": exec}))?;
+            print_response(&resp, json_out);
         }
         [cmd] if cmd == "reload" => {
-            let resp = ipc::send_request(
-                &neoscope_core::paths::socket_path(),
-                &json!({"cmd":"reload_config"}),
-            )?;
-            println!(
-                "{}",
-                serde_json::to_string(&resp).unwrap_or_else(|_| "{}".to_string())
-            );
+            let resp = send(&json!({"cmd":"reload_config"}))?;
+            print_response(&resp, json_out);
         }
         [cmd] if cmd == "clear-cache" => {
             eprintln!(
                 "Warning: clear-cache will wipe plugin caches (including clipboard history) and rebuild the app index."
             );
-            eprint!("Proceed? [y/N]: ");
-            use std::io::Write as _;
-            let _ = std::io::stderr().flush();
-            let mut line = String::new();
-            std::io::stdin()
-                .read_line(&mut line)
-                .map_err(|e| format!("failed to read confirmation: {e}"))?;
-            let answer = line.trim();
-            if !(answer == "y" || answer == "Y" || answer == "yes" || answer == "YES") {
-                println!(
-                    "{}",
-                    serde_json::to_string(&json!({"ok": false, "cancelled": true}))
-                        .unwrap_or_else(|_| "{\"ok\":false,\"cancelled\":true}".to_string())
-                );
+            let confirmed = if yes {
+                true
+            } else {
+                eprint!("Proceed? [y/N]: ");
+                use std::io::Write as _;
+                let _ = std::io::stderr().flush();
+                let mut line = String::new();
+                std::io::stdin()
+                    .read_line(&mut line)
+                    .map_err(|e| format!("failed to read confirmation: {e}"))?;
+                let answer = line.trim();
+                answer == "y" || answer == "Y" || answer == "yes" || answer == "YES"
+            };
+            if !confirmed {
+                let resp = json!({"ok": false, "cancelled": true});
+                print_response(&resp, json_out);
                 return Ok(());
             }
-            match ipc::send_request(
-                &neoscope_core::paths::socket_path(),
-                &json!({"cmd":"clear_cache"}),
-            ) {
-                Ok(resp) => println!(
-                    "{}",
-                    serde_json::to_string(&resp).unwrap_or_else(|_| "{}".to_string())
-                ),
-                Err(_) => {
-                    // BUG-02: clear-cache should also work when daemon is stopped.
-                    println!(
-                        "{}",
-                        serde_json::to_string(&json!({"ok": true, "cleared": [], "stopped": true}))
-                            .unwrap()
-                    );
-                }
-            }
+            let resp = match send(&json!({"cmd":"clear_cache"})) {
+                Ok(resp) => resp,
+                Err(_) => json!({"ok": true, "cleared": [], "stopped": true}),
+            };
+            print_response(&resp, json_out);
         }
         [cmd] if cmd == "commands" => {
-            let resp = ipc::send_request(
-                &neoscope_core::paths::socket_path(),
-                &json!({"cmd":"commands"}),
-            )?;
-            println!(
-                "{}",
-                serde_json::to_string(&resp).unwrap_or_else(|_| "{}".to_string())
-            );
+            let resp = send(&json!({"cmd":"commands"}))?;
+            print_response(&resp, json_out);
         }
         [cmd, name] if cmd == "command" => {
-            let resp = ipc::send_request(
-                &neoscope_core::paths::socket_path(),
-                &json!({"cmd":"command","name": name}),
-            )?;
-            println!(
-                "{}",
-                serde_json::to_string(&resp).unwrap_or_else(|_| "{}".to_string())
-            );
+            let resp = send(&json!({"cmd":"command","name": name}))?;
+            print_response(&resp, json_out);
         }
         [cmd, name, token] if cmd == "command" => {
-            let resp = ipc::send_request(
-                &neoscope_core::paths::socket_path(),
-                &json!({"cmd":"command","name": name, "confirm_token": token}),
-            )?;
-            println!(
-                "{}",
-                serde_json::to_string(&resp).unwrap_or_else(|_| "{}".to_string())
-            );
+            let resp = send(&json!({"cmd":"command","name": name, "confirm_token": token}))?;
+            print_response(&resp, json_out);
         }
         [cmd, name] if cmd == "arm-command" => {
-            let resp = ipc::send_request(
-                &neoscope_core::paths::socket_path(),
-                &json!({"cmd":"arm_command","name": name}),
-            )?;
-            println!(
-                "{}",
-                serde_json::to_string(&resp).unwrap_or_else(|_| "{}".to_string())
-            );
+            let resp = send(&json!({"cmd":"arm_command","name": name}))?;
+            print_response(&resp, json_out);
         }
 
+        // Colorschemes / plugins
         [cmd] if cmd == "list-colorschemes" => {
             let cfg = Config::load();
             let schemes = load_theme_registry(&cfg);
             let names: Vec<String> = schemes.keys().cloned().collect();
-            println!("colorschemes={}", names.len());
-            for name in &names {
-                println!("{name}");
+            if json_out {
+                println!(
+                    "{}",
+                    serde_json::to_string(&json!({"ok": true, "colorschemes": names}))
+                        .unwrap_or_else(|_| "{}".to_string())
+                );
+            } else {
+                println!("colorschemes={}", names.len());
+                for name in &names {
+                    println!("{name}");
+                }
             }
         }
         [cmd, name] if cmd == "set-colorscheme" || cmd == "--set-colorscheme" => {
@@ -201,14 +136,19 @@ fn run() -> Result<(), String> {
                 let names: Vec<String> = schemes.keys().cloned().collect();
                 return Err(format!(
                     "unknown colorscheme '{name}' (available: {})",
-                    names.join(",")
+                    names.join(", ")
                 ));
             }
             save_user_change(|map| {
                 map.insert("followSystem".to_string(), Value::Bool(false));
-                map.insert("activeColorscheme".to_string(), Value::String(key));
+                map.insert("activeColorscheme".to_string(), Value::String(key.clone()));
             })?;
-            print_summary(&Config::load(), &schemes);
+            let cfg = Config::load();
+            if json_out {
+                print_summary_json(&cfg, &schemes);
+            } else {
+                print_summary(&cfg, &schemes);
+            }
         }
         [cmd, value] if cmd == "follow-system" => {
             let enabled = match value.to_lowercase().as_str() {
@@ -216,7 +156,7 @@ fn run() -> Result<(), String> {
                 "off" | "false" | "0" | "no" => false,
                 _ => {
                     return Err(format!(
-                        "invalid follow-system value '{value}' (use on|off)"
+                        "invalid follow-system value '{value}' (use: on|off)"
                     ))
                 }
             };
@@ -224,79 +164,141 @@ fn run() -> Result<(), String> {
                 map.insert("followSystem".to_string(), Value::Bool(enabled));
             })?;
             let cfg = Config::load();
-            print_summary(&cfg, &load_theme_registry(&cfg));
+            let schemes = load_theme_registry(&cfg);
+            if json_out {
+                print_summary_json(&cfg, &schemes);
+            } else {
+                print_summary(&cfg, &schemes);
+            }
         }
         [cmd] if cmd == "plugins" || cmd == "--list-plugins" => {
             let cfg = Config::load();
             let plugins = neoscope_core::plugins::discover_plugins(&cfg);
             let theme_packs = neoscope_core::plugins::discover_theme_packs(&cfg);
-            println!("plugins={}", plugins.len());
-            for p in &plugins {
+            if json_out {
+                let items: Vec<Value> = plugins
+                    .iter()
+                    .map(|p| {
+                        json!({
+                            "id": p.manifest.id,
+                            "name": p.manifest.name,
+                            "version": p.manifest.version,
+                            "api": neoscope_core::plugins::PLUGIN_API,
+                            "source": p.source.as_str(),
+                            "manifest_enabled": p.manifest.enabled,
+                            "exec": p.manifest.exec,
+                            "dir": p.dir.display().to_string(),
+                        })
+                    })
+                    .collect();
+                let themes: Vec<Value> = theme_packs
+                    .iter()
+                    .map(|t| json!({"name": t.name, "plugin": t.plugin_id}))
+                    .collect();
                 println!(
-                    "plugin: {} name={:?} version={} api={} source={} manifest_enabled={} exec={} dir={}",
-                    p.manifest.id,
-                    p.manifest.name,
-                    p.manifest.version,
-                    neoscope_core::plugins::PLUGIN_API,
-                    p.source.as_str(),
-                    p.manifest.enabled,
-                    p.manifest.exec.as_deref().unwrap_or("-"),
-                    p.dir.display()
+                    "{}",
+                    serde_json::to_string(
+                        &json!({"ok": true, "plugins": items, "theme_packs": themes})
+                    )
+                    .unwrap_or_else(|_| "{}".to_string())
                 );
-            }
-            println!("theme_packs={}", theme_packs.len());
-            for t in &theme_packs {
-                println!("theme: {} (plugin={})", t.name, t.plugin_id);
+            } else {
+                println!("plugins={}", plugins.len());
+                for p in &plugins {
+                    println!(
+                        "plugin: {} name={:?} version={} api={} source={} manifest_enabled={} exec={} dir={}",
+                        p.manifest.id,
+                        p.manifest.name,
+                        p.manifest.version,
+                        neoscope_core::plugins::PLUGIN_API,
+                        p.source.as_str(),
+                        p.manifest.enabled,
+                        p.manifest.exec.as_deref().unwrap_or("-"),
+                        p.dir.display()
+                    );
+                }
+                println!("theme_packs={}", theme_packs.len());
+                for t in &theme_packs {
+                    println!("theme: {} (plugin={})", t.name, t.plugin_id);
+                }
             }
         }
 
         // Manual/debug commands
         [cmd] if cmd == "--list-apps" => {
             let apps = neoscope_core::apps::load_desktop_apps();
-            println!("apps={}", apps.len());
-            for app in &apps {
+            if json_out {
+                let items: Vec<Value> = apps
+                    .iter()
+                    .map(|app| {
+                        json!({
+                            "id": app.id,
+                            "name": app.name,
+                            "exec": app.exec,
+                            "icon": app.icon,
+                            "terminal": app.terminal,
+                        })
+                    })
+                    .collect();
                 println!(
-                    "app: {} name={:?} exec={:?} icon={} terminal={}",
-                    app.id, app.name, app.exec, app.icon, app.terminal
+                    "{}",
+                    serde_json::to_string(&json!({"ok": true, "apps": items, "count": apps.len()}))
+                        .unwrap_or_else(|_| "{}".to_string())
                 );
+            } else {
+                println!("apps={}", apps.len());
+                for app in &apps {
+                    println!(
+                        "app: {} name={:?} exec={:?} icon={} terminal={}",
+                        app.id, app.name, app.exec, app.icon, app.terminal
+                    );
+                }
             }
         }
         [cmd, query] if cmd == "--search-apps" => {
-            let apps = neoscope_core::apps::load_desktop_apps();
-            let results = neoscope_core::apps::search_apps(&apps, query, 10);
-            println!("matches={}", results.len());
-            for app in &results {
-                println!("match: {} name={:?} exec={:?}", app.id, app.name, app.exec);
-            }
+            print_app_search(query, 10, json_out)?;
         }
         [cmd, query, limit] if cmd == "--search-apps" => {
             let limit: usize = limit
                 .parse()
-                .map_err(|_| format!("invalid limit '{limit}'"))?;
-            let apps = neoscope_core::apps::load_desktop_apps();
-            let results = neoscope_core::apps::search_apps(&apps, query, limit);
-            println!("matches={}", results.len());
-            for app in &results {
-                println!("match: {} name={:?} exec={:?}", app.id, app.name, app.exec);
-            }
+                .map_err(|_| format!("invalid limit '{limit}' (expected integer)"))?;
+            print_app_search(query, limit, json_out)?;
         }
         [cmd, file] if cmd == "--launch-argv" => {
             let path = std::path::PathBuf::from(file);
             let entry = neoscope_core::apps::load_entry_from_file(&path)
                 .ok_or_else(|| format!("cannot load launchable desktop entry: {file}"))?;
             let argv = neoscope_core::apps::launch_argv(&entry)?;
-            println!("terminal={}", entry.terminal);
-            println!("argv={argv:?}");
+            if json_out {
+                println!(
+                    "{}",
+                    serde_json::to_string(
+                        &json!({"ok": true, "terminal": entry.terminal, "argv": argv})
+                    )
+                    .unwrap_or_else(|_| "{}".to_string())
+                );
+            } else {
+                println!("terminal={}", entry.terminal);
+                println!("argv={argv:?}");
+            }
         }
         [cmd, file] if cmd == "--launch" => {
             let path = std::path::PathBuf::from(file);
             let entry = neoscope_core::apps::load_entry_from_file(&path)
                 .ok_or_else(|| format!("cannot load launchable desktop entry: {file}"))?;
             let argv = neoscope_core::apps::launch_argv(&entry)?;
-            println!("terminal={}", entry.terminal);
-            println!("argv={argv:?}");
             let child = neoscope_core::apps::launch_entry(&entry)?;
-            println!("pid={}", child.id());
+            if json_out {
+                println!(
+                    "{}",
+                    serde_json::to_string(&json!({"ok": true, "terminal": entry.terminal, "argv": argv, "pid": child.id()}))
+                        .unwrap_or_else(|_| "{}".to_string())
+                );
+            } else {
+                println!("terminal={}", entry.terminal);
+                println!("argv={argv:?}");
+                println!("pid={}", child.id());
+            }
         }
         [cmd, id, query] if cmd == "--plugin-search" => {
             let cfg = Config::load();
@@ -336,36 +338,140 @@ fn run() -> Result<(), String> {
                 neoscope_core::plugin_host::DEFAULT_TIMEOUT,
             )?;
             let _ = proc.shutdown(neoscope_core::plugin_host::DEFAULT_TIMEOUT);
-            println!("init={init}");
-            println!("result={result}");
+            if json_out {
+                println!(
+                    "{}",
+                    serde_json::to_string(&json!({"ok": true, "init": init, "result": result}))
+                        .unwrap_or_else(|_| "{}".to_string())
+                );
+            } else {
+                println!("init={init}");
+                println!("result={result}");
+            }
         }
 
-        // P2/P3 config + summary
+        // Summary / cycle
         [] => {
             let cfg = Config::load();
-            print_summary(
-                &cfg,
-                &load_builtin_themes(&neoscope_core::paths::schemes_dir()),
-            );
+            let schemes = load_builtin_themes(&neoscope_core::paths::schemes_dir());
+            if json_out {
+                print_summary_json(&cfg, &schemes);
+            } else {
+                print_summary(&cfg, &schemes);
+            }
         }
         [cmd] if cmd == "--cycle-colorscheme" || cmd == "cycle-colorscheme" => {
             let schemes = load_builtin_themes(&neoscope_core::paths::schemes_dir());
             let names: Vec<String> = schemes.keys().cloned().collect();
-            cycle_and_print(&names, &schemes, 1)?;
+            cycle_and_print(&names, &schemes, 1, json_out)?;
         }
         [cmd, delta] if cmd == "--cycle-colorscheme" || cmd == "cycle-colorscheme" => {
             let schemes = load_builtin_themes(&neoscope_core::paths::schemes_dir());
             let names: Vec<String> = schemes.keys().cloned().collect();
             let delta: i64 = delta
                 .parse()
-                .map_err(|_| format!("invalid cycle delta '{delta}'"))?;
-            cycle_and_print(&names, &schemes, delta)?;
+                .map_err(|_| format!("invalid cycle delta '{delta}' (expected integer)"))?;
+            cycle_and_print(&names, &schemes, delta, json_out)?;
+        }
+
+        [cmd] if cmd == "help" => {
+            print_help();
         }
         _ => {
-            return Err(format!(
-                "usage: {} [daemon|ping|open [text]|toggle [text]|hide|flush|buffer-key <key>|search <query>|launch-exec <exec>|reload|clear-cache|commands|command <name> [token]|arm-command <name>|list-colorschemes|set-colorscheme <name>|follow-system on|off|plugins | --cycle-colorscheme [delta] | --list-apps | --search-apps <query> [limit] | --launch-argv <file.desktop> | --launch <file.desktop> | --plugin-search <id> <query>]",
-                neoscope_core::PROGRAM_NAME
-            ));
+            return Err(usage_error(&args));
+        }
+    }
+    Ok(())
+}
+
+fn take_flag(args: &mut Vec<String>, flag: &str) -> bool {
+    let before = args.len();
+    args.retain(|a| a != flag);
+    args.len() != before
+}
+
+fn send(req: &Value) -> Result<Value, String> {
+    ipc::send_request(&neoscope_core::paths::socket_path(), req)
+}
+
+fn print_response(resp: &Value, _json_out: bool) {
+    // IPC responses are JSON already; --json keeps machine output stable.
+    println!(
+        "{}",
+        serde_json::to_string(resp).unwrap_or_else(|_| "{}".to_string())
+    );
+}
+
+fn usage_error(args: &[String]) -> String {
+    let cmd = args.first().map(String::as_str).unwrap_or("");
+    if cmd.is_empty() {
+        "missing command. Run `neoscope --help` for usage.".to_string()
+    } else {
+        format!("unknown command '{cmd}'. Run `neoscope --help` for usage.")
+    }
+}
+
+fn print_help() {
+    println!(
+        "{} - keyboard-driven launcher/command palette",
+        neoscope_core::PROGRAM_NAME
+    );
+    println!();
+    println!("Usage:");
+    println!("  neoscope [--json] <command> [args]");
+    println!("  neoscope --help");
+    println!();
+    println!("Commands:");
+    println!("  daemon                         Run the daemon (foreground)");
+    println!("  ping                           Check daemon status");
+    println!("  open [text]                    Open launcher (optional seed text)");
+    println!("  toggle [text]                  Toggle launcher (optional seed text)");
+    println!("  hide                           Hide launcher");
+    println!("  flush                          Flush pending input buffer");
+    println!("  buffer-key <key>               Send one buffered key");
+    println!("  search <query>                 Search via daemon");
+    println!("  launch-exec <exec>             Launch desktop exec string");
+    println!("  reload                         Reload daemon config/plugins");
+    println!("  clear-cache [--yes]            Clear plugin caches (prompts unless --yes)");
+    println!("  commands                       List available /commands");
+    println!("  command <name> [token]         Run /command (token for confirmation)");
+    println!("  arm-command <name>             Arm dangerous /command");
+    println!("  list-colorschemes              List available colorschemes");
+    println!("  set-colorscheme <name>         Set active colorscheme");
+    println!("  follow-system on|off           Enable/disable system colorscheme follow");
+    println!("  cycle-colorscheme [delta]      Cycle colorscheme");
+    println!("  plugins                        List discovered plugins and theme packs");
+    println!();
+    println!("Debug / manual:");
+    println!("  --list-apps                    List launchable desktop apps");
+    println!("  --search-apps <query> [limit]  Search desktop apps");
+    println!("  --launch-argv <file.desktop>   Show launch argv for desktop entry");
+    println!("  --launch <file.desktop>        Launch desktop entry");
+    println!("  --plugin-search <id> <query>   Run a plugin search manually");
+    println!();
+    println!("Options:");
+    println!("  --json                         Emit machine-readable JSON output");
+    println!("  --yes                          Auto-confirm prompts (e.g. clear-cache)");
+    println!("  -h, --help                     Show this help");
+}
+
+fn print_app_search(query: &str, limit: usize, json_out: bool) -> Result<(), String> {
+    let apps = neoscope_core::apps::load_desktop_apps();
+    let results = neoscope_core::apps::search_apps(&apps, query, limit);
+    if json_out {
+        let items: Vec<Value> = results
+            .iter()
+            .map(|app| json!({"id": app.id, "name": app.name, "exec": app.exec}))
+            .collect();
+        println!(
+            "{}",
+            serde_json::to_string(&json!({"ok": true, "query": query, "limit": limit, "matches": items, "count": results.len()}))
+                .unwrap_or_else(|_| "{}".to_string())
+        );
+    } else {
+        println!("matches={}", results.len());
+        for app in &results {
+            println!("match: {} name={:?} exec={:?}", app.id, app.name, app.exec);
         }
     }
     Ok(())
@@ -375,6 +481,7 @@ fn cycle_and_print(
     names: &[String],
     schemes: &std::collections::BTreeMap<String, neoscope_core::palette::Palette>,
     delta: i64,
+    json_out: bool,
 ) -> Result<(), String> {
     let cfg = Config::load();
     let next = cycle_colorscheme(names, &cfg.active_colorscheme, delta)
@@ -383,7 +490,12 @@ fn cycle_and_print(
         map.insert("followSystem".to_string(), Value::Bool(false));
         map.insert("activeColorscheme".to_string(), Value::String(next));
     })?;
-    print_summary(&Config::load(), schemes);
+    let cfg = Config::load();
+    if json_out {
+        print_summary_json(&cfg, schemes);
+    } else {
+        print_summary(&cfg, schemes);
+    }
     Ok(())
 }
 
@@ -397,17 +509,65 @@ where
     save_user_map(&path, &map)
 }
 
+fn summary_json(
+    cfg: &Config,
+    schemes: &std::collections::BTreeMap<String, neoscope_core::palette::Palette>,
+) -> Value {
+    let kde = read_kde_palette(&neoscope_core::paths::kdeglobals_path());
+    let pal = effective_palette(cfg, schemes, &kde);
+    let names: Vec<String> = schemes.keys().cloned().collect();
+    let apps = neoscope_core::apps::load_desktop_apps();
+    json!({
+        "ok": true,
+        "name": neoscope_core::PROGRAM_NAME,
+        "config": {
+            "followSystem": cfg.follow_system,
+            "activeColorscheme": cfg.active_colorscheme,
+            "bufferTimeoutMs": cfg.buffer_timeout_ms,
+            "searchDebounceMs": cfg.search_debounce_ms,
+            "maxResults": cfg.max_results,
+            "maxVisibleRows": cfg.max_visible_rows,
+            "searchPosition": cfg.search_position.as_str(),
+            "plugins": cfg.plugins.len(),
+            "extraKeys": cfg.extra.len(),
+        },
+        "pluginApi": neoscope_plugin_sdk::API_VERSION,
+        "colorschemes": names,
+        "palette": {
+            "name": pal.name,
+            "bg": pal.bg,
+            "surface": pal.surface,
+            "fg": pal.fg,
+            "muted": pal.muted,
+            "accent": pal.accent,
+            "border": pal.border,
+        },
+        "apps": apps.len(),
+    })
+}
+
+fn print_summary_json(
+    cfg: &Config,
+    schemes: &std::collections::BTreeMap<String, neoscope_core::palette::Palette>,
+) {
+    println!(
+        "{}",
+        serde_json::to_string(&summary_json(cfg, schemes)).unwrap_or_else(|_| "{}".to_string())
+    );
+}
+
 fn print_summary(
     cfg: &Config,
     schemes: &std::collections::BTreeMap<String, neoscope_core::palette::Palette>,
 ) {
+    let s = summary_json(cfg, schemes);
     println!("{} (Rust rewrite)", neoscope_core::PROGRAM_NAME);
     println!(
-        "config: followSystem={} activeColorscheme={} bufferTimeoutMs={} maxResults={} \
-         maxVisibleRows={} searchPosition={} plugins={} extraKeys={}",
+        "config: followSystem={} activeColorscheme={} bufferTimeoutMs={} searchDebounceMs={} maxResults={} maxVisibleRows={} searchPosition={} plugins={} extraKeys={}",
         cfg.follow_system,
         cfg.active_colorscheme,
         cfg.buffer_timeout_ms,
+        cfg.search_debounce_ms,
         cfg.max_results,
         cfg.max_visible_rows
             .map_or_else(|| "none".to_string(), |n| n.to_string()),
@@ -416,17 +576,22 @@ fn print_summary(
         cfg.extra.len(),
     );
     println!("plugin api {}", neoscope_plugin_sdk::API_VERSION);
-
-    let names: Vec<&str> = schemes.keys().map(String::as_str).collect();
+    let names = s["colorschemes"].as_array().cloned().unwrap_or_default();
+    let names: Vec<String> = names
+        .into_iter()
+        .filter_map(|v| v.as_str().map(ToOwned::to_owned))
+        .collect();
     println!("colorschemes=[{}]", names.join(","));
-    let kde = read_kde_palette(&neoscope_core::paths::kdeglobals_path());
-    let pal = effective_palette(cfg, schemes, &kde);
+    let p = &s["palette"];
     println!(
         "palette: name={} bg={} surface={} fg={} muted={} accent={} border={}",
-        pal.name, pal.bg, pal.surface, pal.fg, pal.muted, pal.accent, pal.border
+        p["name"].as_str().unwrap_or(""),
+        p["bg"].as_str().unwrap_or(""),
+        p["surface"].as_str().unwrap_or(""),
+        p["fg"].as_str().unwrap_or(""),
+        p["muted"].as_str().unwrap_or(""),
+        p["accent"].as_str().unwrap_or(""),
+        p["border"].as_str().unwrap_or(""),
     );
-
-    // P3-T01 manual check: launchable app count (see --list-apps).
-    let apps = neoscope_core::apps::load_desktop_apps();
-    println!("apps={}", apps.len());
+    println!("apps={}", s["apps"].as_u64().unwrap_or(0));
 }
