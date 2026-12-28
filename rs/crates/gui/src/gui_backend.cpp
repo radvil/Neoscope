@@ -27,6 +27,8 @@ bool neoscope_gui_activate(const char *plugin, const char *payload_json, bool se
 bool neoscope_gui_action(const char *plugin, const char *action, const char *payload_json);
 char *neoscope_gui_keybinding_action(const char *plugin, const char *combo);
 char *neoscope_gui_ui_slot_json(const char *plugin, const char *slot);
+char *neoscope_gui_arm_command(const char *name);
+char *neoscope_gui_command(const char *name, const char *confirm_token);
 void neoscope_gui_free_string(char *s);
 }
 
@@ -102,6 +104,7 @@ GuiBackend::GuiBackend(QObject *parent)
                 Q_EMIT queryInjected(seed, false);
             }
         } else if (!visible && m_daemonVisible) {
+            clearArmedCommand();
             m_daemonVisible = false;
             m_lastSeed.clear();
             m_lastVersion = version;
@@ -231,6 +234,9 @@ QVariantList GuiBackend::search(const QString &text) const
 
 void GuiBackend::searchAsync(const QString &text, bool preserveSelection)
 {
+    if (!preserveSelection) {
+        clearArmedCommand();
+    }
     const quint64 generation = ++m_searchGeneration;
     const QString trimmed = text.trimmed();
     // Progressive apps-first staged flow (P0-4c): only for a fresh query
@@ -328,14 +334,94 @@ bool GuiBackend::activateAction(const QVariantMap &result, const QString &action
 
 void GuiBackend::notifyHidden()
 {
+    clearArmedCommand();
     m_daemonVisible = false;
     neoscope_gui_hide();
     qInfo() << "neoscope-gui: notifyHidden";
 }
 
-void GuiBackend::launchResult(const QVariantMap &result, bool secondary) const
+void GuiBackend::clearArmedCommand()
+{
+    m_armedCommandName.clear();
+    m_armedCommandToken.clear();
+}
+
+QVariantMap GuiBackend::launchCommandResult(const QVariantMap &result)
 {
     const QVariantMap payload = result.value(QStringLiteral("payload")).toMap();
+    const QString commandName = payload.value(QStringLiteral("command_id")).toString().trimmed().isEmpty()
+        ? payload.value(QStringLiteral("id")).toString().trimmed()
+        : payload.value(QStringLiteral("command_id")).toString().trimmed();
+    if (commandName.isEmpty()) {
+        return {{"ok", false}, {"error", QStringLiteral("missing command name")}};
+    }
+    const bool dangerous = payload.value(QStringLiteral("dangerous")).toBool();
+    const QString title = result.value(QStringLiteral("title")).toString();
+
+    if (dangerous && m_armedCommandName != commandName) {
+        const QByteArray nameBytes = commandName.toUtf8();
+        const QString json = take_string(neoscope_gui_arm_command(nameBytes.constData()));
+        const QJsonDocument doc = QJsonDocument::fromJson(json.toUtf8());
+        const QJsonObject obj = doc.isObject() ? doc.object() : QJsonObject();
+        if (!obj.value(QStringLiteral("ok")).toBool(false)) {
+            const QString err = obj.value(QStringLiteral("error")).toString(QStringLiteral("arm failed"));
+            clearArmedCommand();
+            qWarning() << "neoscope-gui: arm_command failed for" << commandName << err;
+            return {{"ok", false}, {"error", err}};
+        }
+        const QString token = obj.value(QStringLiteral("token")).toString();
+        if (token.isEmpty()) {
+            // Non-dangerous server-side; fall through to execute.
+        } else {
+            m_armedCommandName = commandName;
+            m_armedCommandToken = token;
+            return {
+                {"ok", true},
+                {"armed", true},
+                {"commandName", commandName},
+                {"message", QStringLiteral("Press Enter again to confirm: %1").arg(title)},
+            };
+        }
+    }
+
+    const QByteArray nameBytes = commandName.toUtf8();
+    const QByteArray tokenBytes = (m_armedCommandName == commandName ? m_armedCommandToken : QString()).toUtf8();
+    const QString json = take_string(neoscope_gui_command(nameBytes.constData(), tokenBytes.constData()));
+    clearArmedCommand();
+    const QJsonDocument doc = QJsonDocument::fromJson(json.toUtf8());
+    const QJsonObject obj = doc.isObject() ? doc.object() : QJsonObject();
+    if (!obj.value(QStringLiteral("ok")).toBool(false)) {
+        const QString err = obj.value(QStringLiteral("error")).toString(QStringLiteral("command failed"));
+        qWarning() << "neoscope-gui: command failed for" << commandName << err;
+        return {{"ok", false}, {"error", err}};
+    }
+    return {{"ok", true}, {"executed", true}, {"commandName", commandName}};
+}
+
+QVariantMap GuiBackend::launchResult(const QVariantMap &result, bool secondary)
+{
+    const QString kind = result.value(QStringLiteral("kind")).toString();
+    const QVariantMap payload = result.value(QStringLiteral("payload")).toMap();
+
+    // Command results use daemon IPC (P1-3a) with GUI-owned two-press
+    // confirmation for dangerous commands.
+    if (kind == QStringLiteral("command")) {
+        const QVariantMap res = launchCommandResult(result);
+        if (res.value(QStringLiteral("armed")).toBool()) {
+            return res;
+        }
+        if (res.value(QStringLiteral("ok")).toBool()) {
+            neoscope_gui_hide();
+            Q_EMIT visibilityChanged(false);
+            m_daemonVisible = false;
+            return res;
+        }
+        return res;
+    }
+
+    // Any non-command activation clears pending command confirmation.
+    clearArmedCommand();
+
     const QString exec = payload.value(QStringLiteral("exec")).toString();
     const bool terminal = payload.value(QStringLiteral("terminal")).toBool();
     if (!exec.trimmed().isEmpty()) {
@@ -343,12 +429,12 @@ void GuiBackend::launchResult(const QVariantMap &result, bool secondary) const
         const bool ok = neoscope_gui_launch(execBytes.constData(), terminal);
         if (ok) {
             neoscope_gui_hide();
-            Q_EMIT const_cast<GuiBackend *>(this)->visibilityChanged(false);
-            const_cast<GuiBackend *>(this)->m_daemonVisible = false;
-        } else {
-            qWarning() << "neoscope-gui: launch failed for" << exec;
+            Q_EMIT visibilityChanged(false);
+            m_daemonVisible = false;
+            return {{"ok", true}};
         }
-        return;
+        qWarning() << "neoscope-gui: launch failed for" << exec;
+        return {{"ok", false}, {"error", QStringLiteral("launch failed")}};
     }
 
     const QString plugin = result.value(QStringLiteral("plugin")).toString().trimmed();
@@ -360,15 +446,16 @@ void GuiBackend::launchResult(const QVariantMap &result, bool secondary) const
                                               secondary);
         if (ok) {
             neoscope_gui_hide();
-            Q_EMIT const_cast<GuiBackend *>(this)->visibilityChanged(false);
-            const_cast<GuiBackend *>(this)->m_daemonVisible = false;
-        } else {
-            qWarning() << "neoscope-gui: activate failed for plugin" << plugin;
+            Q_EMIT visibilityChanged(false);
+            m_daemonVisible = false;
+            return {{"ok", true}};
         }
-        return;
+        qWarning() << "neoscope-gui: activate failed for plugin" << plugin;
+        return {{"ok", false}, {"error", QStringLiteral("plugin activation failed")}};
     }
 
     qInfo() << "neoscope-gui: launchResult missing exec/plugin";
+    return {{"ok", false}, {"error", QStringLiteral("missing exec/plugin")}};
 }
 
 void GuiBackend::cycleColorscheme(int delta)

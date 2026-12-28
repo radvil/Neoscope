@@ -26,7 +26,7 @@ public:
     Q_INVOKABLE QString keybindingAction(const QVariantMap &result, const QString &combo) const;
     Q_INVOKABLE bool activateAction(const QVariantMap &result, const QString &action) const;
     Q_INVOKABLE void notifyHidden();
-    Q_INVOKABLE void launchResult(const QVariantMap &result, bool secondary) const;
+    Q_INVOKABLE QVariantMap launchResult(const QVariantMap &result, bool secondary);
     Q_INVOKABLE void cycleColorscheme(int delta);
 
 Q_SIGNALS:
@@ -39,11 +39,15 @@ private:
     static bool timingLoggingEnabled();
     static QVariantList searchBlocking(const QString &text, bool appsOnly);
     void runSearchStage(quint64 generation, const QString &text, bool preserveSelection, bool appsOnly);
+    void clearArmedCommand();
+    QVariantMap launchCommandResult(const QVariantMap &result);
 
     bool m_daemonVisible = false;
     QString m_lastSeed;
     qint64 m_lastVersion = -1;
     quint64 m_searchGeneration = 0;
+    QString m_armedCommandName;
+    QString m_armedCommandToken;
 };
 
 extern "C" GuiBackend *create_gui_backend();

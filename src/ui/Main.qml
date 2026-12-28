@@ -190,6 +190,42 @@ Window {
         root.dropdownShown = false
     }
 
+    function handleLaunchStatus(res) {
+        if (!res)
+            return
+        if (res.armed) {
+            const i = root.selectedIndex
+            if (i >= 0 && i < root.results.length) {
+                const updated = root.results.slice()
+                const item = Object.assign({}, updated[i])
+                const payload = Object.assign({}, item.payload || {})
+                payload.armed = true
+                item.payload = payload
+                item.title = "Confirm: " + (item.title || "command") + "?"
+                item.subtitle = res.message || "Press Enter again to confirm"
+                item.badges = ["⚠ Confirm"]
+                const ui = Object.assign({}, item.ui || {})
+                const row = Object.assign({}, ui.row || {})
+                row.badgeTone = "warning"
+                ui.row = row
+                item.ui = ui
+                updated[i] = item
+                root.results = updated
+            }
+            return
+        }
+        if (res.ok === false && res.error) {
+            const i = root.selectedIndex
+            if (i >= 0 && i < root.results.length) {
+                const updated = root.results.slice()
+                const item = Object.assign({}, updated[i])
+                item.subtitle = "Error: " + res.error
+                updated[i] = item
+                root.results = updated
+            }
+        }
+    }
+
     function syncResults(nextResults) {
         const hadResults = root.results.length > 0
         root.results = nextResults
@@ -322,8 +358,10 @@ Window {
             backend.notifyHidden()
             event.accepted = true
         } else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
-            if (root.results.length > 0)
-                backend.launchResult(root.results[root.selectedIndex], (event.modifiers & Qt.AltModifier) !== 0)
+            if (root.results.length > 0) {
+                const res = backend.launchResult(root.results[root.selectedIndex], (event.modifiers & Qt.AltModifier) !== 0)
+                root.handleLaunchStatus(res)
+            }
             event.accepted = true
         } else if (event.key === Qt.Key_Down || (ctrl && event.key === Qt.Key_N)) {
             if (root.results.length > 0)
@@ -518,7 +556,10 @@ Window {
             results: root.results
             selectedIndex: root.selectedIndex
 
-            onEntryActivated: (entry) => backend.launchResult(entry, false)
+            onEntryActivated: (entry) => {
+                const res = backend.launchResult(entry, false)
+                root.handleLaunchStatus(res)
+            }
             onEntryHovered: (index) => root.selectedIndex = index
         }
 

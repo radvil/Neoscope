@@ -486,6 +486,58 @@ pub extern "C" fn neoscope_gui_keybinding_action(
 }
 
 #[no_mangle]
+pub extern "C" fn neoscope_gui_arm_command(name: *const c_char) -> *mut c_char {
+    let name = unsafe {
+        if name.is_null() {
+            ""
+        } else {
+            CStr::from_ptr(name).to_str().unwrap_or("")
+        }
+    }
+    .trim();
+    if name.is_empty() {
+        return cstring(json!({"ok":false,"error":"missing command name"}).to_string());
+    }
+    let msg = json!({"cmd":"arm_command","name":name});
+    let resp = ipc::send_request(&neoscope_core::paths::socket_path(), &msg)
+        .unwrap_or_else(|e| json!({"ok":false,"error":e}));
+    cstring(resp.to_string())
+}
+
+#[no_mangle]
+pub extern "C" fn neoscope_gui_command(
+    name: *const c_char,
+    confirm_token: *const c_char,
+) -> *mut c_char {
+    let name = unsafe {
+        if name.is_null() {
+            ""
+        } else {
+            CStr::from_ptr(name).to_str().unwrap_or("")
+        }
+    }
+    .trim();
+    if name.is_empty() {
+        return cstring(json!({"ok":false,"error":"missing command name"}).to_string());
+    }
+    let token = unsafe {
+        if confirm_token.is_null() {
+            ""
+        } else {
+            CStr::from_ptr(confirm_token).to_str().unwrap_or("")
+        }
+    }
+    .trim();
+    let mut msg = json!({"cmd":"command","name":name});
+    if !token.is_empty() {
+        msg["confirm_token"] = json!(token);
+    }
+    let resp = ipc::send_request(&neoscope_core::paths::socket_path(), &msg)
+        .unwrap_or_else(|e| json!({"ok":false,"error":e}));
+    cstring(resp.to_string())
+}
+
+#[no_mangle]
 pub extern "C" fn neoscope_gui_free_string(s: *mut c_char) {
     if s.is_null() {
         return;
