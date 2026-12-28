@@ -4,19 +4,18 @@
 
 ## Active Task
 
-- **Branch:** `p8-t1/theme-pack-discovery`
-- **Goal:** P8 task 1 — discover data-only theme packs and list them in `/theme` (no side effects).
-- **Scope:** Define/parse a Rust theme-pack data schema in plugin manifest (`themes`/theme data: name + colors, optional wallpaper path/command metadata) for data-only theme folders under extras/user plugin dirs (no Python program). Core loads these into theme registry; `/theme` plugin lists builtin + discovered theme packs. No wallpaper apply, no neovim reload, no kapture. Do not touch legacy `plugins/`.
-- **Acceptance criteria:** `cargo fmt --check`/`clippy -D warnings` pass. Manual owner check (temp runtime/extras/config): a temp data-only theme pack folder appears in `/theme` list after reload/discovery; selecting it applies colors only safely; no wallpaper/neovim commands executed. `src/` unchanged; no unit tests.
+- **Branch:** `p8-t2/theme-apply-side-effects`
+- **Goal:** P8 task 2 — apply theme-pack side effects (wallpaper + neovim reload) safely.
+- **Scope:** When a data-only theme pack is activated, apply colors (existing) plus optional wallpaper/command and Neovim reload command from theme metadata/config (`nvimReloadCommand`), with **safe dry-run mode** for dev/manual checks (no real wallpaper/kapture/nvim changes unless explicitly enabled by owner). Support the P8-mapped wallpaper themes (arlecchino, patricia, sophia, swampy) via data packs. No legacy `plugins/` edits.
+- **Acceptance criteria:** `cargo fmt --check`/`clippy -D warnings` pass. Manual owner check uses dry-run/safe mode only: activation logs/returns intended wallpaper+nvim actions without executing real commands; colors still apply. `src/` unchanged; no unit tests.
 - **Unit tests:** not required
-- **Out of scope:** wallpaper apply, neovim reload command execution, migrating legacy `plugins/theme-*` in place, P9.
+- **Out of scope:** real wallpaper/kapture execution in tests, migrating legacy plugin python files in place, P9.
 
 ## Backlog
 
-1. P8-T02: theme apply side effects (wallpaper + neovim reload) with safe dry-run.
-2. UX follow-up: remaining plugin result ranking/noise rules and Rust GUI plugin searchbar-slot support beyond slash-command mode.
-3. P7 extra: `clipboard` plugin (last, per owner order).
-4. P9: switchover (owner approval required).
+1. UX follow-up: remaining plugin result ranking/noise rules and Rust GUI plugin searchbar-slot support beyond slash-command mode.
+2. P7 extra: `clipboard` plugin (last, per owner order).
+3. P9: switchover (owner approval required).
 
 ## Known Flakes
 

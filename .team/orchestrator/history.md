@@ -4,6 +4,7 @@
 
 | Date | Branch | Summary | Commit |
 | --- | --- | --- | --- |
+| 2026-12-29 | `p8-t1/theme-pack-discovery` | P8-T01 data-only theme pack discovery/listing (no side effects); owner-confirmed, approved Round 1, merged to main | `3d4f96f` |
 | 2026-12-29 | `p7-extra-tmux/tmux-plugin` | P7-extra tmux plugin (/tmux,/mx, recency sort, Rust extra); owner-confirmed, approved Round 2, merged to main | `5141792` |
 | 2026-12-29 | `p7-extra-color/color-plugin` | P7-extra color plugin (hex/rgb/hsl/hsv/named, swatch+copy, Rust extra); owner-confirmed, approved Round 1, merged to main | `9628ac8` |
 | 2026-12-29 | `p7-t10/qmlslot-demo-plugin` | P7-T10 qmlslot-demo plugin (disabled-by-default demo payload, Rust extra); owner-confirmed, approved Round 1, merged to main | `79e15a8` |
