@@ -422,6 +422,22 @@ Window {
         function onSearchResultsReady(nextResults, preserveSelection, appsStage) {
             const startedMs = root.timingEnabled ? Date.now() : 0
             if (appsStage) {
+                // Avoid flicker while typing: when results are already visible,
+                // skip the intermediate apps-only pass and wait for the full
+                // (apps+plugins) result. Apps-first still applies when opening
+                // from an empty/hidden state.
+                if (root.results.length > 0) {
+                    if (root.timingEnabled)
+                        console.info("[timing] gui results skipped apps stage (results visible)")
+                    return
+                }
+                // No visible results yet: show app matches immediately.
+                // If apps-only is empty, wait for full results (plugins may match).
+                if (nextResults.length === 0) {
+                    if (root.timingEnabled)
+                        console.info("[timing] gui results skipped empty apps stage")
+                    return
+                }
                 root.syncResults(nextResults)
                 if (root.timingEnabled)
                     console.info("[timing] gui results applied (apps) ms=" + (Date.now() - startedMs).toFixed(2) + " results=" + nextResults.length)
