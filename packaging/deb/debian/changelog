@@ -1,0 +1,5 @@
+neoscope (1.0.0-1) unstable; urgency=medium
+
+  * Initial Debian packaging (separated binaries, systemd user service).
+
+ -- Neoscope Contributors <noreply@example.com>  Sat, 28 Dec 2026 00:00:00 +0000
