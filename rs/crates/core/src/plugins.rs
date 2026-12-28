@@ -349,7 +349,7 @@ pub fn order_for_normal_search(plugins: &[DiscoveredPlugin]) -> Vec<usize> {
     });
 
     let n = order.len();
-    for _ in 0..(n * n) {
+    for _ in 0..n {
         let mut changed = false;
         let mut moved: std::collections::BTreeSet<usize> = std::collections::BTreeSet::new();
         let mut i = 0;
