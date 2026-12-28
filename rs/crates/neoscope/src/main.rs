@@ -1,7 +1,8 @@
 use neoscope_core::config::{load_user_map, save_user_map, Config};
 use neoscope_core::ipc;
 use neoscope_core::palette::{
-    cycle_colorscheme, effective_palette, load_builtin_themes, read_kde_palette,
+    cycle_colorscheme, effective_palette, load_builtin_themes, load_theme_registry,
+    read_kde_palette,
 };
 use serde_json::{json, Map, Value};
 
@@ -183,6 +184,72 @@ fn run() -> Result<(), String> {
             );
         }
 
+        [cmd] if cmd == "list-colorschemes" => {
+            let cfg = Config::load();
+            let schemes = load_theme_registry(&cfg);
+            let names: Vec<String> = schemes.keys().cloned().collect();
+            println!("colorschemes={}", names.len());
+            for name in &names {
+                println!("{name}");
+            }
+        }
+        [cmd, name] if cmd == "set-colorscheme" || cmd == "--set-colorscheme" => {
+            let cfg = Config::load();
+            let schemes = load_theme_registry(&cfg);
+            let key = name.to_lowercase();
+            if !schemes.contains_key(&key) {
+                let names: Vec<String> = schemes.keys().cloned().collect();
+                return Err(format!(
+                    "unknown colorscheme '{name}' (available: {})",
+                    names.join(",")
+                ));
+            }
+            save_user_change(|map| {
+                map.insert("followSystem".to_string(), Value::Bool(false));
+                map.insert("activeColorscheme".to_string(), Value::String(key));
+            })?;
+            print_summary(&Config::load(), &schemes);
+        }
+        [cmd, value] if cmd == "follow-system" => {
+            let enabled = match value.to_lowercase().as_str() {
+                "on" | "true" | "1" | "yes" => true,
+                "off" | "false" | "0" | "no" => false,
+                _ => {
+                    return Err(format!(
+                        "invalid follow-system value '{value}' (use on|off)"
+                    ))
+                }
+            };
+            save_user_change(|map| {
+                map.insert("followSystem".to_string(), Value::Bool(enabled));
+            })?;
+            let cfg = Config::load();
+            print_summary(&cfg, &load_theme_registry(&cfg));
+        }
+        [cmd] if cmd == "plugins" || cmd == "--list-plugins" => {
+            let cfg = Config::load();
+            let plugins = neoscope_core::plugins::discover_plugins(&cfg);
+            let theme_packs = neoscope_core::plugins::discover_theme_packs(&cfg);
+            println!("plugins={}", plugins.len());
+            for p in &plugins {
+                println!(
+                    "plugin: {} name={:?} version={} api={} source={} manifest_enabled={} exec={} dir={}",
+                    p.manifest.id,
+                    p.manifest.name,
+                    p.manifest.version,
+                    neoscope_core::plugins::PLUGIN_API,
+                    p.source.as_str(),
+                    p.manifest.enabled,
+                    p.manifest.exec.as_deref().unwrap_or("-"),
+                    p.dir.display()
+                );
+            }
+            println!("theme_packs={}", theme_packs.len());
+            for t in &theme_packs {
+                println!("theme: {} (plugin={})", t.name, t.plugin_id);
+            }
+        }
+
         // Manual/debug commands
         [cmd] if cmd == "--list-apps" => {
             let apps = neoscope_core::apps::load_desktop_apps();
@@ -230,24 +297,6 @@ fn run() -> Result<(), String> {
             println!("argv={argv:?}");
             let child = neoscope_core::apps::launch_entry(&entry)?;
             println!("pid={}", child.id());
-        }
-        [cmd] if cmd == "--list-plugins" => {
-            let cfg = Config::load();
-            let plugins = neoscope_core::plugins::discover_plugins(&cfg);
-            println!("plugins={}", plugins.len());
-            for p in &plugins {
-                println!(
-                    "plugin: {} name={:?} version={} api={} source={} manifest_enabled={} exec={} dir={}",
-                    p.manifest.id,
-                    p.manifest.name,
-                    p.manifest.version,
-                    neoscope_core::plugins::PLUGIN_API,
-                    p.source.as_str(),
-                    p.manifest.enabled,
-                    p.manifest.exec.as_deref().unwrap_or("-"),
-                    p.dir.display()
-                );
-            }
         }
         [cmd, id, query] if cmd == "--plugin-search" => {
             let cfg = Config::load();
@@ -299,27 +348,12 @@ fn run() -> Result<(), String> {
                 &load_builtin_themes(&neoscope_core::paths::schemes_dir()),
             );
         }
-        [cmd, name] if cmd == "--set-colorscheme" => {
-            let schemes = load_builtin_themes(&neoscope_core::paths::schemes_dir());
-            let key = name.to_lowercase();
-            if !schemes.contains_key(&key) {
-                let names: Vec<String> = schemes.keys().cloned().collect();
-                return Err(format!(
-                    "unknown colorscheme '{name}' (available: {})",
-                    names.join(",")
-                ));
-            }
-            save_user_change(|map| {
-                map.insert("activeColorscheme".to_string(), Value::String(key));
-            })?;
-            print_summary(&Config::load(), &schemes);
-        }
-        [cmd] if cmd == "--cycle-colorscheme" => {
+        [cmd] if cmd == "--cycle-colorscheme" || cmd == "cycle-colorscheme" => {
             let schemes = load_builtin_themes(&neoscope_core::paths::schemes_dir());
             let names: Vec<String> = schemes.keys().cloned().collect();
             cycle_and_print(&names, &schemes, 1)?;
         }
-        [cmd, delta] if cmd == "--cycle-colorscheme" => {
+        [cmd, delta] if cmd == "--cycle-colorscheme" || cmd == "cycle-colorscheme" => {
             let schemes = load_builtin_themes(&neoscope_core::paths::schemes_dir());
             let names: Vec<String> = schemes.keys().cloned().collect();
             let delta: i64 = delta
@@ -329,7 +363,7 @@ fn run() -> Result<(), String> {
         }
         _ => {
             return Err(format!(
-                "usage: {} [daemon|ping|open [text]|toggle [text]|hide|flush|buffer-key <key>|search <query>|launch-exec <exec>|reload|clear-cache|commands|command <name> [token]|arm-command <name> | --set-colorscheme <name> | --cycle-colorscheme [delta] | --list-apps | --search-apps <query> [limit] | --launch-argv <file.desktop> | --launch <file.desktop> | --list-plugins | --plugin-search <id> <query>]",
+                "usage: {} [daemon|ping|open [text]|toggle [text]|hide|flush|buffer-key <key>|search <query>|launch-exec <exec>|reload|clear-cache|commands|command <name> [token]|arm-command <name>|list-colorschemes|set-colorscheme <name>|follow-system on|off|plugins | --cycle-colorscheme [delta] | --list-apps | --search-apps <query> [limit] | --launch-argv <file.desktop> | --launch <file.desktop> | --plugin-search <id> <query>]",
                 neoscope_core::PROGRAM_NAME
             ));
         }

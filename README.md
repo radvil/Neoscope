@@ -88,9 +88,13 @@ neoscope ping
 neoscope open
 neoscope toggle
 neoscope hide
-neoscope search-apps firefox
+neoscope search <query>
+neoscope list-colorschemes
 neoscope set-colorscheme tokyonight
+neoscope follow-system on|off
 neoscope cycle-colorscheme
+neoscope plugins
+neoscope clear-cache
 ```
 
 ## Plugins
@@ -125,7 +129,7 @@ Each plugin folder should contain `plugin.json` (and the executable named by `ex
 | `google` | no app match | Web search |
 | `qmlslot-demo` | `/slotdemo` | Disabled demo |
 | `theme` | `/theme` | Switch/follow colorschemes |
-| `theme-arlecchino/patricia/sophia/swampy` | `/theme` | Data-only theme packs |
+| `theme-*` (data-only packs) | `/theme` | Data-only theme packs (lovi + gruvbox/hackerman/nord/rosepine) |
 | `tmux` | `/tmux`, `/mx` | Tmux session switch/attach |
 | `window` | `/w`, `/win`, `/window` | Window switcher (KWin/busctl) |
 | `youtube` | `/yt ...` | YouTube search |
