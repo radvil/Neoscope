@@ -119,8 +119,10 @@ neoscope clear-cache
 
 Plugin locations:
 
-- bundled: installed share `extras/` (or repo `extras/`)
-- user overrides: `~/.config/neoscope/plugins/`
+- Bundled: installed share `extras/` (or repo `extras/` in a source checkout)
+- User overrides: `~/.config/neoscope/plugins/<id>/`
+
+Discovery order is bundled first, then user plugins. If a user plugin uses the same `id` as a bundled plugin, the user plugin overrides it. A disabled user override also hides the bundled plugin with that `id`.
 
 ### Manual plugin install
 
