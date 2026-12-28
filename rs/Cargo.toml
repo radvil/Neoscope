@@ -13,6 +13,7 @@ members = [
     "plugins/audio",
     "plugins/theme",
     "plugins/commandline",
+    "plugins/qmlslot-demo",
 ]
 resolver = "2"
 
