@@ -146,16 +146,6 @@ rm -rf ~/.config/neoscope
 > `~/.local/share/neoscope/extras/` contains bundled plugin binaries/assets.  
 > `~/.config/neoscope/plugins/` contains your manually installed/override plugins.
 
-## Packaging roadmap
-
-Planned for future releases:
-
-- [ ] GitHub Release prebuilt tarball asset (official)
-- [ ] `.rpm` package (Fedora/Nobara)
-- [ ] `.deb` package (Debian/Ubuntu)
-- [ ] `neoscope self-uninstall` (prompt to remove plugins/config/data)
-- [ ] `neoscope upgrade` (self-upgrade from GitHub release)
-
 ## Development
 
 ```bash
