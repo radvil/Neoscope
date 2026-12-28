@@ -119,6 +119,16 @@ pub extern "C" fn neoscope_gui_max_visible_rows() -> i32 {
 }
 
 #[no_mangle]
+pub extern "C" fn neoscope_gui_search_debounce_ms() -> i32 {
+    let mut st = match state().lock() {
+        Ok(s) => s,
+        Err(_) => return 180,
+    };
+    st.refresh_config_if_changed();
+    st.config.search_debounce_ms.clamp(0, 10_000) as i32
+}
+
+#[no_mangle]
 pub extern "C" fn neoscope_gui_cycle_colorscheme(delta: i32) -> bool {
     let mut st = match state().lock() {
         Ok(s) => s,
