@@ -18,6 +18,7 @@ int neoscope_gui_max_visible_rows();
 int neoscope_gui_search_debounce_ms();
 bool neoscope_gui_cycle_colorscheme(int delta);
 bool neoscope_gui_poll_kdeglobals();
+quint64 neoscope_gui_config_generation();
 char *neoscope_gui_wait_daemon_state_json(qint64 since_seq);
 bool neoscope_gui_hide();
 char *neoscope_gui_search(const char *query);
@@ -61,12 +62,23 @@ GuiBackend::GuiBackend(QObject *parent)
         startSearchNow(text, preserve);
     });
 
-    // Watch kdeglobals for system palette changes.
+    m_searchPool = new QThreadPool(this);
+    m_searchPool->setMaxThreadCount(2);
+
+    // Watch kdeglobals for system palette changes off the Qt main thread.
+    m_paletteWatcher = new QFutureWatcher<bool>(this);
+    connect(m_paletteWatcher, &QFutureWatcher<bool>::finished, this, [this]() {
+        if (m_paletteWatcher->result()) {
+            Q_EMIT paletteChanged();
+        }
+    });
     auto *paletteTimer = new QTimer(this);
     paletteTimer->setInterval(800);
     connect(paletteTimer, &QTimer::timeout, this, [this]() {
-        if (neoscope_gui_poll_kdeglobals()) {
-            Q_EMIT paletteChanged();
+        if (!m_paletteWatcher->isRunning()) {
+            m_paletteWatcher->setFuture(QtConcurrent::run([]() -> bool {
+                return neoscope_gui_poll_kdeglobals();
+            }));
         }
     });
     paletteTimer->start();
@@ -99,6 +111,9 @@ GuiBackend::~GuiBackend()
     m_shuttingDown = true;
     if (m_daemonPollWatcher != nullptr) {
         m_daemonPollWatcher->disconnect(this);
+    }
+    if (m_paletteWatcher != nullptr) {
+        m_paletteWatcher->disconnect(this);
     }
 }
 
@@ -214,22 +229,32 @@ QVariantMap GuiBackend::uiSlotForResult(const QVariantMap &result, const QString
     if (plugin.isEmpty() || slotName.isEmpty()) {
         return {};
     }
+    const quint64 generation = neoscope_gui_config_generation();
+    if (generation != m_uiSlotGeneration) {
+        m_uiSlotCache.clear();
+        m_uiSlotGeneration = generation;
+    }
+    const QString cacheKey = plugin + QLatin1Char('\n') + slotName;
+    const auto cached = m_uiSlotCache.constFind(cacheKey);
+    if (cached != m_uiSlotCache.constEnd()) {
+        return cached.value();
+    }
     const QByteArray pluginBytes = plugin.toUtf8();
     const QByteArray slotBytes = slotName.toUtf8();
     char *json = neoscope_gui_ui_slot_json(pluginBytes.constData(), slotBytes.constData());
-    if (json == nullptr) {
-        return {};
+    QVariantMap out;
+    if (json != nullptr) {
+        const QByteArray bytes(json);
+        neoscope_gui_free_string(json);
+        const QJsonDocument doc = QJsonDocument::fromJson(bytes);
+        if (doc.isObject()) {
+            out = doc.object().toVariantMap();
+            if (out.value(QStringLiteral("source")).toString().trimmed().isEmpty()) {
+                out.clear();
+            }
+        }
     }
-    const QByteArray bytes(json);
-    neoscope_gui_free_string(json);
-    const QJsonDocument doc = QJsonDocument::fromJson(bytes);
-    if (!doc.isObject()) {
-        return {};
-    }
-    const QVariantMap out = doc.object().toVariantMap();
-    if (out.value(QStringLiteral("source")).toString().trimmed().isEmpty()) {
-        return {};
-    }
+    m_uiSlotCache.insert(cacheKey, out);
     return out;
 }
 
@@ -341,7 +366,7 @@ void GuiBackend::runSearchStage(quint64 generation, const QString &text,
                 }
             });
     QFuture<QVariantList> future = QtConcurrent::run(
-        QThreadPool::globalInstance(),
+        m_searchPool,
         [text, appsOnly]() { return searchBlocking(text, appsOnly); });
     watcher->setFuture(future);
 }

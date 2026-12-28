@@ -1,57 +1,52 @@
-use std::io::{self, BufRead, Write};
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
+use std::time::SystemTime;
 
 use neoscope_core::config::{load_user_map, save_user_map, Config};
-use neoscope_core::palette::load_theme_registry;
+use neoscope_core::palette::{load_theme_registry, Palette};
 use neoscope_core::paths::config_path;
-use neoscope_plugin_sdk::{decode_line, encode_line, Request, Response};
+use neoscope_plugin_sdk::{run_plugin, Request, Response};
 use serde_json::{json, Map, Value};
+
+struct ThemeCache {
+    mtime: Option<SystemTime>,
+    config: Config,
+    themes: BTreeMap<String, Palette>,
+}
 
 #[derive(Default)]
 struct State {
     options: Value,
+    cache: Option<ThemeCache>,
+}
+
+fn config_mtime() -> Option<SystemTime> {
+    std::fs::metadata(config_path())
+        .and_then(|m| m.modified())
+        .ok()
+}
+
+impl State {
+    fn refresh(&mut self) -> &ThemeCache {
+        let mtime = config_mtime();
+        let stale = self.cache.as_ref().is_none_or(|c| c.mtime != mtime);
+        if stale {
+            let config = Config::load();
+            let themes = load_theme_registry(&config);
+            self.cache = Some(ThemeCache {
+                mtime,
+                config,
+                themes,
+            });
+        }
+        self.cache.as_ref().expect("theme cache initialized")
+    }
 }
 
 fn main() {
-    let stdin = io::stdin();
-    let mut stdout = io::stdout();
     let mut state = State::default();
-    for line in stdin.lock().lines() {
-        let line = match line {
-            Ok(l) => l,
-            Err(_) => break,
-        };
-        if line.trim().is_empty() {
-            continue;
-        }
-        let req: Request = match decode_line(&line) {
-            Ok(r) => r,
-            Err(e) => {
-                let _ = writeln!(
-                    stdout,
-                    "{}",
-                    json!({"id":0,"error":{"code":"bad_request","message":e.to_string()}})
-                );
-                let _ = stdout.flush();
-                continue;
-            }
-        };
-        let resp = handle(&req, &mut state);
-        let out = match encode_line(&resp) {
-            Ok(s) => s,
-            Err(_) => continue,
-        };
-        if stdout.write_all(out.as_bytes()).is_err() {
-            break;
-        }
-        if stdout.flush().is_err() {
-            break;
-        }
-        if req.method == "shutdown" {
-            break;
-        }
-    }
+    run_plugin(|req| handle(req, &mut state));
 }
 
 fn handle(req: &Request, state: &mut State) -> Response {
@@ -71,14 +66,22 @@ fn handle(req: &Request, state: &mut State) -> Response {
             if let Some(opts) = req.params.get("options") {
                 state.options = opts.clone();
             }
-            Response::ok(req.id, json!({"items": search(query, &state.options)}))
+            let items = {
+                let options = state.options.clone();
+                search(query, &options, state)
+            };
+            Response::ok(req.id, json!({"items": items}))
         }
         "activate" => {
             let payload = req.params.get("payload").cloned().unwrap_or(Value::Null);
             if let Some(opts) = req.params.get("options") {
                 state.options = opts.clone();
             }
-            let result = activate(&payload, &state.options);
+            let result = {
+                let options = state.options.clone();
+                activate(&payload, &options, state)
+            };
+            state.cache = None;
             Response::ok(req.id, result)
         }
         "shutdown" => Response::ok(req.id, json!({"ok": true})),
@@ -104,7 +107,7 @@ fn extract(query: &str) -> Option<String> {
     None
 }
 
-fn search(query: &str, options: &Value) -> Vec<Value> {
+fn search(query: &str, options: &Value, state: &mut State) -> Vec<Value> {
     let Some(rest) = extract(query) else {
         return vec![];
     };
@@ -119,9 +122,9 @@ fn search(query: &str, options: &Value) -> Vec<Value> {
         .map(|s| s.to_string())
         .collect();
 
-    let cfg = Config::load();
-    let active = cfg.active_colorscheme.to_lowercase();
-    let follow = cfg.follow_system;
+    let cache = state.refresh();
+    let active = cache.config.active_colorscheme.to_lowercase();
+    let follow = cache.config.follow_system;
 
     let mut results: Vec<Value> = Vec::new();
 
@@ -149,8 +152,8 @@ fn search(query: &str, options: &Value) -> Vec<Value> {
         }));
     }
 
-    let themes = load_theme_registry(&cfg);
-    for (key, palette) in &themes {
+    let themes = &cache.themes;
+    for (key, palette) in themes {
         let name = if palette.name.trim().is_empty() {
             key.clone()
         } else {
@@ -200,7 +203,7 @@ fn search(query: &str, options: &Value) -> Vec<Value> {
     results
 }
 
-fn activate(payload: &Value, options: &Value) -> Value {
+fn activate(payload: &Value, options: &Value, state: &mut State) -> Value {
     let action = payload.get("action").and_then(Value::as_str).unwrap_or("");
     let path = config_path();
     let mut map: Map<String, Value> = match load_user_map(&path) {
@@ -226,12 +229,11 @@ fn activate(payload: &Value, options: &Value) -> Value {
                 return json!({"ok": false, "error": "missing name"});
             }
             // Only allow known colorschemes (builtins + discovered theme packs).
-            let cfg = Config::load();
-            let themes = load_theme_registry(&cfg);
-            let Some(theme) = themes.get(&name.to_lowercase()) else {
+            let cache = state.refresh();
+            let Some(theme) = cache.themes.get(&name.to_lowercase()).cloned() else {
                 return json!({"ok": false, "error": "unknown colorscheme"});
             };
-            let side_effects = plan_side_effects(&name, theme, &cfg);
+            let side_effects = plan_side_effects(&name, &theme, &cache.config);
             map.insert("followSystem".to_string(), Value::Bool(false));
             map.insert("activeColorscheme".to_string(), Value::String(name.clone()));
             match save_user_map(&path, &map) {

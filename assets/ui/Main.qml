@@ -351,9 +351,17 @@ Window {
         const ctrl = (event.modifiers & Qt.ControlModifier) !== 0
 
         // Per-plugin keybindings (e.g. clipboard Ctrl+D delete):
-        // only for the selected result's plugin.
+        // only for the selected result's plugin. Skip the FFI lookup for
+        // navigation/editing keys handled by the shell itself.
+        const isNavKey = event.key === Qt.Key_Up || event.key === Qt.Key_Down
+            || event.key === Qt.Key_PageUp || event.key === Qt.Key_PageDown
+            || event.key === Qt.Key_Home || event.key === Qt.Key_End
+            || event.key === Qt.Key_Left || event.key === Qt.Key_Right
+            || event.key === Qt.Key_Tab || event.key === Qt.Key_Backtab
+            || event.key === Qt.Key_Return || event.key === Qt.Key_Enter
+            || event.key === Qt.Key_Escape || event.key === Qt.Key_Backspace
         const combo = root.keyCombo(event.modifiers, event.key)
-        const pluginAction = (combo !== "" && root.results.length > 0)
+        const pluginAction = (!isNavKey && combo !== "" && root.results.length > 0)
             ? backend.keybindingAction(root.results[root.selectedIndex], combo) : ""
 
         if (pluginAction) {

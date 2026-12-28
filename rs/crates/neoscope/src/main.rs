@@ -251,7 +251,7 @@ fn run() -> Result<(), String> {
         [cmd] if cmd == "plugins" || cmd == "--list-plugins" => {
             let cfg = Config::load();
             let plugins = neoscope_core::plugins::discover_plugins(&cfg);
-            let theme_packs = neoscope_core::plugins::discover_theme_packs(&cfg);
+            let theme_packs = neoscope_core::plugins::discover_theme_packs_from_plugins(&plugins);
             if json_out {
                 let items: Vec<Value> = plugins
                     .iter()
@@ -440,12 +440,14 @@ fn run() -> Result<(), String> {
             }
         }
         [cmd] if cmd == "--cycle-colorscheme" || cmd == "cycle-colorscheme" => {
-            let schemes = load_builtin_themes(&neoscope_core::paths::schemes_dir());
+            let cfg = Config::load();
+            let schemes = load_theme_registry(&cfg);
             let names: Vec<String> = schemes.keys().cloned().collect();
             cycle_and_print(&names, &schemes, 1, json_out)?;
         }
         [cmd, delta] if cmd == "--cycle-colorscheme" || cmd == "cycle-colorscheme" => {
-            let schemes = load_builtin_themes(&neoscope_core::paths::schemes_dir());
+            let cfg = Config::load();
+            let schemes = load_theme_registry(&cfg);
             let names: Vec<String> = schemes.keys().cloned().collect();
             let delta: i64 = delta
                 .parse()
@@ -1692,7 +1694,7 @@ fn summary_json(
     let kde = read_kde_palette(&neoscope_core::paths::kdeglobals_path());
     let pal = effective_palette(cfg, schemes, &kde);
     let names: Vec<String> = schemes.keys().cloned().collect();
-    let apps = neoscope_core::apps::load_desktop_apps();
+    let apps = neoscope_core::apps::count_desktop_apps();
     json!({
         "ok": true,
         "name": neoscope_core::PROGRAM_NAME,
@@ -1718,7 +1720,7 @@ fn summary_json(
             "accent": pal.accent,
             "border": pal.border,
         },
-        "apps": apps.len(),
+        "apps": apps,
     })
 }
 

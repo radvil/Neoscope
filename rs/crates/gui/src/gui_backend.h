@@ -1,7 +1,9 @@
 #pragma once
 
 #include <QFutureWatcher>
+#include <QHash>
 #include <QObject>
+#include <QThreadPool>
 #include <QVariant>
 #include <QString>
 #include <QVariantList>
@@ -58,6 +60,10 @@ private:
     QString m_armedCommandToken;
     QTimer *m_searchDebounceTimer = nullptr;
     QFutureWatcher<QString> *m_daemonPollWatcher = nullptr;
+    QFutureWatcher<bool> *m_paletteWatcher = nullptr;
+    QThreadPool *m_searchPool = nullptr;
+    mutable QHash<QString, QVariantMap> m_uiSlotCache;
+    mutable quint64 m_uiSlotGeneration = 0;
     QString m_pendingSearchText;
     bool m_pendingSearchPreserveSelection = false;
 };
