@@ -65,7 +65,8 @@ pub fn legacy_config_candidates() -> Vec<PathBuf> {
 
     // Old base_dir location (installed/runtime data root), but not bundled dev assets.
     let base = base_dir();
-    let is_bundled_dev = base == PathBuf::from("assets") || base == PathBuf::from("src");
+    let is_bundled_dev =
+        base == std::path::Path::new("assets") || base == std::path::Path::new("src");
     if !is_bundled_dev {
         let candidate = base.join("config.json");
         if candidate != target {

@@ -1366,9 +1366,10 @@ fn handle_search_unlocked(state: &Arc<Mutex<DaemonState>>, msg: &Value) -> (Valu
         (results, jobs, slots, st.reload_generation, plugins_start)
     };
 
+    type PluginJobOutcome = Result<(PluginProcess, Result<Value, String>), String>;
+
     let job_ids: Vec<String> = jobs.iter().map(|j| j.plugin_id().to_string()).collect();
-    let mut outcomes: Vec<Option<Result<(PluginProcess, Result<Value, String>), String>>> =
-        (0..jobs.len()).map(|_| None).collect();
+    let mut outcomes: Vec<Option<PluginJobOutcome>> = (0..jobs.len()).map(|_| None).collect();
 
     std::thread::scope(|scope| {
         let mut handles = Vec::with_capacity(jobs.len());

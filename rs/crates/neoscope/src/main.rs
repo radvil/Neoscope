@@ -364,17 +364,19 @@ fn run() -> Result<(), String> {
             let entry = neoscope_core::apps::load_entry_from_file(&path)
                 .ok_or_else(|| format!("cannot load launchable desktop entry: {file}"))?;
             let argv = neoscope_core::apps::launch_argv(&entry)?;
-            let child = neoscope_core::apps::launch_entry(&entry)?;
+            let pid = neoscope_core::apps::launch_entry(&entry)?;
             if json_out {
                 println!(
                     "{}",
-                    serde_json::to_string(&json!({"ok": true, "terminal": entry.terminal, "argv": argv, "pid": child.id()}))
-                        .unwrap_or_else(|_| "{}".to_string())
+                    serde_json::to_string(
+                        &json!({"ok": true, "terminal": entry.terminal, "argv": argv, "pid": pid})
+                    )
+                    .unwrap_or_else(|_| "{}".to_string())
                 );
             } else {
                 println!("terminal={}", entry.terminal);
                 println!("argv={argv:?}");
-                println!("pid={}", child.id());
+                println!("pid={pid}");
             }
         }
         [cmd, id, query] if cmd == "--plugin-search" => {

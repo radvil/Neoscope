@@ -24,7 +24,7 @@ MODE="${NEOSCOPE_MODE:-auto}"
 BIN_DIR="$PREFIX/bin"
 LIB_DIR="$PREFIX/lib/neoscope"
 SHARE_DIR="$PREFIX/share/neoscope"
-DEFAULT_TARBALL_URL="https://github.com/${REPO}/releases/download/v${VERSION}/neoscope-v${VERSION}-linux-x86_64.tar.gz"
+DEFAULT_TARBALL_URL="https://github.com/${REPO}/releases/download/v${VERSION}/neoscope-${VERSION}-linux-x86_64.tar.gz"
 TARBALL_URL="${NEOSCOPE_TARBALL_URL:-$DEFAULT_TARBALL_URL}"
 TARBALL="${NEOSCOPE_TARBALL:-}"
 

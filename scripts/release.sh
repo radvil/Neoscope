@@ -1,35 +1,44 @@
 #!/usr/bin/env bash
-# Neoscope release helper.
+# Neoscope release helper — one command to validate, bump, build, tag, and push.
 #
 # Usage:
-#   ./scripts/release.sh 1.0.0 [--dry-run] [--push]
+#   ./scripts/release.sh <version> [--no-push] [--dry-run]
 #
-# Default: local checks + version bump + commit + local tag (no push).
-# Use --push after remote is configured.
+# Example:
+#   ./scripts/release.sh 1.1.0
+#   ./scripts/release.sh v1.1.0 --no-push
+#
+# Pushing the v<version> tag triggers .github/workflows/release.yml to build
+# and publish the GitHub Release tarball + checksum.
 
 set -euo pipefail
 
 DRY_RUN=0
-PUSH=0
+PUSH=1
 VERSION=""
 
 for arg in "$@"; do
   case "$arg" in
     --dry-run) DRY_RUN=1 ;;
+    --no-push) PUSH=0 ;;
     --push) PUSH=1 ;;
     -h|--help)
-      echo "Usage: $0 <version> [--dry-run] [--push]"
+      echo "Usage: $0 <version> [--no-push] [--dry-run]"
       exit 0
       ;;
     -*) echo "Unknown option: $arg" >&2; exit 2 ;;
     *)
       if [ -n "$VERSION" ]; then echo "Unexpected arg: $arg" >&2; exit 2; fi
-      VERSION="$arg"
+      VERSION="${arg#v}"
       ;;
   esac
 done
 
-[ -n "$VERSION" ] || { echo "Version required, e.g. $0 1.0.0" >&2; exit 2; }
+[ -n "$VERSION" ] || { echo "Version required, e.g. $0 1.1.0" >&2; exit 2; }
+if ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z.-]+)?$ ]]; then
+  echo "Invalid version '$VERSION' (expected e.g. 1.1.0)" >&2
+  exit 2
+fi
 
 SCRIPT_DIR=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 REPO_ROOT=$(dirname -- "$SCRIPT_DIR")
@@ -37,20 +46,35 @@ cd "$REPO_ROOT"
 
 run() { printf '+ %s\n' "$*"; if [ "$DRY_RUN" -eq 0 ]; then "$@"; fi; }
 
-echo "Release v$VERSION (dry-run=$DRY_RUN push=$PUSH)"
+BRANCH=$(git rev-parse --abbrev-ref HEAD)
+if [ "$DRY_RUN" -eq 0 ]; then
+  if [ -n "$(git status --porcelain)" ]; then
+    echo "Working tree is not clean. Commit or stash changes before releasing." >&2
+    exit 1
+  fi
+  if git rev-parse -q --verify "refs/tags/v$VERSION" >/dev/null; then
+    echo "Tag v$VERSION already exists." >&2
+    exit 1
+  fi
+fi
 
-# Bump version
+echo "Release v$VERSION on branch '$BRANCH' (dry-run=$DRY_RUN push=$PUSH)"
+
+# Bump version across workspace, installer, and RPM spec
 if [ "$DRY_RUN" -eq 1 ]; then
   echo "+ bump rs/Cargo.toml workspace version to $VERSION"
   echo "+ bump install.sh NEOSCOPE_VERSION default to $VERSION"
+  echo "+ bump packaging/rpm/neoscope.spec Version to $VERSION"
 else
   sed -i "0,/^version = \".*\"/s//version = \"$VERSION\"/" rs/Cargo.toml
   sed -i "s/NEOSCOPE_VERSION:-[0-9.]*/NEOSCOPE_VERSION:-$VERSION/" install.sh
+  sed -i "s/^Version:[[:space:]]*.*/Version:        $VERSION/" packaging/rpm/neoscope.spec
 fi
 
-# Checks
+# Checks & release build
 run cargo fmt --manifest-path rs/Cargo.toml --all -- --check
 run cargo clippy --manifest-path rs/Cargo.toml --workspace -- -D warnings
+run cargo test --manifest-path rs/Cargo.toml --workspace
 run cargo build --manifest-path rs/Cargo.toml --release -p neoscope -p neoscope-gui \
   -p neoscope-plugin-calculator -p neoscope-plugin-google -p neoscope-plugin-youtube \
   -p neoscope-plugin-emoji -p neoscope-plugin-converter -p neoscope-plugin-window \
@@ -63,8 +87,12 @@ run git commit -m "release: v$VERSION"
 run git tag -a "v$VERSION" -m "v$VERSION"
 
 if [ "$PUSH" -eq 1 ]; then
-  run git push origin main
+  run git push origin "$BRANCH"
   run git push origin "v$VERSION"
+  echo "Pushed v$VERSION. GitHub Actions will build and publish the release:"
+  echo "  Actions: https://github.com/radvil/Neoscope/actions"
+  echo "  Release: https://github.com/radvil/Neoscope/releases/tag/v$VERSION"
 else
-  echo "Local release prepared (no push). Run with --push after remote is configured."
+  echo "Local release v$VERSION prepared (not pushed)."
+  echo "Push later with: git push origin $BRANCH && git push origin v$VERSION"
 fi
