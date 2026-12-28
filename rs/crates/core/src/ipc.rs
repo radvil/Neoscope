@@ -8,6 +8,8 @@ use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::Path;
+use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::Duration;
 
 use serde_json::{json, Value};
 
@@ -40,6 +42,11 @@ pub fn send_request(socket: &Path, msg: &Value) -> Result<Value, String> {
 /// Max consecutive spawn/init/search failures for one plugin before the
 /// daemon stops (re)spawning it. Reset by a successful search or `reload`.
 pub const MAX_PLUGIN_RESTARTS: u32 = 3;
+
+/// How long a client connection may take to send its request line before
+/// the connection is dropped (BUG-02). Normal clients write immediately
+/// after connecting, so this only reaps silent/stalled connections.
+pub const IPC_READ_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// Persistent per-plugin session: the reused process (if any) plus its
 /// consecutive-failure count toward `MAX_PLUGIN_RESTARTS`.
@@ -575,18 +582,21 @@ pub fn serve(socket: &Path) -> Result<(), String> {
     eprintln!("neoscope-rs daemon listening on {}", socket.display());
     let config = Config::load();
     let discovered = plugins::discover_plugins(&config);
-    let mut state = DaemonState {
+    let state = Arc::new(Mutex::new(DaemonState {
         buffer_path: crate::paths::buffer_path(),
         apps: apps::load_desktop_apps(),
         config,
         plugins: discovered,
         ..Default::default()
-    };
-    eprintln!(
-        "indexed apps={} plugins={}",
-        state.apps.len(),
-        state.plugins.len()
-    );
+    }));
+    {
+        let state = lock_state(&state);
+        eprintln!(
+            "indexed apps={} plugins={}",
+            state.apps.len(),
+            state.plugins.len()
+        );
+    }
     for conn in listener.incoming() {
         let conn = match conn {
             Ok(c) => c,
@@ -595,13 +605,24 @@ pub fn serve(socket: &Path) -> Result<(), String> {
                 continue;
             }
         };
-        if let Err(e) = handle_conn(conn, &mut state) {
-            eprintln!("warning: ipc error: {e}");
-        }
+        // One thread per connection: a silent/stalled client blocks only
+        // its own thread (bounded by `IPC_READ_TIMEOUT`), never accept.
+        let conn_state = Arc::clone(&state);
+        std::thread::spawn(move || {
+            if let Err(e) = handle_conn(conn, &conn_state) {
+                eprintln!("warning: ipc error: {e}");
+            }
+        });
     }
-    state.stop_all_plugins();
+    lock_state(&state).stop_all_plugins();
     let _ = std::fs::remove_file(socket);
     Ok(())
+}
+
+/// Lock the shared daemon state, recovering from a poisoned mutex (a
+/// panicked connection thread must not wedge the daemon).
+fn lock_state(state: &Mutex<DaemonState>) -> MutexGuard<'_, DaemonState> {
+    state.lock().unwrap_or_else(|e| e.into_inner())
 }
 
 fn plugin_activate(
@@ -634,21 +655,32 @@ fn plugin_action(
     Ok(result)
 }
 
-fn handle_conn(mut conn: UnixStream, state: &mut DaemonState) -> Result<(), String> {
+fn handle_conn(mut conn: UnixStream, state: &Arc<Mutex<DaemonState>>) -> Result<(), String> {
+    conn.set_read_timeout(Some(IPC_READ_TIMEOUT))
+        .map_err(|e| e.to_string())?;
+    // Read before touching shared state: a silent/stalled client times
+    // out here (error propagated, connection dropped by caller thread)
+    // without holding the lock or blocking other connections.
     let mut reader = BufReader::new(conn.try_clone().map_err(|e| e.to_string())?);
     let mut line = String::new();
     reader.read_line(&mut line).map_err(|e| e.to_string())?;
     let msg: Value = serde_json::from_str(line.trim()).unwrap_or_else(|_| json!({}));
-    let resp = state.handle(&msg);
+    // Command execution stays serialized by the mutex (shared state and
+    // plugin sessions are not safe to drive concurrently).
+    let resp = {
+        let mut state = lock_state(state);
+        let resp = state.handle(&msg);
+        let cmd = msg.get("cmd").and_then(Value::as_str).unwrap_or("");
+        eprintln!(
+            "ipc cmd={} visible={} version={} buffer={:?}",
+            cmd, state.visible, state.version, state.buffer
+        );
+        resp
+    };
     let out = serde_json::to_string(&resp).map_err(|e| e.to_string())?;
     conn.write_all(out.as_bytes())
         .and_then(|_| conn.write_all(b"\n"))
         .and_then(|_| conn.flush())
         .map_err(|e| e.to_string())?;
-    let cmd = msg.get("cmd").and_then(Value::as_str).unwrap_or("");
-    eprintln!(
-        "ipc cmd={} visible={} version={} buffer={:?}",
-        cmd, state.visible, state.version, state.buffer
-    );
     Ok(())
 }
