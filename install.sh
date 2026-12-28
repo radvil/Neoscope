@@ -30,7 +30,7 @@ TARBALL="${NEOSCOPE_TARBALL:-}"
 
 need() { command -v "$1" >/dev/null 2>&1 || { echo "Missing required command: $1" >&2; exit 1; }; }
 
-print_deps_hint() {
+install_system_deps() {
   local kind="$1" # runtime|build
   local id like
   id=""
@@ -42,26 +42,25 @@ print_deps_hint() {
     like="${ID_LIKE:-}"
   fi
   echo ""
-  echo "==> System dependencies ($kind)"
+  echo "==> Installing system dependencies ($kind)"
   if echo "$id $like" | grep -Eq 'fedora|nobara|rhel'; then
     if [ "$kind" = "build" ]; then
-      echo "    sudo dnf install qt6-qtbase-devel qt6-qtdeclarative-devel gcc-c++"
+      sudo dnf install -y qt6-qtbase-devel qt6-qtdeclarative-devel gcc-c++
     else
-      echo "    sudo dnf install qt6-qtbase qt6-qtdeclarative"
+      sudo dnf install -y qt6-qtbase qt6-qtdeclarative
     fi
   elif echo "$id $like" | grep -Eq 'arch'; then
     if [ "$kind" = "build" ]; then
-      echo "    sudo pacman -S qt6-base qt6-declarative base-devel"
+      sudo pacman -S --needed --noconfirm qt6-base qt6-declarative base-devel
     else
-      echo "    sudo pacman -S qt6-base qt6-declarative"
+      sudo pacman -S --needed --noconfirm qt6-base qt6-declarative
     fi
   else
-    echo "    Fedora/Nobara (build):   sudo dnf install qt6-qtbase-devel qt6-qtdeclarative-devel gcc-c++"
-    echo "    Fedora/Nobara (runtime): sudo dnf install qt6-qtbase qt6-qtdeclarative"
-    echo "    Arch (build):            sudo pacman -S qt6-base qt6-declarative base-devel"
-    echo "    Arch (runtime):          sudo pacman -S qt6-base qt6-declarative"
+    echo "Unsupported distro for auto-install. Please install Qt6 dependencies manually:" >&2
+    echo "  Fedora/Nobara: sudo dnf install qt6-qtbase-devel qt6-qtdeclarative-devel gcc-c++" >&2
+    echo "  Arch:          sudo pacman -S qt6-base qt6-declarative base-devel" >&2
+    return 1
   fi
-  echo "    (Run the command yourself if needed.)"
 }
 
 echo "==> Neoscope v${VERSION} installer"
@@ -140,7 +139,7 @@ build_from_source() {
   mkdir -p "$TMP/src"
   tar -xzf "$TMP/src.tar.gz" -C "$TMP/src" --strip-components=1
   cd "$TMP/src"
-  print_deps_hint build
+  install_system_deps build
   echo "==> Building release binaries (requires Qt6 dev packages + Rust toolchain)"
   cargo build --manifest-path rs/Cargo.toml --release -p neoscope -p neoscope-gui \
     -p neoscope-plugin-calculator -p neoscope-plugin-google -p neoscope-plugin-youtube \
@@ -168,7 +167,7 @@ build_from_source() {
 
 case "$MODE" in
   prebuilt)
-    print_deps_hint runtime
+    install_system_deps runtime
     try_prebuilt || { echo "Prebuilt tarball not available." >&2; exit 1; }
     ;;
   source)
@@ -176,7 +175,7 @@ case "$MODE" in
     ;;
   auto)
     if try_prebuilt; then
-      print_deps_hint runtime
+      install_system_deps runtime
     else
       echo "==> Prebuilt not found, falling back to source build"
       build_from_source
