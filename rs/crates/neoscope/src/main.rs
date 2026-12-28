@@ -1354,6 +1354,7 @@ fn read_plugin_manifest_meta(path: &std::path::Path) -> Result<(String, String, 
 
 fn is_safe_plugin_id(id: &str) -> bool {
     !id.is_empty()
+        && !id.chars().all(|c| c == '.')
         && id
             .chars()
             .all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '_' || c == '-')
