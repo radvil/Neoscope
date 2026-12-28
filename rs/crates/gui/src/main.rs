@@ -14,13 +14,13 @@ fn resolve_qml_path() -> PathBuf {
         }
     }
     let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
-    let candidate = cwd.join("src/ui/Main.qml");
+    let candidate = cwd.join("assets/ui/Main.qml");
     if candidate.exists() {
         return candidate;
     }
     if let Ok(exe) = std::env::current_exe() {
         if let Some(parent) = exe.parent() {
-            let p = parent.join("../../../../src/ui/Main.qml");
+            let p = parent.join("../../../../assets/ui/Main.qml");
             if p.exists() {
                 return p;
             }
