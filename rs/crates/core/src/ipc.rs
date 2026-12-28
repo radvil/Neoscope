@@ -618,7 +618,7 @@ impl DaemonState {
                     terminal,
                 };
                 match apps::launch_entry(&entry) {
-                    Ok(child) => json!({"ok": true, "pid": child.id()}),
+                    Ok(pid) => json!({"ok": true, "pid": pid}),
                     Err(e) => json!({"ok": false, "error": e}),
                 }
             }

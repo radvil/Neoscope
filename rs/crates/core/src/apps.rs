@@ -406,10 +406,16 @@ pub fn launch_argv(entry: &DesktopEntry) -> Result<Vec<String>, String> {
 
 /// Launch `entry` directly (no shell). Terminal apps are wrapped in a
 /// terminal emulator. The child is spawned in a new process group and
-/// detached from stdio.
-pub fn launch_entry(entry: &DesktopEntry) -> Result<std::process::Child, String> {
+/// detached from stdio. Returns the spawned pid; a background waiter
+/// reaps the child to avoid zombie accumulation.
+pub fn launch_entry(entry: &DesktopEntry) -> Result<u32, String> {
     let argv = launch_argv(entry)?;
-    spawn_argv(&argv)
+    let mut child = spawn_argv(&argv)?;
+    let pid = child.id();
+    std::thread::spawn(move || {
+        let _ = child.wait();
+    });
+    Ok(pid)
 }
 
 fn spawn_argv(argv: &[String]) -> Result<std::process::Child, String> {
