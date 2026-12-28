@@ -32,10 +32,11 @@ Q_SIGNALS:
     void paletteChanged();
     void visibilityChanged(bool visible);
     void queryInjected(const QString &text, bool submit);
-    void searchResultsReady(const QVariantList &results, bool preserveSelection);
+    void searchResultsReady(const QVariantList &results, bool preserveSelection, bool appsStage);
 
 private:
-    static QVariantList searchBlocking(const QString &text);
+    static QVariantList searchBlocking(const QString &text, bool appsOnly);
+    void runSearchStage(quint64 generation, const QString &text, bool preserveSelection, bool appsOnly);
 
     bool m_daemonVisible = false;
     QString m_lastSeed;

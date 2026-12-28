@@ -368,9 +368,15 @@ Window {
             root.pendingSubmit = submit
         }
         // Async search landed (backend already dropped stale generations).
+        // Apps stage (progressive): apply app results now, keep waiting
+        // for the final full results (pendingSubmit only fires on final).
         // Non-preserve: existing syncResults semantics (selection reset).
         // Preserve: clamped selection kept (post-action refresh).
-        function onSearchResultsReady(nextResults, preserveSelection) {
+        function onSearchResultsReady(nextResults, preserveSelection, appsStage) {
+            if (appsStage) {
+                root.syncResults(nextResults)
+                return
+            }
             if (preserveSelection) {
                 const idx = root.selectedIndex
                 root.results = nextResults

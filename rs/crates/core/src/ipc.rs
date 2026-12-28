@@ -186,6 +186,13 @@ impl DaemonState {
                     return json!({"ok": true, "results": results});
                 }
 
+                // Opt-in progressive mode (P0-4c): return app results
+                // immediately without running plugins. Default/absent
+                // keeps the full search below (backward compatible).
+                if msg.get("appsOnly").and_then(Value::as_bool) == Some(true) {
+                    return json!({"ok": true, "results": results});
+                }
+
                 let app_count = results.len();
                 let plugin_order: Vec<usize> = if command_mode {
                     (0..self.plugins.len()).collect()

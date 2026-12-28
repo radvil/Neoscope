@@ -19,6 +19,7 @@ bool neoscope_gui_poll_kdeglobals();
 char *neoscope_gui_daemon_state_json();
 bool neoscope_gui_hide();
 char *neoscope_gui_search(const char *query);
+char *neoscope_gui_search_apps_only(const char *query);
 char *neoscope_gui_command_mode_json(const char *query);
 bool neoscope_gui_launch(const char *exec, bool terminal);
 bool neoscope_gui_activate(const char *plugin, const char *payload_json, bool secondary);
@@ -163,10 +164,11 @@ QVariantMap GuiBackend::uiSlotForResult(const QVariantMap &result, const QString
     return out;
 }
 
-QVariantList GuiBackend::searchBlocking(const QString &text)
+QVariantList GuiBackend::searchBlocking(const QString &text, bool appsOnly)
 {
     const QByteArray q = text.toUtf8();
-    char *json = neoscope_gui_search(q.constData());
+    char *json = appsOnly ? neoscope_gui_search_apps_only(q.constData())
+                          : neoscope_gui_search(q.constData());
     if (json == nullptr) {
         return {};
     }
@@ -182,25 +184,43 @@ QVariantList GuiBackend::searchBlocking(const QString &text)
 
 QVariantList GuiBackend::search(const QString &text) const
 {
-    return searchBlocking(text);
+    return searchBlocking(text, false);
 }
 
 void GuiBackend::searchAsync(const QString &text, bool preserveSelection)
 {
     const quint64 generation = ++m_searchGeneration;
+    const QString trimmed = text.trimmed();
+    // Progressive apps-first staged flow (P0-4c): only for a fresh query
+    // (preserving refresh, empty text, and command mode go straight to
+    // the full search, as before).
+    const bool stageApps = !preserveSelection && !trimmed.isEmpty()
+        && !trimmed.startsWith(QLatin1Char('/'));
+    runSearchStage(generation, text, preserveSelection, stageApps);
+}
+
+void GuiBackend::runSearchStage(quint64 generation, const QString &text,
+                                bool preserveSelection, bool appsOnly)
+{
     auto *watcher = new QFutureWatcher<QVariantList>(this);
     connect(watcher, &QFutureWatcher<QVariantList>::finished, this,
-            [this, watcher, generation, preserveSelection]() {
+            [this, watcher, generation, text, preserveSelection, appsOnly]() {
                 const QVariantList results = watcher->result();
                 watcher->deleteLater();
                 // Drop outdated responses: only the latest request applies.
                 if (generation != m_searchGeneration) {
                     return;
                 }
-                Q_EMIT searchResultsReady(results, preserveSelection);
+                Q_EMIT searchResultsReady(results, preserveSelection, appsOnly);
+                if (appsOnly) {
+                    // Apps are on screen; now fetch the full results under
+                    // the same generation (a newer request supersedes both).
+                    runSearchStage(generation, text, preserveSelection, false);
+                }
             });
     QFuture<QVariantList> future = QtConcurrent::run(
-        QThreadPool::globalInstance(), [text]() { return searchBlocking(text); });
+        QThreadPool::globalInstance(),
+        [text, appsOnly]() { return searchBlocking(text, appsOnly); });
     watcher->setFuture(future);
 }
 
