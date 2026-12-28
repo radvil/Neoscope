@@ -128,6 +128,24 @@ Each plugin folder should contain `plugin.json` (and the executable named by `ex
 | `window` | `/w`, `/win`, `/window` | Window switcher (KWin/busctl) |
 | `youtube` | `/yt ...` | YouTube search |
 
+## Uninstall
+
+Remove installed binaries and bundled data:
+
+```bash
+rm -f ~/.local/bin/neoscope ~/.local/bin/neoscope-gui
+rm -rf ~/.local/lib/neoscope ~/.local/share/neoscope
+```
+
+Optional: also remove user config and user plugin overrides:
+
+```bash
+rm -rf ~/.config/neoscope
+```
+
+> `~/.local/share/neoscope/extras/` contains bundled plugin binaries/assets.  
+> `~/.config/neoscope/plugins/` contains your manually installed/override plugins.
+
 ## Packaging roadmap
 
 Planned for future releases:
@@ -135,6 +153,8 @@ Planned for future releases:
 - [ ] GitHub Release prebuilt tarball asset (official)
 - [ ] `.rpm` package (Fedora/Nobara)
 - [ ] `.deb` package (Debian/Ubuntu)
+- [ ] `neoscope self-uninstall` (prompt to remove plugins/config/data)
+- [ ] `neoscope upgrade` (self-upgrade from GitHub release)
 
 ## Development
 
