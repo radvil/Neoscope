@@ -407,7 +407,11 @@ impl DaemonState {
             "search" => {
                 let timing_start = std::time::Instant::now();
                 let query = msg.get("query").and_then(Value::as_str).unwrap_or("");
-                let limit = msg.get("limit").and_then(Value::as_u64).unwrap_or(12) as usize;
+                let limit = msg
+                    .get("limit")
+                    .and_then(Value::as_u64)
+                    .map(|v| v as usize)
+                    .unwrap_or(self.config.max_results as usize);
                 let command_mode = query.trim_start().starts_with('/');
                 let mut results: Vec<Value> = if command_mode {
                     Vec::new()
