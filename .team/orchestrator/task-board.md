@@ -4,19 +4,20 @@
 
 ## Active Task
 
-- **Branch:** `p7-t10/qmlslot-demo-plugin`
-- **Goal:** P7 task 10 — port `qmlslot-demo` plugin as disabled Rust extra plugin (search-only demo payload).
-- **Scope:** New Rust plugin crate + `extras/qmlslot-demo/plugin.json` implementing v4 JSONL `init/search/activate/shutdown`. Keep disabled by default (`enabled: false`). Trigger `/slotdemo` returns demo result with payload text (same as Python). Copy/reference QML slot files into extras for parity, but do NOT implement GUI QML-slot loading in Rust GUI (out of scope). Document/keep limitation clear.
-- **Acceptance criteria:** `cargo fmt --check`/`clippy -D warnings` pass. Manual owner check (temp runtime/extras, plugin enabled via temp config override): `/slotdemo hello` returns demo result payload; no crash. `src/` unchanged; no unit tests.
+- **Branch:** `p7-extra-color/color-plugin`
+- **Goal:** P7 extra — port `color` converter plugin as Rust extra plugin (hex/rgb/hsl/hsv/named + swatch + copy).
+- **Scope:** New Rust plugin crate + `extras/color/plugin.json` implementing v4 JSONL `init/search/activate/shutdown`. Parse hex/rgb(a)/hsl(a)/hsv/hsb/named colors; return HEX/RGB/HSL/HSV results with swatch icon (cached SVG under runtime dir). Enter copies selected value, Alt+Enter copies all formats. No GUI QML slot rendering (slot files may be copied for parity only).
+- **Acceptance criteria:** `cargo fmt --check`/`clippy -D warnings` pass. Manual owner check (temp runtime/extras): `#ff8800` / `rgb(255,0,0)` / `hsl(120,100%,50%)` return format results; Enter copies value, Alt+Enter copies all formats. `src/` unchanged; no unit tests.
 - **Unit tests:** not required
-- **Out of scope:** Rust GUI QML slot rendering/support, enabling by default, clipboard/color/tmux extras.
+- **Out of scope:** Rust GUI QML slot rendering, clipboard/tmux extras (next after color), P8/P9.
 
 ## Backlog
 
-1. P7 extras (optional): `clipboard`, `color`, `tmux` (only if requested/selected next).
-2. UX follow-up: remaining plugin result ranking/noise rules and Rust GUI plugin searchbar-slot support beyond slash-command mode.
-3. P8: theme plugin data model / apply wallpaper+neovim reload.
-4. P9: switchover (owner approval required).
+1. P7 extra: `tmux` plugin.
+2. P8: theme plugin data model / apply wallpaper+neovim reload.
+3. UX follow-up: remaining plugin result ranking/noise rules and Rust GUI plugin searchbar-slot support beyond slash-command mode.
+4. P7 extra: `clipboard` plugin (last, per owner order).
+5. P9: switchover (owner approval required).
 
 ## Known Flakes
 
