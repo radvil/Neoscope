@@ -110,7 +110,8 @@ impl Config {
                     }
                 }
                 "bufferTimeoutMs" => {
-                    self.buffer_timeout_ms = coerce_int_or(&value, 2000, "bufferTimeoutMs").max(0);
+                    self.buffer_timeout_ms = coerce_int_or(&value, 2000, "bufferTimeoutMs")
+                        .clamp(0, crate::ipc::MAX_BUFFER_TIMEOUT_MS as i64);
                 }
                 "searchDebounceMs" => {
                     self.search_debounce_ms = coerce_int_or(&value, 180, "searchDebounceMs").max(0);
@@ -208,15 +209,25 @@ pub fn migrate_legacy_config(path: &Path) -> Result<(), String> {
         if path.exists() {
             return Ok(());
         }
-        let tmp = path.with_extension("migrate-tmp");
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or_default();
+        let tmp_name = format!(".config-migrate-{}-{nanos}.tmp", std::process::id());
+        let tmp = match path.parent().filter(|p| !p.as_os_str().is_empty()) {
+            Some(parent) => parent.join(&tmp_name),
+            None => std::path::PathBuf::from(&tmp_name),
+        };
         std::fs::write(&tmp, &bytes)
             .map_err(|e| format!("cannot migrate {}: {e}", legacy.display()))?;
         if path.exists() {
             let _ = std::fs::remove_file(&tmp);
             return Ok(());
         }
-        std::fs::rename(&tmp, path)
-            .map_err(|e| format!("cannot migrate {}: {e}", legacy.display()))?;
+        if let Err(e) = std::fs::rename(&tmp, path) {
+            let _ = std::fs::remove_file(&tmp);
+            return Err(format!("cannot migrate {}: {e}", legacy.display()));
+        }
         eprintln!(
             "migrated config: {} -> {}",
             legacy.display(),

@@ -129,13 +129,24 @@ pub fn load_from_dirs(dirs: &[PathBuf]) -> Vec<DesktopEntry> {
 }
 
 fn collect_desktop_files(dir: &Path, out: &mut Vec<PathBuf>) {
+    let mut visited = HashSet::new();
+    collect_desktop_files_inner(dir, out, &mut visited);
+}
+
+fn collect_desktop_files_inner(dir: &Path, out: &mut Vec<PathBuf>, visited: &mut HashSet<PathBuf>) {
+    let Ok(canonical) = std::fs::canonicalize(dir) else {
+        return;
+    };
+    if !visited.insert(canonical) {
+        return;
+    }
     let Ok(entries) = std::fs::read_dir(dir) else {
         return;
     };
     for entry in entries.flatten() {
         let path = entry.path();
         if path.is_dir() {
-            collect_desktop_files(&path, out);
+            collect_desktop_files_inner(&path, out, visited);
         } else if path.extension().is_some_and(|e| e == "desktop") {
             out.push(path);
         }

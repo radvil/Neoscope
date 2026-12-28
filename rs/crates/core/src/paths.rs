@@ -35,7 +35,7 @@ pub fn user_config_dir() -> PathBuf {
             return PathBuf::from(path);
         }
     }
-    if let Some(xdg) = std::env::var_os("XDG_CONFIG_HOME") {
+    if let Some(xdg) = std::env::var_os("XDG_CONFIG_HOME").filter(|v| !v.is_empty()) {
         return PathBuf::from(xdg).join("neoscope");
     }
     match std::env::var_os("HOME") {
@@ -57,6 +57,7 @@ pub fn legacy_config_candidates() -> Vec<PathBuf> {
 
     // Old installed data-folder location.
     let xdg_data = std::env::var_os("XDG_DATA_HOME")
+        .filter(|v| !v.is_empty())
         .map(PathBuf::from)
         .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/share")));
     if let Some(data) = xdg_data {

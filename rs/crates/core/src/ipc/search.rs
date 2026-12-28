@@ -232,6 +232,11 @@ pub(super) fn handle_search_unlocked(
                 .unwrap_or_else(|| Value::Object(Default::default()));
 
             let session = st.plugin_sessions.entry(plugin_id.clone()).or_default();
+            if session.busy {
+                // Another concurrent search/clear_cache already owns this
+                // plugin; skip it rather than spawning a duplicate process.
+                continue;
+            }
             if let Some(proc) = session.proc.as_mut() {
                 if !proc.is_running() {
                     session.proc = None;
@@ -239,6 +244,7 @@ pub(super) fn handle_search_unlocked(
                 }
             }
             if let Some(proc) = session.proc.take() {
+                session.busy = true;
                 slots.push(Slot::Job(jobs.len()));
                 jobs.push(PreparedPluginJob::Ready {
                     plugin_id,
@@ -253,6 +259,7 @@ pub(super) fn handle_search_unlocked(
                 );
                 slots.push(Slot::Failed(plugin_id, err));
             } else {
+                session.busy = true;
                 slots.push(Slot::Job(jobs.len()));
                 jobs.push(PreparedPluginJob::Spawn {
                     plugin_id,
@@ -382,6 +389,11 @@ pub(super) fn handle_search_unlocked(
                 }
             }
         }
+        for plugin_id in &job_ids {
+            if let Some(session) = st.plugin_sessions.get_mut(plugin_id) {
+                session.busy = false;
+            }
+        }
         (st.visible, st.version)
     };
 
@@ -489,6 +501,9 @@ impl DaemonState {
             .plugin_sessions
             .entry(plugin_id.to_string())
             .or_default();
+        if session.busy {
+            return Err(format!("plugin {plugin_id} is busy"));
+        }
 
         if let Some(proc) = session.proc.as_mut() {
             if !proc.is_running() {
@@ -498,6 +513,7 @@ impl DaemonState {
         }
 
         if let Some(proc) = session.proc.take() {
+            session.busy = true;
             return Ok(proc);
         }
         if session.consecutive_failures >= MAX_PLUGIN_RESTARTS {
@@ -510,6 +526,7 @@ impl DaemonState {
             Ok(proc) => proc,
             Err(e) => {
                 session.consecutive_failures = session.consecutive_failures.saturating_add(1);
+                session.busy = false;
                 return Err(e);
             }
         };
@@ -520,8 +537,10 @@ impl DaemonState {
             plugin_host::DEFAULT_TIMEOUT,
         ) {
             session.consecutive_failures = session.consecutive_failures.saturating_add(1);
+            session.busy = false;
             return Err(e);
         }
+        session.busy = true;
         Ok(proc)
     }
 
@@ -538,6 +557,7 @@ impl DaemonState {
             .or_default();
         let previous = session.proc.replace(proc);
         session.consecutive_failures = 0;
+        session.busy = false;
         previous
     }
 
@@ -548,5 +568,6 @@ impl DaemonState {
             .entry(plugin_id.to_string())
             .or_default();
         session.consecutive_failures = session.consecutive_failures.saturating_add(1);
+        session.busy = false;
     }
 }
