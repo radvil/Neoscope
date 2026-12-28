@@ -4,20 +4,19 @@
 
 ## Active Task
 
-- **Branch:** `p7-extra-color/color-plugin`
-- **Goal:** P7 extra — port `color` converter plugin as Rust extra plugin (hex/rgb/hsl/hsv/named + swatch + copy).
-- **Scope:** New Rust plugin crate + `extras/color/plugin.json` implementing v4 JSONL `init/search/activate/shutdown`. Parse hex/rgb(a)/hsl(a)/hsv/hsb/named colors; return HEX/RGB/HSL/HSV results with swatch icon (cached SVG under runtime dir). Enter copies selected value, Alt+Enter copies all formats. No GUI QML slot rendering (slot files may be copied for parity only).
-- **Acceptance criteria:** `cargo fmt --check`/`clippy -D warnings` pass. Manual owner check (temp runtime/extras): `#ff8800` / `rgb(255,0,0)` / `hsl(120,100%,50%)` return format results; Enter copies value, Alt+Enter copies all formats. `src/` unchanged; no unit tests.
+- **Branch:** `p7-extra-tmux/tmux-plugin`
+- **Goal:** P7 extra — port `tmux` sessions plugin as Rust extra plugin (list/switch/attach/kill action).
+- **Scope:** New Rust plugin crate + `extras/tmux/plugin.json` implementing v4 JSONL `init/search/activate/action/shutdown`. Triggers `/tmux`, `/mx` (and legacy bare aliases). List sessions via `tmux list-sessions`; Enter switches most-recent attached client or attaches in terminal; Alt+Enter attaches in new terminal; Ctrl+D delete action kills session (refuse attached). Dormant when tmux/server unavailable. Add commandPrefixes. No QML slot port.
+- **Acceptance criteria:** `cargo fmt --check`/`clippy -D warnings` pass. Manual owner check (temp runtime/extras): `/tmux` lists sessions (or empty when no server) with no crash; filter works. Do NOT test kill action on important sessions; attach/switch only if owner chooses. `src/` unchanged; no unit tests.
 - **Unit tests:** not required
-- **Out of scope:** Rust GUI QML slot rendering, clipboard/tmux extras (next after color), P8/P9.
+- **Out of scope:** creating tmux sessions, killing attached/important sessions during tests, P8/P9, clipboard extra.
 
 ## Backlog
 
-1. P7 extra: `tmux` plugin.
-2. P8: theme plugin data model / apply wallpaper+neovim reload.
-3. UX follow-up: remaining plugin result ranking/noise rules and Rust GUI plugin searchbar-slot support beyond slash-command mode.
-4. P7 extra: `clipboard` plugin (last, per owner order).
-5. P9: switchover (owner approval required).
+1. P8: theme plugin data model / apply wallpaper+neovim reload.
+2. UX follow-up: remaining plugin result ranking/noise rules and Rust GUI plugin searchbar-slot support beyond slash-command mode.
+3. P7 extra: `clipboard` plugin (last, per owner order).
+4. P9: switchover (owner approval required).
 
 ## Known Flakes
 
