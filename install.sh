@@ -185,7 +185,15 @@ case "$MODE" in
 esac
 
 echo ""
-echo "Next steps:"
-echo "  1) Ensure $BIN_DIR is in PATH"
-echo "  2) Run: neoscope daemon"
-echo "  3) Run: neoscope-gui"
+echo "==> Starting neoscope daemon"
+if "$BIN_DIR/neoscope" daemon >/dev/null 2>&1 & then
+  disown || true
+  echo "    daemon started"
+else
+  echo "    could not auto-start daemon (you can run: neoscope daemon)"
+fi
+
+echo ""
+echo "==> Neoscope installed"
+echo "Run: neoscope-gui"
+echo "Tip: Bind it to a shortcut for easy access."
