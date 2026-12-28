@@ -1,0 +1,49 @@
+#!/usr/bin/make -f
+
+export DEB_BUILD_MAINT_OPTIONS = hardening=+all
+
+%:
+	dh $@
+
+override_dh_auto_build:
+	cargo build --manifest-path rs/Cargo.toml --release \
+		-p neoscope -p neoscope-gui \
+		-p neoscope-plugin-calculator -p neoscope-plugin-google -p neoscope-plugin-youtube \
+		-p neoscope-plugin-emoji -p neoscope-plugin-converter -p neoscope-plugin-window \
+		-p neoscope-plugin-audio -p neoscope-plugin-theme -p neoscope-plugin-commandline \
+		-p neoscope-plugin-qmlslot-demo -p neoscope-plugin-color -p neoscope-plugin-tmux \
+		-p neoscope-plugin-clipboard
+
+override_dh_auto_install:
+	# Binaries (separated: CLI/daemon + GUI)
+	install -Dpm 0755 rs/target/release/neoscope debian/neoscope/usr/bin/neoscope
+	install -Dpm 0755 rs/target/release/neoscope-gui debian/neoscope/usr/bin/neoscope-gui
+
+	# Shared data
+	install -d debian/neoscope/usr/share/neoscope/ui
+	install -d debian/neoscope/usr/share/neoscope/colorschemes
+	install -d debian/neoscope/usr/share/neoscope/extras
+	cp -R assets/ui/. debian/neoscope/usr/share/neoscope/ui/
+	cp -R assets/colorschemes/. debian/neoscope/usr/share/neoscope/colorschemes/
+	install -Dpm 0644 assets/config.json debian/neoscope/usr/share/neoscope/config.json
+	cp -R extras/. debian/neoscope/usr/share/neoscope/extras/
+
+	# Plugin programs under /usr/lib/neoscope/<id>/ (Debian layout), symlinked into share extras.
+	for bin in calculator google youtube emoji converter window audio theme commandline qmlslot-demo color tmux clipboard; do \
+		if [ -f "rs/target/release/$$bin" ]; then \
+			install -Dpm 0755 "rs/target/release/$$bin" "debian/neoscope/usr/lib/neoscope/$$bin/$$bin"; \
+			if [ -d "debian/neoscope/usr/share/neoscope/extras/$$bin" ]; then \
+				ln -sfn "/usr/lib/neoscope/$$bin/$$bin" "debian/neoscope/usr/share/neoscope/extras/$$bin/$$bin"; \
+			fi; \
+		fi; \
+	done
+
+	# systemd user service (packaged path)
+	install -Dpm 0644 assets/systemd/user/neoscope.service debian/neoscope/usr/lib/systemd/user/neoscope.service
+	sed -i 's|ExecStart=%h/.local/bin/neoscope daemon|ExecStart=/usr/bin/neoscope daemon|' debian/neoscope/usr/lib/systemd/user/neoscope.service
+
+override_dh_auto_test:
+	# no tests in package build (project policy)
+
+override_dh_dwz:
+	# Rust release binaries may not have dwz-friendly debug info in this setup
