@@ -4,16 +4,16 @@
 
 ## Active Task
 
-- **Branch:** `p8-t2/theme-apply-side-effects`
-- **Goal:** P8 task 2 — apply theme-pack side effects (wallpaper + neovim reload) safely.
-- **Scope:** When a data-only theme pack is activated, apply colors (existing) plus optional wallpaper/command and Neovim reload command from theme metadata/config (`nvimReloadCommand`), with **safe dry-run mode** for dev/manual checks (no real wallpaper/kapture/nvim changes unless explicitly enabled by owner). Support the P8-mapped wallpaper themes (arlecchino, patricia, sophia, swampy) via data packs. No legacy `plugins/` edits.
-- **Acceptance criteria:** `cargo fmt --check`/`clippy -D warnings` pass. Manual owner check uses dry-run/safe mode only: activation logs/returns intended wallpaper+nvim actions without executing real commands; colors still apply. `src/` unchanged; no unit tests.
+- **Branch:** `p7-ux-t1/searchbar-slot`
+- **Goal:** UX follow-up — support plugin searchbar QML slot in Rust GUI (smallest possible).
+- **Scope:** Allow Rust GUI to load/display a plugin-provided searchbar QML slot (e.g. google rainbow) when active result/plugin provides it. Reuse manifest/plugin dir metadata; smallest possible QML/C++ changes (P6/P7 exception). Keep safe fallback when slot missing/broken.
+- **Acceptance criteria:** `cargo fmt --check`/`clippy -D warnings` pass. Manual owner check (temp runtime/extras): google result shows its searchbar slot visual (rainbow frame) without crash; normal results unaffected. `src/` unchanged except smallest possible QML if required.
 - **Unit tests:** not required
-- **Out of scope:** real wallpaper/kapture execution in tests, migrating legacy plugin python files in place, P9.
+- **Out of scope:** full detail/row slot system parity, plugin slot authoring API beyond existing files, clipboard extra.
 
 ## Backlog
 
-1. UX follow-up: remaining plugin result ranking/noise rules and Rust GUI plugin searchbar-slot support beyond slash-command mode.
+1. UX follow-up: remaining plugin result ranking/noise rules.
 2. P7 extra: `clipboard` plugin (last, per owner order).
 3. P9: switchover (owner approval required).
 
