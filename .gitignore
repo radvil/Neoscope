@@ -28,3 +28,6 @@ AGENTS.md
 
 # Rust build output
 /rs/target/
+
+# local opencode loop state
+.opencode/
