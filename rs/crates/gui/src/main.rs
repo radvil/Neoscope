@@ -26,6 +26,21 @@ fn resolve_qml_path() -> PathBuf {
             }
         }
     }
+    if let Ok(dir) = std::env::var("NEO_SCOPE_DIR") {
+        let p = PathBuf::from(dir).join("ui/Main.qml");
+        if p.exists() {
+            return p;
+        }
+    }
+    if let Some(home) = std::env::var_os("HOME") {
+        let xdg = std::env::var_os("XDG_DATA_HOME")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| PathBuf::from(&home).join(".local/share"));
+        let p = xdg.join("neoscope/ui/Main.qml");
+        if p.exists() {
+            return p;
+        }
+    }
     candidate
 }
 

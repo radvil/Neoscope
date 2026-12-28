@@ -21,3 +21,10 @@ AGENTS.md
 /extras/*/color
 /extras/*/tmux
 /extras/*/clipboard
+
+# Local workflow/docs (not released)
+.team/
+/docs/
+
+# Rust build output
+/rs/target/
