@@ -155,6 +155,27 @@ fn run() -> Result<(), String> {
             print_response(&resp, json_out);
         }
 
+        [cmd, sub, src] if cmd == "plugin" && sub == "install" => {
+            plugin_install(src, yes, json_out)?;
+        }
+        [cmd, sub] if cmd == "plugin" => {
+            if sub == "install" {
+                return Err(
+                    "missing plugin source. Usage: neoscope plugin install <url-or-path>"
+                        .to_string(),
+                );
+            }
+            return Err(format!(
+                "unknown plugin subcommand '{sub}'. Run `neoscope --help` for usage."
+            ));
+        }
+        [cmd] if cmd == "plugin" => {
+            return Err(
+                "missing plugin subcommand. Usage: neoscope plugin install <url-or-path>"
+                    .to_string(),
+            );
+        }
+
         // Colorschemes / plugins
         [cmd] if cmd == "list-colorschemes" => {
             let cfg = Config::load();
@@ -429,6 +450,363 @@ fn run() -> Result<(), String> {
     Ok(())
 }
 
+fn plugin_install(src: &str, yes: bool, json_out: bool) -> Result<(), String> {
+    let temp = tempfile_dir("neoscope-plugin-install")?;
+    let result = plugin_install_inner(src, yes, json_out, &temp);
+    let _ = std::fs::remove_dir_all(&temp);
+    result
+}
+
+fn plugin_install_inner(
+    src: &str,
+    yes: bool,
+    json_out: bool,
+    temp: &std::path::Path,
+) -> Result<(), String> {
+    let (source_dir, source_label, _temp_guard) = resolve_plugin_source(src, temp)?;
+
+    let manifest_path = source_dir.join("plugin.json");
+    if !manifest_path.is_file() {
+        return Err(format!(
+            "plugin source has no plugin.json: {}",
+            source_dir.display()
+        ));
+    }
+    let (id, name, version) = read_plugin_manifest_meta(&manifest_path)?;
+    let target = neoscope_core::paths::user_plugins_dir().join(&id);
+
+    print_warn(&format!(
+        "Plugins run with your full user rights. Only install plugins you trust (source: {}).",
+        source_label
+    ));
+    eprintln!("Plugin: {name} (id={id}, version={version})");
+    eprintln!("Source: {}", source_dir.display());
+    eprintln!("Target: {}", target.display());
+
+    let confirmed = if yes {
+        true
+    } else {
+        eprint!("Install this plugin? [y/N]: ");
+        use std::io::Write as _;
+        let _ = std::io::stderr().flush();
+        let mut line = String::new();
+        std::io::stdin()
+            .read_line(&mut line)
+            .map_err(|e| format!("failed to read confirmation: {e}"))?;
+        let answer = line.trim();
+        answer == "y" || answer == "Y" || answer == "yes" || answer == "YES"
+    };
+
+    if !confirmed {
+        print_info("plugin install cancelled.");
+        if json_out {
+            println!(
+                "{}",
+                serde_json::to_string(&json!({
+                    "ok": false,
+                    "cancelled": true,
+                    "id": id,
+                    "name": name,
+                    "version": version,
+                    "source": source_label,
+                    "target": target.display().to_string(),
+                }))
+                .unwrap_or_else(|_| "{}".to_string())
+            );
+        } else {
+            println!("cancelled");
+        }
+        return Ok(());
+    }
+
+    if let Some(parent) = target.parent() {
+        std::fs::create_dir_all(parent)
+            .map_err(|e| format!("cannot create {}: {e}", parent.display()))?;
+    }
+
+    let staging = target.with_extension("installing");
+    if staging.exists() {
+        std::fs::remove_dir_all(&staging)
+            .map_err(|e| format!("cannot clean {}: {e}", staging.display()))?;
+    }
+    copy_dir_recursive(&source_dir, &staging)?;
+
+    // Basic sanity check after copy.
+    if !staging.join("plugin.json").is_file() {
+        let _ = std::fs::remove_dir_all(&staging);
+        return Err("installed copy is missing plugin.json".to_string());
+    }
+
+    let backup = target.with_extension("bak");
+    let had_existing = target.exists();
+    if had_existing {
+        if backup.exists() {
+            std::fs::remove_dir_all(&backup)
+                .map_err(|e| format!("cannot remove old backup {}: {e}", backup.display()))?;
+        }
+        std::fs::rename(&target, &backup)
+            .map_err(|e| format!("cannot replace {}: {e}", target.display()))?;
+    }
+    if let Err(e) = std::fs::rename(&staging, &target) {
+        // Best-effort rollback.
+        if had_existing && backup.exists() {
+            let _ = std::fs::rename(&backup, &target);
+        }
+        let _ = std::fs::remove_dir_all(&staging);
+        return Err(format!(
+            "cannot install plugin to {}: {e}",
+            target.display()
+        ));
+    }
+    if backup.exists() {
+        let _ = std::fs::remove_dir_all(&backup);
+    }
+
+    if json_out {
+        println!(
+            "{}",
+            serde_json::to_string(&json!({
+                "ok": true,
+                "id": id,
+                "name": name,
+                "version": version,
+                "source": source_label,
+                "target": target.display().to_string(),
+            }))
+            .unwrap_or_else(|_| "{}".to_string())
+        );
+    } else {
+        println!("Installed plugin {name} ({id}) to {}", target.display());
+    }
+    Ok(())
+}
+
+fn read_plugin_manifest_meta(path: &std::path::Path) -> Result<(String, String, String), String> {
+    let text = std::fs::read_to_string(path)
+        .map_err(|e| format!("cannot read {}: {e}", path.display()))?;
+    let v: Value = serde_json::from_str(&text).map_err(|e| format!("invalid plugin.json: {e}"))?;
+    let obj = v
+        .as_object()
+        .ok_or_else(|| "invalid plugin.json: expected object".to_string())?;
+    let id = obj
+        .get("id")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| "invalid plugin.json: missing string 'id'".to_string())?
+        .to_string();
+    if !is_safe_plugin_id(&id) {
+        return Err(format!(
+            "invalid plugin id '{id}' (allowed: letters, numbers, . _ -)"
+        ));
+    }
+    let name = obj
+        .get("name")
+        .and_then(Value::as_str)
+        .unwrap_or(&id)
+        .to_string();
+    let version = obj
+        .get("version")
+        .and_then(Value::as_str)
+        .unwrap_or("0.0.0")
+        .to_string();
+    Ok((id, name, version))
+}
+
+fn is_safe_plugin_id(id: &str) -> bool {
+    !id.is_empty()
+        && id
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '_' || c == '-')
+}
+
+fn resolve_plugin_source(
+    src: &str,
+    temp: &std::path::Path,
+) -> Result<(std::path::PathBuf, String, Option<std::path::PathBuf>), String> {
+    let src_trimmed = src.trim();
+    if src_trimmed.starts_with("http://") || src_trimmed.starts_with("https://") {
+        let archive = download_plugin_url(src_trimmed, temp)?;
+        let dir = extract_plugin_archive(&archive, temp)?;
+        return Ok((dir, src_trimmed.to_string(), Some(temp.to_path_buf())));
+    }
+
+    let path = std::path::PathBuf::from(src_trimmed);
+    if !path.exists() {
+        return Err(format!("plugin source not found: {}", path.display()));
+    }
+    if path.is_dir() {
+        return Ok((path, src_trimmed.to_string(), None));
+    }
+    if path.is_file() {
+        if path.file_name().and_then(|n| n.to_str()) == Some("plugin.json") {
+            let parent = path
+                .parent()
+                .ok_or_else(|| "plugin.json has no parent directory".to_string())?;
+            return Ok((parent.to_path_buf(), src_trimmed.to_string(), None));
+        }
+        if is_archive_path(&path) {
+            let dir = extract_plugin_archive(&path, temp)?;
+            return Ok((dir, src_trimmed.to_string(), Some(temp.to_path_buf())));
+        }
+        return Err(format!(
+            "unsupported plugin source file: {} (expected plugin dir, plugin.json, or .tar.gz/.tgz/.zip)",
+            path.display()
+        ));
+    }
+    Err(format!("unsupported plugin source: {}", path.display()))
+}
+
+fn is_archive_path(path: &std::path::Path) -> bool {
+    let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
+    name.ends_with(".tar.gz") || name.ends_with(".tgz") || name.ends_with(".zip")
+}
+
+fn download_plugin_url(url: &str, temp: &std::path::Path) -> Result<std::path::PathBuf, String> {
+    let lower = url.to_lowercase();
+    let file_name = if lower.ends_with(".zip") {
+        "plugin.zip"
+    } else if lower.ends_with(".tgz") {
+        "plugin.tgz"
+    } else {
+        "plugin.tar.gz"
+    };
+    let out = temp.join(file_name);
+    let status = std::process::Command::new("curl")
+        .args(["-fsSL", "-o"])
+        .arg(&out)
+        .arg(url)
+        .status()
+        .map_err(|e| format!("failed to run curl: {e}"))?;
+    if !status.success() {
+        return Err(format!(
+            "failed to download plugin URL (curl exit {status})"
+        ));
+    }
+    Ok(out)
+}
+
+fn extract_plugin_archive(
+    archive: &std::path::Path,
+    temp: &std::path::Path,
+) -> Result<std::path::PathBuf, String> {
+    let extract_dir = temp.join("extract");
+    std::fs::create_dir_all(&extract_dir)
+        .map_err(|e| format!("cannot create {}: {e}", extract_dir.display()))?;
+    let name = archive.file_name().and_then(|n| n.to_str()).unwrap_or("");
+    let status = if name.ends_with(".zip") {
+        std::process::Command::new("unzip")
+            .arg("-q")
+            .arg(archive)
+            .arg("-d")
+            .arg(&extract_dir)
+            .status()
+            .map_err(|e| format!("failed to run unzip: {e}"))?
+    } else {
+        std::process::Command::new("tar")
+            .arg("-xzf")
+            .arg(archive)
+            .arg("-C")
+            .arg(&extract_dir)
+            .status()
+            .map_err(|e| format!("failed to run tar: {e}"))?
+    };
+    if !status.success() {
+        return Err(format!("failed to extract plugin archive (exit {status})"));
+    }
+    find_plugin_root(&extract_dir)
+}
+
+fn find_plugin_root(extract_dir: &std::path::Path) -> Result<std::path::PathBuf, String> {
+    let direct = extract_dir.join("plugin.json");
+    if direct.is_file() {
+        return Ok(extract_dir.to_path_buf());
+    }
+    let mut candidates: Vec<std::path::PathBuf> = Vec::new();
+    let mut stack = vec![extract_dir.to_path_buf()];
+    while let Some(dir) = stack.pop() {
+        let rd =
+            std::fs::read_dir(&dir).map_err(|e| format!("cannot read {}: {e}", dir.display()))?;
+        for ent in rd.flatten() {
+            let p = ent.path();
+            if p.is_dir() {
+                stack.push(p.clone());
+            } else if p.file_name().and_then(|n| n.to_str()) == Some("plugin.json") {
+                if let Some(parent) = p.parent() {
+                    candidates.push(parent.to_path_buf());
+                }
+            }
+        }
+    }
+    candidates.sort();
+    candidates.dedup();
+    match candidates.len() {
+        1 => Ok(candidates.remove(0)),
+        0 => Err("archive does not contain a plugin.json".to_string()),
+        _ => Err(
+            "archive contains multiple plugin.json files; provide a plugin directory/archive with a single plugin".to_string(),
+        ),
+    }
+}
+
+fn copy_dir_recursive(src: &std::path::Path, dst: &std::path::Path) -> Result<(), String> {
+    std::fs::create_dir_all(dst).map_err(|e| format!("cannot create {}: {e}", dst.display()))?;
+    let rd = std::fs::read_dir(src).map_err(|e| format!("cannot read {}: {e}", src.display()))?;
+    for ent in rd.flatten() {
+        let p = ent.path();
+        let name = ent.file_name();
+        let Some(name_str) = name.to_str() else {
+            continue;
+        };
+        if name_str == ".git" || name_str == "target" {
+            continue;
+        }
+        let to = dst.join(&name);
+        let meta = std::fs::symlink_metadata(&p)
+            .map_err(|e| format!("cannot stat {}: {e}", p.display()))?;
+        let ft = meta.file_type();
+        if ft.is_dir() {
+            copy_dir_recursive(&p, &to)?;
+        } else if ft.is_file() {
+            std::fs::copy(&p, &to).map_err(|e| format!("cannot copy {}: {e}", p.display()))?;
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                let mode = meta.permissions().mode();
+                let _ = std::fs::set_permissions(&to, std::fs::Permissions::from_mode(mode));
+            }
+        } else if ft.is_symlink() {
+            // Preserve symlink target where possible.
+            #[cfg(unix)]
+            {
+                let target = std::fs::read_link(&p)
+                    .map_err(|e| format!("cannot read symlink {}: {e}", p.display()))?;
+                std::os::unix::fs::symlink(&target, &to)
+                    .map_err(|e| format!("cannot create symlink {}: {e}", to.display()))?;
+            }
+            #[cfg(not(unix))]
+            {
+                std::fs::copy(&p, &to).map_err(|e| format!("cannot copy {}: {e}", p.display()))?;
+            }
+        }
+    }
+    Ok(())
+}
+
+fn tempfile_dir(prefix: &str) -> Result<std::path::PathBuf, String> {
+    let base = std::env::temp_dir();
+    let pid = std::process::id();
+    for i in 0..100u32 {
+        let p = base.join(format!("{prefix}-{pid}-{i}"));
+        match std::fs::create_dir(&p) {
+            Ok(()) => return Ok(p),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(format!("cannot create temp dir {}: {e}", p.display())),
+        }
+    }
+    Err("cannot create temp dir for plugin install".to_string())
+}
+
 fn take_flag(args: &mut Vec<String>, flag: &str) -> bool {
     let before = args.len();
     args.retain(|a| a != flag);
@@ -487,6 +865,9 @@ fn print_help() {
     println!("  follow-system on|off           Enable/disable system colorscheme follow");
     println!("  cycle-colorscheme [delta]      Cycle colorscheme");
     println!("  plugins                        List discovered plugins and theme packs");
+    println!(
+        "  plugin install <url-or-path>   Install plugin into ~/.config/neoscope/plugins/<id>/"
+    );
     println!();
     println!("Debug / manual:");
     println!("  --list-apps                    List launchable desktop apps");
