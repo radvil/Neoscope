@@ -13,11 +13,39 @@ struct GuiState {
     schemes: std::collections::BTreeMap<String, Palette>,
     system_palette: Palette,
     kdeglobals_mtime: Option<SystemTime>,
+    /// Mtime of `config.json` when `config`/`schemes`/`plugins` were loaded.
+    config_mtime: Option<SystemTime>,
+    /// Discovered plugins, cached alongside the config they were found with.
+    plugins: Vec<neoscope_core::plugins::DiscoveredPlugin>,
+}
+
+fn config_mtime() -> Option<SystemTime> {
+    std::fs::metadata(paths::config_path())
+        .and_then(|m| m.modified())
+        .ok()
+}
+
+impl GuiState {
+    /// Reload config + theme registry + plugin discovery only when the
+    /// config file changed since they were loaded (stat-only otherwise).
+    /// This replaces per-call reloads on hot paths (per-keystroke
+    /// command-mode lookups, palette polls) while still picking up
+    /// external config writes (theme plugin, hand edits) promptly.
+    fn refresh_config_if_changed(&mut self) {
+        let mtime = config_mtime();
+        if mtime != self.config_mtime {
+            self.config_mtime = mtime;
+            self.config = Config::load();
+            self.schemes = palette::load_theme_registry(&self.config);
+            self.plugins = neoscope_core::plugins::discover_plugins(&self.config);
+        }
+    }
 }
 
 fn load_state() -> GuiState {
     let config = Config::load();
     let schemes = palette::load_theme_registry(&config);
+    let plugins = neoscope_core::plugins::discover_plugins(&config);
     let system_palette = palette::read_kde_palette(&paths::kdeglobals_path());
     let kdeglobals_mtime = std::fs::metadata(paths::kdeglobals_path())
         .and_then(|m| m.modified())
@@ -27,6 +55,8 @@ fn load_state() -> GuiState {
         schemes,
         system_palette,
         kdeglobals_mtime,
+        config_mtime: config_mtime(),
+        plugins,
     }
 }
 
@@ -60,29 +90,31 @@ pub extern "C" fn neoscope_gui_palette_json() -> *mut c_char {
         Ok(s) => s,
         Err(_) => return cstring(palette_to_json(&palette::default_palette())),
     };
-    // Reload config/registry so external config writes (theme plugin) and
-    // newly discovered theme packs are visible without GUI restart.
-    st.config = Config::load();
-    st.schemes = palette::load_theme_registry(&st.config);
+    // Refresh config/registry only when the config file changed, so
+    // external config writes (theme plugin) are visible without GUI
+    // restart but polls don't reread everything every call.
+    st.refresh_config_if_changed();
     let p = palette::effective_palette(&st.config, &st.schemes, &st.system_palette);
     cstring(palette_to_json(&p))
 }
 
 #[no_mangle]
 pub extern "C" fn neoscope_gui_search_position() -> *mut c_char {
-    let st = match state().lock() {
+    let mut st = match state().lock() {
         Ok(s) => s,
         Err(_) => return cstring("center".to_string()),
     };
+    st.refresh_config_if_changed();
     cstring(st.config.search_position.as_str().to_string())
 }
 
 #[no_mangle]
 pub extern "C" fn neoscope_gui_max_visible_rows() -> i32 {
-    let st = match state().lock() {
+    let mut st = match state().lock() {
         Ok(s) => s,
         Err(_) => return 6,
     };
+    st.refresh_config_if_changed();
     st.config.max_visible_rows.unwrap_or(6) as i32
 }
 
@@ -92,8 +124,7 @@ pub extern "C" fn neoscope_gui_cycle_colorscheme(delta: i32) -> bool {
         Ok(s) => s,
         Err(_) => return false,
     };
-    st.config = Config::load();
-    st.schemes = palette::load_theme_registry(&st.config);
+    st.refresh_config_if_changed();
     let names: Vec<String> = st.schemes.keys().cloned().collect();
     let Some(next) =
         palette::cycle_colorscheme(&names, &st.config.active_colorscheme, delta as i64)
@@ -116,6 +147,10 @@ pub extern "C" fn neoscope_gui_cycle_colorscheme(delta: i32) -> bool {
     map.insert("activeColorscheme".to_string(), json!(next));
     if let Err(e) = save_user_map(&path, &map) {
         eprintln!("neoscope-gui: failed to save config: {e}");
+    } else {
+        // Cached config already reflects this write; adopt its mtime so
+        // the next refresh doesn't immediately reload it.
+        st.config_mtime = config_mtime();
     }
     true
 }
@@ -126,6 +161,7 @@ pub extern "C" fn neoscope_gui_poll_kdeglobals() -> bool {
         Ok(s) => s,
         Err(_) => return false,
     };
+    st.refresh_config_if_changed();
     let mtime = std::fs::metadata(paths::kdeglobals_path())
         .and_then(|m| m.modified())
         .ok();
@@ -160,10 +196,15 @@ pub extern "C" fn neoscope_gui_command_mode_json(query: *const c_char) -> *mut c
             CStr::from_ptr(query).to_str().unwrap_or("")
         }
     };
-    let cfg = Config::load();
-    let plugins = neoscope_core::plugins::discover_plugins(&cfg);
+    // Hot path (per keystroke): use cached plugin discovery, refreshed
+    // only when the config file changed — never rediscover per call.
+    let mut st = match state().lock() {
+        Ok(s) => s,
+        Err(_) => return cstring(json!({"active": false}).to_string()),
+    };
+    st.refresh_config_if_changed();
     let lower = query.to_lowercase();
-    for p in &plugins {
+    for p in &st.plugins {
         for prefix in &p.manifest.command_prefixes {
             let lp = prefix.to_lowercase();
             let is_exact = lower == lp;
@@ -352,29 +393,36 @@ pub extern "C" fn neoscope_gui_ui_slot_json(
     if plugin.is_empty() || slot.is_empty() {
         return cstring("{}".to_string());
     }
-    let config = Config::load();
-    let discovered = neoscope_core::plugins::discover_plugins(&config);
-    let Some(p) = discovered.into_iter().find(|p| p.manifest.id == plugin) else {
-        return cstring("{}".to_string());
+    // Cached discovery (refreshed on config change), not per-call.
+    let source = {
+        let mut st = match state().lock() {
+            Ok(s) => s,
+            Err(_) => return cstring("{}".to_string()),
+        };
+        st.refresh_config_if_changed();
+        let Some(p) = st.plugins.iter().find(|p| p.manifest.id == plugin) else {
+            return cstring("{}".to_string());
+        };
+        let rel = p
+            .manifest
+            .raw
+            .get("uiSlots")
+            .and_then(|v| v.as_object())
+            .and_then(|m| m.get(slot))
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .trim()
+            .to_string();
+        if rel.is_empty() {
+            return cstring("{}".to_string());
+        }
+        let path = p.dir.join(rel);
+        let path = std::fs::canonicalize(&path).unwrap_or(path);
+        if !path.is_file() {
+            return cstring("{}".to_string());
+        }
+        format!("file://{}", path.to_string_lossy())
     };
-    let rel = p
-        .manifest
-        .raw
-        .get("uiSlots")
-        .and_then(|v| v.as_object())
-        .and_then(|m| m.get(slot))
-        .and_then(|v| v.as_str())
-        .unwrap_or("")
-        .trim();
-    if rel.is_empty() {
-        return cstring("{}".to_string());
-    }
-    let path = p.dir.join(rel);
-    let path = std::fs::canonicalize(&path).unwrap_or(path);
-    if !path.is_file() {
-        return cstring("{}".to_string());
-    }
-    let source = format!("file://{}", path.to_string_lossy());
     cstring(
         json!({
             "plugin": plugin,
@@ -409,9 +457,13 @@ pub extern "C" fn neoscope_gui_keybinding_action(
     if plugin.is_empty() || combo.is_empty() {
         return cstring(String::new());
     }
-    let config = Config::load();
-    let discovered = neoscope_core::plugins::discover_plugins(&config);
-    let Some(p) = discovered.into_iter().find(|p| p.manifest.id == plugin) else {
+    // Cached discovery (refreshed on config change), not per keypress.
+    let mut st = match state().lock() {
+        Ok(s) => s,
+        Err(_) => return cstring(String::new()),
+    };
+    st.refresh_config_if_changed();
+    let Some(p) = st.plugins.iter().find(|p| p.manifest.id == plugin) else {
         return cstring(String::new());
     };
     let action = p
