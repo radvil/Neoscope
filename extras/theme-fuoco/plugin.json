@@ -1,0 +1,33 @@
+{
+  "id": "theme-fuoco",
+  "name": "Lovi Fuoco Theme",
+  "version": "1.0.0",
+  "api": 4,
+  "enabled": true,
+  "description": "Data-only Lovi Fuoco Theme pack (colors + optional nvim side-effect metadata). Side effects are dry-run by default.",
+  "icon": "preferences-desktop-color",
+  "showWhen": "always",
+  "options": {
+    "nvimReloadCommand": "LoviReload fuoco"
+  },
+  "themes": [
+    {
+      "name": "lovi-fuoco",
+      "palette": {
+        "name": "lovi-fuoco",
+        "bg": "#292b35",
+        "surface": "#3E4049",
+        "fg": "#E2DFD8",
+        "muted": "#5F6169",
+        "accent": "#FBD194",
+        "border": "#A89AA2"
+      },
+      "sideEffects": {
+        "nvimReload": {
+          "command": "LoviReload {variant}",
+          "variant": "fuoco"
+        }
+      }
+    }
+  ]
+}

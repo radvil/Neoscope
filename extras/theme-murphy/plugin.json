@@ -1,0 +1,33 @@
+{
+  "id": "theme-murphy",
+  "name": "Lovi Murphy Theme",
+  "version": "1.0.0",
+  "api": 4,
+  "enabled": true,
+  "description": "Data-only Lovi Murphy Theme pack (colors + optional nvim side-effect metadata). Side effects are dry-run by default.",
+  "icon": "preferences-desktop-color",
+  "showWhen": "always",
+  "options": {
+    "nvimReloadCommand": "LoviReload murphy"
+  },
+  "themes": [
+    {
+      "name": "lovi-murphy",
+      "palette": {
+        "name": "lovi-murphy",
+        "bg": "#1B2333",
+        "surface": "#3B4A64",
+        "fg": "#DDE7EF",
+        "muted": "#3B4A64",
+        "accent": "#658DC0",
+        "border": "#78869B"
+      },
+      "sideEffects": {
+        "nvimReload": {
+          "command": "LoviReload {variant}",
+          "variant": "murphy"
+        }
+      }
+    }
+  ]
+}

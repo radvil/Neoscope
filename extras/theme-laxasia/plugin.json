@@ -1,0 +1,33 @@
+{
+  "id": "theme-laxasia",
+  "name": "Lovi Laxasia Theme",
+  "version": "1.0.0",
+  "api": 4,
+  "enabled": true,
+  "description": "Data-only Lovi Laxasia Theme pack (colors + optional nvim side-effect metadata). Side effects are dry-run by default.",
+  "icon": "preferences-desktop-color",
+  "showWhen": "always",
+  "options": {
+    "nvimReloadCommand": "LoviReload laxasia"
+  },
+  "themes": [
+    {
+      "name": "lovi-laxasia",
+      "palette": {
+        "name": "lovi-laxasia",
+        "bg": "#fdf6e3",
+        "surface": "#eee8d5",
+        "fg": "#657b83",
+        "muted": "#93a1a1",
+        "accent": "#268bd2",
+        "border": "#839496"
+      },
+      "sideEffects": {
+        "nvimReload": {
+          "command": "LoviReload {variant}",
+          "variant": "laxasia"
+        }
+      }
+    }
+  ]
+}

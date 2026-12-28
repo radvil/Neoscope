@@ -1,0 +1,24 @@
+{
+  "id": "theme-nord",
+  "name": "Nord Theme",
+  "version": "1.0.0",
+  "api": 4,
+  "enabled": true,
+  "description": "Data-only Nord Theme pack (colors only).",
+  "icon": "preferences-desktop-color",
+  "showWhen": "always",
+  "themes": [
+    {
+      "name": "nord",
+      "palette": {
+        "name": "nord",
+        "bg": "#2e3440",
+        "surface": "#3b4252",
+        "fg": "#eceff4",
+        "muted": "#616e88",
+        "accent": "#88c0d0",
+        "border": "#4c566a"
+      }
+    }
+  ]
+}

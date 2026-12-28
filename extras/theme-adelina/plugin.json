@@ -1,0 +1,33 @@
+{
+  "id": "theme-adelina",
+  "name": "Lovi Adelina Theme",
+  "version": "1.0.0",
+  "api": 4,
+  "enabled": true,
+  "description": "Data-only Lovi Adelina Theme pack (colors + optional nvim side-effect metadata). Side effects are dry-run by default.",
+  "icon": "preferences-desktop-color",
+  "showWhen": "always",
+  "options": {
+    "nvimReloadCommand": "LoviReload adelina"
+  },
+  "themes": [
+    {
+      "name": "lovi-adelina",
+      "palette": {
+        "name": "lovi-adelina",
+        "bg": "#f7e5a1",
+        "surface": "#dfc87c",
+        "fg": "#240909",
+        "muted": "#A28461",
+        "accent": "#8f4d2e",
+        "border": "#5e4238"
+      },
+      "sideEffects": {
+        "nvimReload": {
+          "command": "LoviReload {variant}",
+          "variant": "adelina"
+        }
+      }
+    }
+  ]
+}

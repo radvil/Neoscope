@@ -1,0 +1,33 @@
+{
+  "id": "theme-paracelsus",
+  "name": "Lovi Paracelsus Theme",
+  "version": "1.0.0",
+  "api": 4,
+  "enabled": true,
+  "description": "Data-only Lovi Paracelsus Theme pack (colors + optional nvim side-effect metadata). Side effects are dry-run by default.",
+  "icon": "preferences-desktop-color",
+  "showWhen": "always",
+  "options": {
+    "nvimReloadCommand": "LoviReload paracelsus"
+  },
+  "themes": [
+    {
+      "name": "lovi-paracelsus",
+      "palette": {
+        "name": "lovi-paracelsus",
+        "bg": "#1E2634",
+        "surface": "#3A4A62",
+        "fg": "#DDE7EF",
+        "muted": "#5D6E87",
+        "accent": "#B5D4FC",
+        "border": "#96A8B9"
+      },
+      "sideEffects": {
+        "nvimReload": {
+          "command": "LoviReload {variant}",
+          "variant": "paracelsus"
+        }
+      }
+    }
+  ]
+}
