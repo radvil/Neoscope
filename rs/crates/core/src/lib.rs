@@ -1,10 +1,8 @@
 #![deny(missing_docs)]
 
-//! Shared core library for the Rust rewrite of Neoscope.
+//! Shared core library for Neoscope.
 //!
-//! Settings and colors land in P2 (mirroring `src/backend/config.py`,
-//! `themes.py` and `palette.py`); app indexing lands in P3 (mirroring
-//! `src/backend/apps.py` with the Audit bug fixes).
+//! Provides config/colors, desktop app indexing, plugin host, and IPC.
 
 /// XDG `.desktop` application index.
 pub mod apps;

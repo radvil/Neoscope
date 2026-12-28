@@ -1,6 +1,6 @@
-//! `config.json` loading with the Python app's defaults and fallbacks.
+//! `config.json` loading with defaults and fallbacks.
 //!
-//! Mirrors `load_config()` in `src/backend/config.py`: a missing, unreadable
+//! A missing, unreadable
 //! or non-object config yields defaults (with a warning where Python logs
 //! one); individual bad values are coerced, clamped or replaced so a
 //! hand-edited config cannot crash the daemon. Unknown keys are preserved
@@ -32,7 +32,7 @@ impl SearchPosition {
     }
 }
 
-/// Loaded user settings. Defaults match `src/backend/config.py`.
+/// Loaded user settings.
 #[derive(Debug, Clone)]
 pub struct Config {
     /// Follow the system colorscheme (`followSystem`, default `true`).

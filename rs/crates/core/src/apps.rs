@@ -1,7 +1,6 @@
 //! Index of launchable applications from XDG `.desktop` files.
 //!
-//! Mirrors `src/backend/apps.py`'s shape with the Audit fixes:
-//! precedence is user dir first, then `XDG_DATA_DIRS` in order, first
+//! Precedence: user dir first, then `XDG_DATA_DIRS` in order, first
 //! entry wins (BUG-08); deduplication is by desktop file ID, not by name
 //! (BUG-06); a `NoDisplay`/`Hidden` entry hides lower-precedence entries
 //! with the same ID (BUG-05); `Hidden` is honored and `Terminal` is
