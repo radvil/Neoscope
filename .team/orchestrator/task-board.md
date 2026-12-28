@@ -4,21 +4,20 @@
 
 ## Active Task
 
-- **Branch:** `p7-t8/theme-plugin`
-- **Goal:** P7 task 8 — port `theme` colorscheme plugin as Rust extra plugin (builtin colorschemes + follow-system).
-- **Scope:** New Rust plugin crate + `extras/theme/plugin.json` implementing v4 JSONL `init/search/activate/shutdown`. Triggers `/theme`, `/themes` (+ filter). List follow-system option and builtin colorschemes from Rust core; Enter applies selected colorscheme or follow-system (writes user config safely/atomically via core). No wallpaper/neovim reload/apply-theme-files (P8). Add commandPrefixes. No QML slot port.
-- **Acceptance criteria:** `cargo fmt --check`/`clippy -D warnings` pass. Manual owner check (temp runtime/extras, temp config dir): `/theme` lists options, Enter on colorscheme/follow-system updates config safely; no crash. `src/` unchanged; no unit tests.
+- **Branch:** `p7-t9/commandline-plugin`
+- **Goal:** P7 task 9 — port `commandline` plugin as Rust extra plugin (`/cmd` registered commands, safe confirmation flow).
+- **Scope:** New Rust plugin crate + `extras/commandline/plugin.json` implementing v4 JSONL `init/search/activate/action/shutdown` as needed. `/cmd` lists/filters registered commands. Port builtins: Reboot/Power Off/Lock Screen (dangerous two-step confirm), Clear Cache, Switch Dark/Light Mode. Keep allowlisted argv execution only (no arbitrary shell). Preserve dangerous-command confirmation semantics (arm/confirm) minimally compatible with rs daemon command/arm_command surface; extend core/daemon IPC only as needed. Add commandPrefixes. No QML slot port.
+- **Acceptance criteria:** `cargo fmt --check`/`clippy -D warnings` pass. Manual owner check (temp runtime/extras): `/cmd` lists commands; dangerous commands show confirm/arm flow but DO NOT execute reboot/poweroff; Lock Screen may be tested only if owner chooses (allowed by safety rule). Clear Cache can be tested safely. No crash. `src/` unchanged; no unit tests.
 - **Unit tests:** not required
-- **Out of scope:** wallpaper apply, neovim reload, theme-pack install/import, plugin-provided theme registry beyond builtins, P8 data model.
+- **Out of scope:** arbitrary shell execution, kapture/wallpaper side effects beyond existing command argv, real reboot/poweroff test, qmlslot-demo, clipboard/color/tmux extras.
 
 ## Backlog
 
-1. P7-T09: commandline plugin.
-2. P7-T10: qmlslot-demo plugin (stays off by default).
-3. P7 extras (optional): `clipboard`, `color`, `tmux`.
-4. UX follow-up: remaining plugin result ranking/noise rules and Rust GUI plugin searchbar-slot support beyond slash-command mode.
-5. P8: theme plugin data model / apply wallpaper+neovim reload.
-6. P9: switchover (owner approval required).
+1. P7-T10: qmlslot-demo plugin (stays off by default).
+2. P7 extras (optional): `clipboard`, `color`, `tmux`.
+3. UX follow-up: remaining plugin result ranking/noise rules and Rust GUI plugin searchbar-slot support beyond slash-command mode.
+4. P8: theme plugin data model / apply wallpaper+neovim reload.
+5. P9: switchover (owner approval required).
 
 ## Known Flakes
 
