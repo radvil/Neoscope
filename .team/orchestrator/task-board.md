@@ -11,6 +11,11 @@
 - **Unit tests:** not required
 - **Out of scope:** clipboard watcher, image/binary entries, real wipe/delete testing, P9.
 
+### Developer findings (before merge, Round 2 fix)
+
+- **DF-1:** Extra plugin convention: use slash trigger `/clip` (and `/cp` if appropriate) instead of bare `clip`/`cp`; add commandPrefixes so slash-command mode works.
+- **DF-2 (report):** `clip` showed nothing for owner; owner also said clipboard history appears empty. Confirm clean empty/dormant behavior (no crash); likely not a code bug.
+
 ## Backlog
 
 1. UX follow-up: remaining plugin result ranking/noise rules.
