@@ -20,6 +20,10 @@ pub fn base_dir() -> PathBuf {
     if PathBuf::from("src/config.json").exists() {
         return PathBuf::from("src");
     }
+    let system = PathBuf::from("/usr/share/neoscope");
+    if system.join("config.json").exists() {
+        return system;
+    }
     PathBuf::from(".")
 }
 

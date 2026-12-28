@@ -41,6 +41,10 @@ fn resolve_qml_path() -> PathBuf {
             return p;
         }
     }
+    let system = PathBuf::from("/usr/share/neoscope/ui/Main.qml");
+    if system.exists() {
+        return system;
+    }
     candidate
 }
 
