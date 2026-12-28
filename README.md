@@ -30,14 +30,14 @@ sudo pacman -S qt6-base qt6-declarative base-devel
 
 ## Install (after GitHub release is published)
 
-> Replace `<OWNER>/<REPO>` with the GitHub repository.
+> Replace `radvil/Neoscope` with the GitHub repository.
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/<OWNER>/<REPO>/v1.0.0/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/radvil/Neoscope/v1.0.0/install.sh | bash
 ```
 
 ```fish
-curl -fsSL https://raw.githubusercontent.com/<OWNER>/<REPO>/v1.0.0/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/radvil/Neoscope/v1.0.0/install.sh | bash
 ```
 
 The installer builds from source and installs user-local files under `~/.local` (no sudo):
@@ -62,7 +62,7 @@ NEO_SCOPE_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/tmp}" ./rs/target/debug/neoscope-gui
 For a release-style local install without curl:
 
 ```bash
-NEOSCOPE_REPO=<OWNER>/<REPO> NEOSCOPE_VERSION=1.0.0 bash ./install.sh
+NEOSCOPE_REPO=radvil/Neoscope NEOSCOPE_VERSION=1.0.0 bash ./install.sh
 ```
 
 (Or install manually by copying built binaries + `src/ui`, `src/colorschemes`, `src/config.json`, and `extras/`.)

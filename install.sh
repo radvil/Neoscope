@@ -2,18 +2,18 @@
 # Neoscope installer (user-local, no sudo).
 #
 # Usage:
-#   curl -fsSL https://raw.githubusercontent.com/<OWNER>/<REPO>/v1.0.0/install.sh | bash
+#   curl -fsSL https://raw.githubusercontent.com/radvil/Neoscope/v1.0.0/install.sh | bash
 #
 # Env:
 #   NEOSCOPE_VERSION   Version to install (default: 1.0.0)
-#   NEOSCOPE_REPO      GitHub OWNER/REPO (default: REPLACE_WITH_OWNER/REPO)
+#   NEOSCOPE_REPO      GitHub OWNER/REPO (default: radvil/Neoscope)
 #   NEOSCOPE_PREFIX    Install prefix (default: ~/.local)
 #   NEOSCOPE_NO_BUILD  If set to 1, skip cargo build (expects binaries already built)
 
 set -euo pipefail
 
 VERSION="${NEOSCOPE_VERSION:-1.0.0}"
-REPO="${NEOSCOPE_REPO:-REPLACE_WITH_OWNER/REPO}"
+REPO="${NEOSCOPE_REPO:-radvil/Neoscope}"
 PREFIX="${NEOSCOPE_PREFIX:-$HOME/.local}"
 BIN_DIR="$PREFIX/bin"
 LIB_DIR="$PREFIX/lib/neoscope"
