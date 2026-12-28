@@ -65,6 +65,7 @@ fn install_signal_handlers() {
 
 /// Persistent per-plugin session: the reused process (if any) plus its
 /// consecutive-failure count toward `MAX_PLUGIN_RESTARTS`.
+#[derive(Default)]
 pub struct PluginSession {
     /// Reused plugin process, if currently spawned and not yet evicted.
     pub proc: Option<PluginProcess>,
@@ -73,16 +74,6 @@ pub struct PluginSession {
     /// True while a search/clear_cache owns this plugin and holds its proc
     /// outside the session; prevents concurrent duplicate spawns.
     pub busy: bool,
-}
-
-impl Default for PluginSession {
-    fn default() -> Self {
-        Self {
-            proc: None,
-            consecutive_failures: 0,
-            busy: false,
-        }
-    }
 }
 
 /// Shared daemon state protected by a `Mutex` during IPC handling.
