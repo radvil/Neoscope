@@ -11,27 +11,22 @@
 
 ## Recent Changes Summary
 
-**Branch:** `p7-extra-clipboard/clipboard-plugin`
-**Round:** 2
+**Branch:** `p7-ux-t2/plugin-ordering`
+**Round:** 3
 
 ### Contract Compliance
 
 - Project Contract: `none`; following "Rules for the Programmer" in PROJECT.md (none).
-- P7-extra clipboard scope only: ported `clipboard` as Rust extra plugin (`rs/plugins/clipboard` + `extras/clipboard/plugin.json` + icon copy) with v4 JSONL init/search/activate/action/shutdown/clear_cache. Slash triggers `/clip`/`/cp` (+ filter) per DF-1; manifest declares `commandPrefixes`. Lists recent text entries via `cliphist list` (skips binary). Enter copies decoded entry to clipboard; Alt+Enter copies preview. Ctrl+D delete action deletes one entry (implemented; NOT tested). clear_cache maps to `cliphist wipe` (implemented; NOT tested). Dormant when cliphist missing.
+- UX follow-up scope only: added optional manifest `after` (plugin id) and normal-search plugin ordering. Default (no `after`): apps first (unchanged), then non-slash plugins (no commandPrefixes), then slash-command plugins; stable within groups. `after` moves a plugin's results after target plugin (stable constraint pass). Applied to normal search only; slash-command mode keeps existing filtered behavior/order.
 - `src/` unchanged; no unit tests added/run (`reviewer.unitTests: disabled`). Testing policy is `shared` (ran fmt/clippy/build).
 
 ### Changes
 
-- `rs/plugins/clipboard/` (new): Rust plugin crate `neoscope-plugin-clipboard` (bin `clipboard`). v4 JSONL init/search/activate/action/shutdown/clear_cache. `/clip`/`/cp` trigger + filter (slash convention; Round 2 DF-1); lists text cliphist entries (skips `[[ binary data ...]]`) with 500ms cache. Activate decodes/copies selected entry (or preview on secondary). Delete action calls `cliphist delete` (refuses missing/invalid id). clear_cache calls `cliphist wipe` and reports db bytes (implemented, not tested). Dormant when cliphist missing.
-- `extras/clipboard/plugin.json`: v4 manifest (`exec: "clipboard"`, `showWhen: "always"`, `commandPrefixes: ["/clip","/cp"]`, keybinding delete Ctrl+D) + copied `clipboard.svg`.
-- `rs/Cargo.toml` / `rs/Cargo.lock`: added `plugins/clipboard` workspace member.
-- `scripts/dev-plugins.sh`: build/copy includes `neoscope-plugin-clipboard`.
-- `.gitignore`: ignore built `/extras/*/clipboard` binary.
+- `rs/crates/core/src/plugins.rs`: added manifest field `after` (parsed/trimmed) and `order_for_normal_search()` (stable group ordering + `after` constraint pass). Round 2: prevented cyclic `after` infinite loop. Round 3: keep cycle safety (per-pass moved-set prevents inner oscillation; bounded outer passes prevent hang) but do not break outer loop on blocked cycles so legitimate multi-step `after` chains can settle across passes.
+- `rs/crates/core/src/ipc.rs`: normal search uses `order_for_normal_search()`; slash-command mode keeps existing filtered behavior/original order.
 
 ### Notes for the Reviewer
 
-- DF-1 fixed: trigger is now `/clip`/`/cp` (slash), bare `clip` no longer matches; manifest has `commandPrefixes`.
-- DF-2: confirmed clean empty/dormant behavior (no crash) — search returns empty list when no entries/missing cliphist/filter miss.
-- Verify (from `rs/`): `cargo fmt --all -- --check` pass; `cargo clippy --manifest-path Cargo.toml --workspace -- -D warnings` pass; `scripts/dev-plugins.sh` built/copied clipboard binary.
-- Safe smoke (search-only): `/clip` listed entries, `/cp foo` filtered to empty, bare `clip` returned empty. **Did NOT test copy/delete/wipe/clear_cache.**
-- Manual owner check (temp runtime/extras): `/clip` lists entries (or empty) with no crash; filter works; copy preview/entry only if owner chooses. **DO NOT** test delete/wipe/clear_cache on real clipboard history. `src/` unchanged.
+- Round 3 fixes chain-resolution regression while keeping cycle safety (no hang; cycles ignored safely, chains like C after B, B after A resolve).
+- Verify (from `rs/`): `cargo fmt --all -- --check` pass; `cargo clippy --manifest-path Cargo.toml --workspace -- -D warnings` pass.
+- Manual owner check required (temp runtime/extras): normal query shows apps before non-slash plugins (google/calculator/converter) before slash plugins; `after` in manifest changes order as configured. Slash-command mode unchanged. `src/` unchanged.

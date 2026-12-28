@@ -57,6 +57,8 @@ pub struct PluginManifest {
     pub exec: Option<String>,
     /// Slash-command prefixes this plugin handles (e.g. ["/yt ", "/youtube "]).
     pub command_prefixes: Vec<String>,
+    /// Optional plugin id this plugin should come after (lazy.nvim-style).
+    pub after: Option<String>,
     /// Raw manifest object (for later host/SDK wiring).
     pub raw: serde_json::Map<String, Value>,
 }
@@ -318,6 +320,12 @@ fn load_manifest(path: &Path, dir_name: &str) -> Result<PluginManifest, String> 
                 .collect()
         })
         .unwrap_or_default();
+    let after = obj
+        .get("after")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(|s| s.to_string());
 
     Ok(PluginManifest {
         id: id.to_string(),
@@ -330,6 +338,70 @@ fn load_manifest(path: &Path, dir_name: &str) -> Result<PluginManifest, String> 
         show_when,
         exec,
         command_prefixes,
+        after,
         raw: obj.clone(),
     })
+}
+
+/// Order plugins for normal (non-slash) search.
+///
+/// Default: non-slash plugins first, then slash-command plugins; stable within groups.
+/// Manifest `after` means this plugin's results come after the named target plugin.
+/// Applied as a stable constraint pass; unknown targets/cycles are ignored safely.
+pub fn order_for_normal_search(plugins: &[DiscoveredPlugin]) -> Vec<usize> {
+    let mut order: Vec<usize> = (0..plugins.len()).collect();
+    // Stable group partition: non-slash (0) then slash-command (1).
+    order.sort_by_key(|&i| {
+        if plugins[i].manifest.command_prefixes.is_empty() {
+            0usize
+        } else {
+            1usize
+        }
+    });
+
+    let n = order.len();
+    for _ in 0..(n * n) {
+        let mut changed = false;
+        let mut moved: std::collections::BTreeSet<usize> = std::collections::BTreeSet::new();
+        let mut i = 0;
+        while i < order.len() {
+            let idx = order[i];
+            let Some(after) = plugins[idx]
+                .manifest
+                .after
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+            else {
+                i += 1;
+                continue;
+            };
+            let Some(target_pos) = order.iter().position(|&j| plugins[j].manifest.id == after)
+            else {
+                i += 1;
+                continue;
+            };
+            if i < target_pos {
+                // Avoid oscillation on cyclic `after` constraints.
+                if !moved.insert(idx) {
+                    i += 1;
+                    continue;
+                }
+                let item = order.remove(i);
+                // target_pos shifted left by 1 after removal when i < target_pos
+                let insert_at = target_pos; // after target original pos minus 1 removal => target_pos-1, then +1 for "after"
+                order.insert(insert_at, item);
+                changed = true;
+                // continue without incrementing i (new item at i)
+            } else {
+                i += 1;
+            }
+        }
+        // `blocked_cycle` means this pass hit an oscillation; continue to next
+        // bounded pass so legitimate multi-step chains can still settle.
+        if !changed {
+            break;
+        }
+    }
+    order
 }

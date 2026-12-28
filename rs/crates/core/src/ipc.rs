@@ -147,7 +147,13 @@ impl DaemonState {
                 }
 
                 let app_count = results.len();
-                for plugin in &self.plugins {
+                let plugin_order: Vec<usize> = if command_mode {
+                    (0..self.plugins.len()).collect()
+                } else {
+                    crate::plugins::order_for_normal_search(&self.plugins)
+                };
+                for idx in plugin_order {
+                    let plugin = &self.plugins[idx];
                     if command_mode {
                         // Slash-command mode: only plugins declaring slash command prefixes.
                         if plugin.manifest.command_prefixes.is_empty() {
