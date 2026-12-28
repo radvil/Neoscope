@@ -1,4 +1,3 @@
-use std::io::{self, BufRead, Write};
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -6,7 +5,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use neoscope_core::config::{load_user_map, save_user_map};
 use neoscope_core::ipc;
 use neoscope_core::paths::{config_path, socket_path};
-use neoscope_plugin_sdk::{decode_line, encode_line, Request, Response};
+use neoscope_plugin_sdk::{run_plugin, Request, Response};
 use serde_json::{json, Map, Value};
 
 const CONFIRM_TTL_SECS: u64 = 10;
@@ -91,43 +90,7 @@ fn defaults() -> Vec<CmdDef> {
 }
 
 fn main() {
-    let stdin = io::stdin();
-    let mut stdout = io::stdout();
-    for line in stdin.lock().lines() {
-        let line = match line {
-            Ok(l) => l,
-            Err(_) => break,
-        };
-        if line.trim().is_empty() {
-            continue;
-        }
-        let req: Request = match decode_line(&line) {
-            Ok(r) => r,
-            Err(e) => {
-                let _ = writeln!(
-                    stdout,
-                    "{}",
-                    json!({"id":0,"error":{"code":"bad_request","message":e.to_string()}})
-                );
-                let _ = stdout.flush();
-                continue;
-            }
-        };
-        let resp = handle(&req);
-        let out = match encode_line(&resp) {
-            Ok(s) => s,
-            Err(_) => continue,
-        };
-        if stdout.write_all(out.as_bytes()).is_err() {
-            break;
-        }
-        if stdout.flush().is_err() {
-            break;
-        }
-        if req.method == "shutdown" {
-            break;
-        }
-    }
+    run_plugin(handle);
 }
 
 fn handle(req: &Request) -> Response {
@@ -227,7 +190,9 @@ fn save_arms(map: &Map<String, Value>) {
 
 fn prune_arms() -> Map<String, Value> {
     let map = load_arms();
-    save_arms(&map);
+    if !map.is_empty() {
+        save_arms(&map);
+    }
     map
 }
 
@@ -374,7 +339,11 @@ fn run_payload(payload: &Value) -> String {
             return "refused".to_string();
         }
         arms.remove(&qid);
-        save_arms(&arms);
+        if arms.is_empty() {
+            let _ = std::fs::remove_file(arm_file());
+        } else {
+            save_arms(&arms);
+        }
     }
 
     // Execute allowlisted own command.

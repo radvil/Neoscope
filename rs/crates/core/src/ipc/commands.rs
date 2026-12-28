@@ -1,15 +1,16 @@
 //! Registered daemon commands, dangerous-command confirmation, and cache clearing.
 
 use std::collections::{BTreeSet, HashMap};
+use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use serde_json::{json, Value};
 
-use super::DaemonState;
+use super::{lock_state, DaemonState};
 use crate::apps;
 use crate::config::Config;
 use crate::plugin_host;
-use crate::plugins::DiscoveredPlugin;
+use crate::plugins::{self, DiscoveredPlugin};
 
 /// A registered command (reference: `api.register_command` / runtime).
 #[derive(Debug, Clone)]
@@ -259,35 +260,6 @@ impl DaemonState {
         json!({"ok": true, "commands": self.command_list_values()})
     }
 
-    pub(super) fn handle_command_msg(&mut self, msg: &Value) -> Value {
-        let name = msg.get("name").and_then(Value::as_str).unwrap_or("");
-        if name.is_empty() {
-            return json!({"ok": false, "error": "missing command name"});
-        }
-        let Some(entry) = self.command_entry(name) else {
-            return json!({"ok": false, "error": format!("unknown command: {name}")});
-        };
-        self.prune_armed_commands();
-        if entry.dangerous {
-            let token = msg
-                .get("confirm_token")
-                .and_then(Value::as_str)
-                .unwrap_or("");
-            let key = Self::canonical_command_key(&entry);
-            let armed = self.armed_commands.remove(&key);
-            let ok = armed.as_ref().is_some_and(|a| {
-                a.expires_at > Instant::now() && !token.is_empty() && token == a.token
-            });
-            if !ok {
-                return json!({"ok": false, "error": format!("dangerous command requires confirmation via /cmd: {name}")});
-            }
-        }
-        match self.execute_command_action(&entry.action) {
-            Ok(result) => json!({"ok": true, "result": result}),
-            Err(e) => json!({"ok": false, "error": e}),
-        }
-    }
-
     pub(super) fn handle_arm_command_msg(&mut self, msg: &Value) -> Value {
         let name = msg.get("name").and_then(Value::as_str).unwrap_or("");
         if name.is_empty() {
@@ -311,76 +283,178 @@ impl DaemonState {
         );
         json!({"ok": true, "token": token})
     }
+}
 
-    pub(super) fn clear_caches(&mut self) -> Value {
-        let mut cleared: Vec<Value> = Vec::new();
-        let plugin_ids: Vec<String> = self
-            .plugins
+pub(super) fn handle_reload_unlocked(state: &Mutex<DaemonState>) -> (Value, bool, u64) {
+    let mut evicted = Vec::new();
+    {
+        let mut st = lock_state(state);
+        st.reload_generation = st.reload_generation.wrapping_add(1);
+        for (_, mut session) in st.plugin_sessions.drain() {
+            if let Some(proc) = session.proc.take() {
+                evicted.push(proc);
+            }
+        }
+    }
+    for mut proc in evicted {
+        let _ = proc.shutdown(plugin_host::DEFAULT_TIMEOUT);
+    }
+    let config = Config::load();
+    let apps = apps::load_desktop_apps();
+    let plugins = plugins::discover_plugins(&config);
+    let mut st = lock_state(state);
+    st.config = config;
+    st.apps = apps;
+    st.plugins = plugins;
+    st.rebuild_commands();
+    st.armed_commands.clear();
+    let resp = json!({
+        "ok": true,
+        "reloaded": true,
+        "apps": st.apps.len(),
+        "plugins": st.plugins.len()
+    });
+    (resp, st.visible, st.version)
+}
+
+struct ClearCachePluginSpec {
+    plugin_id: String,
+    plugin_dir: std::path::PathBuf,
+    exec: String,
+    section: Value,
+    options: Value,
+}
+
+pub(super) fn handle_clear_cache_unlocked(state: &Mutex<DaemonState>) -> (Value, bool, u64) {
+    let specs: Vec<ClearCachePluginSpec> = {
+        let st = lock_state(state);
+        st.plugins
             .iter()
             .filter(|p| p.manifest.enabled && p.manifest.exec.is_some())
-            .map(|p| p.manifest.id.clone())
-            .collect();
-        for plugin_id in plugin_ids {
-            let Some(plugin) = self.plugins.iter().find(|p| p.manifest.id == plugin_id) else {
-                continue;
-            };
-            let Some(exec) = plugin.manifest.exec.clone() else {
-                continue;
-            };
-            let plugin_dir = plugin.dir.clone();
-            let options = plugin
-                .manifest
-                .raw
-                .get("options")
-                .cloned()
-                .unwrap_or_else(|| Value::Object(Default::default()));
-            let section = self
-                .config
-                .plugins
-                .get(&plugin_id)
-                .cloned()
-                .unwrap_or_else(|| Value::Object(Default::default()));
-            let mut proc =
-                match self.take_plugin_proc(&plugin_id, &plugin_dir, &exec, &section, &options) {
-                    Ok(p) => p,
-                    Err(e) => {
-                        cleared.push(json!({"plugin": plugin_id, "ok": false, "error": e}));
-                        continue;
-                    }
-                };
-            match proc.clear_cache(plugin_host::DEFAULT_TIMEOUT) {
-                Ok(result) => {
-                    let _ = self.finish_plugin_search_success(&plugin_id, proc);
-                    cleared.push(json!({"plugin": plugin_id, "ok": true, "result": result}));
-                }
+            .filter_map(|p| {
+                let exec = p.manifest.exec.clone()?;
+                Some(ClearCachePluginSpec {
+                    plugin_id: p.manifest.id.clone(),
+                    plugin_dir: p.dir.clone(),
+                    exec,
+                    section: st
+                        .config
+                        .plugins
+                        .get(&p.manifest.id)
+                        .cloned()
+                        .unwrap_or_else(|| Value::Object(Default::default())),
+                    options: p
+                        .manifest
+                        .raw
+                        .get("options")
+                        .cloned()
+                        .unwrap_or_else(|| Value::Object(Default::default())),
+                })
+            })
+            .collect()
+    };
+    let mut cleared: Vec<Value> = Vec::new();
+    for spec in specs {
+        let mut proc = {
+            let mut st = lock_state(state);
+            match st.take_plugin_proc(
+                &spec.plugin_id,
+                &spec.plugin_dir,
+                &spec.exec,
+                &spec.section,
+                &spec.options,
+            ) {
+                Ok(p) => p,
                 Err(e) => {
-                    let unsupported = e.contains("unknown_method") || e.contains("unknown method");
-                    if unsupported {
-                        // Plugin has no clear_cache hook; process is healthy.
-                        let _ = self.finish_plugin_search_success(&plugin_id, proc);
-                        cleared.push(json!({"plugin": plugin_id, "ok": true, "supported": false}));
-                    } else {
-                        let _ = proc.shutdown(plugin_host::DEFAULT_TIMEOUT);
-                        self.record_plugin_search_failure(&plugin_id);
-                        cleared.push(json!({"plugin": plugin_id, "ok": false, "error": e}));
-                    }
+                    cleared.push(json!({"plugin": spec.plugin_id, "ok": false, "error": e}));
+                    continue;
+                }
+            }
+        };
+        let result = proc.clear_cache(plugin_host::DEFAULT_TIMEOUT);
+        let mut st = lock_state(state);
+        match result {
+            Ok(result) => {
+                let _ = st.finish_plugin_search_success(&spec.plugin_id, proc);
+                cleared.push(json!({"plugin": spec.plugin_id, "ok": true, "result": result}));
+            }
+            Err(e) => {
+                let unsupported = e.contains("unknown_method") || e.contains("unknown method");
+                if unsupported {
+                    let _ = st.finish_plugin_search_success(&spec.plugin_id, proc);
+                    cleared.push(json!({"plugin": spec.plugin_id, "ok": true, "supported": false}));
+                } else {
+                    drop(st);
+                    let _ = proc.shutdown(plugin_host::DEFAULT_TIMEOUT);
+                    let mut st = lock_state(state);
+                    st.record_plugin_search_failure(&spec.plugin_id);
+                    cleared.push(json!({"plugin": spec.plugin_id, "ok": false, "error": e}));
                 }
             }
         }
-        self.apps = apps::load_desktop_apps();
-        json!({"ok": true, "cleared": cleared, "apps": self.apps.len()})
     }
+    let apps = apps::load_desktop_apps();
+    let mut st = lock_state(state);
+    st.apps = apps;
+    let resp = json!({"ok": true, "cleared": cleared, "apps": st.apps.len()});
+    (resp, st.visible, st.version)
+}
 
-    fn execute_command_action(&mut self, action: &CommandAction) -> Result<Value, String> {
-        match action {
-            CommandAction::ClearCache => Ok(self.clear_caches()),
-            CommandAction::Argv(argv) => {
-                spawn_argv(argv)?;
-                Ok(json!({"spawned": true, "argv": argv}))
+pub(super) fn handle_command_unlocked(
+    state: &Mutex<DaemonState>,
+    msg: &Value,
+) -> (Value, bool, u64) {
+    let name = msg.get("name").and_then(Value::as_str).unwrap_or("");
+    if name.is_empty() {
+        let (visible, version) = {
+            let st = lock_state(state);
+            (st.visible, st.version)
+        };
+        return (
+            json!({"ok": false, "error": "missing command name"}),
+            visible,
+            version,
+        );
+    }
+    let entry = {
+        let mut st = lock_state(state);
+        let Some(entry) = st.command_entry(name) else {
+            return (
+                json!({"ok": false, "error": format!("unknown command: {name}")}),
+                st.visible,
+                st.version,
+            );
+        };
+        st.prune_armed_commands();
+        if entry.dangerous {
+            let token = msg
+                .get("confirm_token")
+                .and_then(Value::as_str)
+                .unwrap_or("");
+            let key = DaemonState::canonical_command_key(&entry);
+            let armed = st.armed_commands.remove(&key);
+            let ok = armed.as_ref().is_some_and(|a| {
+                a.expires_at > Instant::now() && !token.is_empty() && token == a.token
+            });
+            if !ok {
+                return (
+                    json!({"ok": false, "error": format!("dangerous command requires confirmation via /cmd: {name}")}),
+                    st.visible,
+                    st.version,
+                );
             }
-            CommandAction::SwitchTheme { argv, theme_name } => {
+        }
+        entry
+    };
+    let resp = match &entry.action {
+        CommandAction::ClearCache => handle_clear_cache_unlocked(state).0,
+        CommandAction::Argv(argv) => match spawn_argv(argv) {
+            Ok(()) => json!({"ok": true, "result": {"spawned": true, "argv": argv}}),
+            Err(e) => json!({"ok": false, "error": e}),
+        },
+        CommandAction::SwitchTheme { argv, theme_name } => {
+            let result = (|| -> Result<Value, String> {
                 spawn_argv(argv)?;
-                // Persist matching theme name (mirrors commandline plugin).
                 let path = crate::paths::config_path();
                 let mut map = crate::config::load_user_map(&path)?;
                 map.insert("followSystem".to_string(), Value::Bool(false));
@@ -389,10 +463,20 @@ impl DaemonState {
                     Value::String(theme_name.clone()),
                 );
                 crate::config::save_user_map(&path, &map)?;
-                // Refresh in-memory config so subsequent reads see it.
-                self.config = Config::load();
                 Ok(json!({"theme": theme_name, "spawned": true}))
+            })();
+            // Refresh cached config outside the lock acquisition.
+            let config = Config::load();
+            let apps = apps::load_desktop_apps();
+            let mut st = lock_state(state);
+            st.config = config;
+            st.apps = apps;
+            match result {
+                Ok(r) => json!({"ok": true, "result": r}),
+                Err(e) => json!({"ok": false, "error": e}),
             }
         }
-    }
+    };
+    let st = lock_state(state);
+    (resp, st.visible, st.version)
 }

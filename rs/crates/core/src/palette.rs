@@ -131,8 +131,18 @@ pub fn load_builtin_themes(dir: &Path) -> BTreeMap<String, Palette> {
 /// discovered from plugin manifests (enabled, api v4). Theme pack entries
 /// override same-name builtins (user/extras plugin discovery order applies).
 pub fn load_theme_registry(cfg: &crate::config::Config) -> BTreeMap<String, Palette> {
+    let plugins = crate::plugins::discover_plugins(cfg);
+    load_theme_registry_with_plugins(cfg, &plugins)
+}
+
+/// Build the theme registry from already-discovered plugins, avoiding a
+/// second plugin discovery pass when the caller already has them.
+pub fn load_theme_registry_with_plugins(
+    _cfg: &crate::config::Config,
+    plugins: &[crate::plugins::DiscoveredPlugin],
+) -> BTreeMap<String, Palette> {
     let mut themes = load_builtin_themes(&crate::paths::schemes_dir());
-    for pack in crate::plugins::discover_theme_packs(cfg) {
+    for pack in crate::plugins::discover_theme_packs_from_plugins(plugins) {
         let key = pack.name.to_lowercase();
         if key.is_empty() {
             continue;

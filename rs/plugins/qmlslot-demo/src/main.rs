@@ -1,46 +1,8 @@
-use std::io::{self, BufRead, Write};
-
-use neoscope_plugin_sdk::{decode_line, encode_line, Request, Response};
+use neoscope_plugin_sdk::{run_plugin, Request, Response};
 use serde_json::{json, Value};
 
 fn main() {
-    let stdin = io::stdin();
-    let mut stdout = io::stdout();
-    for line in stdin.lock().lines() {
-        let line = match line {
-            Ok(l) => l,
-            Err(_) => break,
-        };
-        if line.trim().is_empty() {
-            continue;
-        }
-        let req: Request = match decode_line(&line) {
-            Ok(r) => r,
-            Err(e) => {
-                let _ = writeln!(
-                    stdout,
-                    "{}",
-                    json!({"id":0,"error":{"code":"bad_request","message":e.to_string()}})
-                );
-                let _ = stdout.flush();
-                continue;
-            }
-        };
-        let resp = handle(&req);
-        let out = match encode_line(&resp) {
-            Ok(s) => s,
-            Err(_) => continue,
-        };
-        if stdout.write_all(out.as_bytes()).is_err() {
-            break;
-        }
-        if stdout.flush().is_err() {
-            break;
-        }
-        if req.method == "shutdown" {
-            break;
-        }
-    }
+    run_plugin(handle);
 }
 
 fn handle(req: &Request) -> Response {

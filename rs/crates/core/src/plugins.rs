@@ -191,6 +191,11 @@ pub fn discover_theme_packs_from(
     cfg: &Config,
 ) -> Vec<ThemePackTheme> {
     let plugins = discover_plugins_from(extras_dir, user_dir, cfg);
+    discover_theme_packs_from_plugins(&plugins)
+}
+
+/// Extract theme pack entries from already-discovered plugins.
+pub fn discover_theme_packs_from_plugins(plugins: &[DiscoveredPlugin]) -> Vec<ThemePackTheme> {
     let mut out = Vec::new();
     for p in plugins {
         let Some(themes) = p.manifest.raw.get("themes").and_then(Value::as_array) else {

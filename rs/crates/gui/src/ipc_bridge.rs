@@ -17,6 +17,8 @@ struct GuiState {
     config_mtime: Option<SystemTime>,
     /// Discovered plugins, cached alongside the config they were found with.
     plugins: Vec<neoscope_core::plugins::DiscoveredPlugin>,
+    /// Bumped whenever config/plugins are reloaded so the GUI can clear caches.
+    config_generation: u64,
 }
 
 fn config_mtime() -> Option<SystemTime> {
@@ -36,16 +38,17 @@ impl GuiState {
         if mtime != self.config_mtime {
             self.config_mtime = mtime;
             self.config = Config::load();
-            self.schemes = palette::load_theme_registry(&self.config);
             self.plugins = neoscope_core::plugins::discover_plugins(&self.config);
+            self.schemes = palette::load_theme_registry_with_plugins(&self.config, &self.plugins);
+            self.config_generation = self.config_generation.wrapping_add(1);
         }
     }
 }
 
 fn load_state() -> GuiState {
     let config = Config::load();
-    let schemes = palette::load_theme_registry(&config);
     let plugins = neoscope_core::plugins::discover_plugins(&config);
+    let schemes = palette::load_theme_registry_with_plugins(&config, &plugins);
     let system_palette = palette::read_kde_palette(&paths::kdeglobals_path());
     let kdeglobals_mtime = std::fs::metadata(paths::kdeglobals_path())
         .and_then(|m| m.modified())
@@ -57,6 +60,7 @@ fn load_state() -> GuiState {
         kdeglobals_mtime,
         config_mtime: config_mtime(),
         plugins,
+        config_generation: 0,
     }
 }
 
@@ -163,6 +167,17 @@ pub extern "C" fn neoscope_gui_cycle_colorscheme(delta: i32) -> bool {
         st.config_mtime = config_mtime();
     }
     true
+}
+
+#[no_mangle]
+pub extern "C" fn neoscope_gui_config_generation() -> u64 {
+    match state().lock() {
+        Ok(mut st) => {
+            st.refresh_config_if_changed();
+            st.config_generation
+        }
+        Err(_) => 0,
+    }
 }
 
 #[no_mangle]

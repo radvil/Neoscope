@@ -9,36 +9,6 @@ use super::{lock_state, DaemonState, MAX_PLUGIN_RESTARTS};
 use crate::apps;
 use crate::plugin_host::{self, PluginProcess};
 
-pub(super) fn plugin_activate(
-    plugin_dir: &Path,
-    exec: &str,
-    payload: Value,
-    secondary: bool,
-    section: Value,
-    options: Value,
-) -> Result<Value, String> {
-    let mut proc = PluginProcess::spawn(plugin_dir, exec)?;
-    let _ = proc.init(plugin_dir, section, options, plugin_host::DEFAULT_TIMEOUT)?;
-    let result = proc.activate(payload, secondary, plugin_host::DEFAULT_TIMEOUT)?;
-    let _ = proc.shutdown(plugin_host::DEFAULT_TIMEOUT);
-    Ok(result)
-}
-
-pub(super) fn plugin_action(
-    plugin_dir: &Path,
-    exec: &str,
-    action: &str,
-    payload: Value,
-    section: Value,
-    options: Value,
-) -> Result<Value, String> {
-    let mut proc = PluginProcess::spawn(plugin_dir, exec)?;
-    let _ = proc.init(plugin_dir, section, options, plugin_host::DEFAULT_TIMEOUT)?;
-    let result = proc.action(action, payload, plugin_host::DEFAULT_TIMEOUT)?;
-    let _ = proc.shutdown(plugin_host::DEFAULT_TIMEOUT);
-    Ok(result)
-}
-
 enum PreparedPluginJob {
     Ready {
         plugin_id: String,
@@ -397,8 +367,12 @@ pub(super) fn handle_search_unlocked(
         (st.visible, st.version)
     };
 
-    for mut proc in procs_to_shutdown {
-        let _ = proc.shutdown(plugin_host::DEFAULT_TIMEOUT);
+    if !procs_to_shutdown.is_empty() {
+        std::thread::spawn(move || {
+            for mut proc in procs_to_shutdown {
+                let _ = proc.shutdown(plugin_host::DEFAULT_TIMEOUT);
+            }
+        });
     }
 
     crate::timing::log_line(format!(
@@ -432,11 +406,30 @@ pub(super) fn handle_activate_unlocked(
         Ok(v) => v,
         Err(resp) => return (resp, visible, version),
     };
-    let resp = match plugin_activate(&plugin_dir, &exec, payload, secondary, section, options) {
-        Ok(result) => json!({"ok": true, "result": result}),
-        Err(e) => json!({"ok": false, "error": e}),
+    let mut proc = {
+        let mut st = lock_state(state);
+        match st.take_plugin_proc(plugin_id, &plugin_dir, &exec, &section, &options) {
+            Ok(p) => p,
+            Err(e) => return (json!({"ok": false, "error": e}), visible, version),
+        }
     };
-    (resp, visible, version)
+    match proc.activate(payload, secondary, plugin_host::DEFAULT_TIMEOUT) {
+        Ok(result) => {
+            let mut st = lock_state(state);
+            let _ = st.finish_plugin_search_success(plugin_id, proc);
+            (
+                json!({"ok": true, "result": result}),
+                st.visible,
+                st.version,
+            )
+        }
+        Err(e) => {
+            let _ = proc.shutdown(plugin_host::DEFAULT_TIMEOUT);
+            let mut st = lock_state(state);
+            st.record_plugin_search_failure(plugin_id);
+            (json!({"ok": false, "error": e}), st.visible, st.version)
+        }
+    }
 }
 
 pub(super) fn handle_action_unlocked(
@@ -462,17 +455,34 @@ pub(super) fn handle_action_unlocked(
         Ok(v) => v,
         Err(resp) => return (resp, visible, version),
     };
-    let resp = match plugin_action(&plugin_dir, &exec, action, payload, section, options) {
+    let mut proc = {
+        let mut st = lock_state(state);
+        match st.take_plugin_proc(plugin_id, &plugin_dir, &exec, &section, &options) {
+            Ok(p) => p,
+            Err(e) => return (json!({"ok": false, "error": e}), visible, version),
+        }
+    };
+    match proc.action(action, payload, plugin_host::DEFAULT_TIMEOUT) {
         Ok(result) => {
             let handled = result
                 .get("handled")
                 .and_then(Value::as_bool)
                 .unwrap_or(false);
-            json!({"ok": true, "handled": handled, "result": result})
+            let mut st = lock_state(state);
+            let _ = st.finish_plugin_search_success(plugin_id, proc);
+            (
+                json!({"ok": true, "handled": handled, "result": result}),
+                st.visible,
+                st.version,
+            )
         }
-        Err(e) => json!({"ok": false, "error": e}),
-    };
-    (resp, visible, version)
+        Err(e) => {
+            let _ = proc.shutdown(plugin_host::DEFAULT_TIMEOUT);
+            let mut st = lock_state(state);
+            st.record_plugin_search_failure(plugin_id);
+            (json!({"ok": false, "error": e}), st.visible, st.version)
+        }
+    }
 }
 
 impl DaemonState {

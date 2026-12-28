@@ -1,47 +1,8 @@
-use std::io::{self, BufRead, Write};
-use std::process::{Command, Stdio};
-
-use neoscope_plugin_sdk::{decode_line, encode_line, Request, Response};
+use neoscope_plugin_sdk::{run_plugin, Request, Response};
 use serde_json::{json, Value};
 
 fn main() {
-    let stdin = io::stdin();
-    let mut stdout = io::stdout();
-    for line in stdin.lock().lines() {
-        let line = match line {
-            Ok(l) => l,
-            Err(_) => break,
-        };
-        if line.trim().is_empty() {
-            continue;
-        }
-        let req: Request = match decode_line(&line) {
-            Ok(r) => r,
-            Err(e) => {
-                let _ = writeln!(
-                    stdout,
-                    "{}",
-                    json!({"id":0,"error":{"code":"bad_request","message":e.to_string()}})
-                );
-                let _ = stdout.flush();
-                continue;
-            }
-        };
-        let resp = handle(&req);
-        let out = match encode_line(&resp) {
-            Ok(s) => s,
-            Err(_) => continue,
-        };
-        if stdout.write_all(out.as_bytes()).is_err() {
-            break;
-        }
-        if stdout.flush().is_err() {
-            break;
-        }
-        if req.method == "shutdown" {
-            break;
-        }
-    }
+    run_plugin(handle);
 }
 
 fn handle(req: &Request) -> Response {
@@ -437,50 +398,7 @@ fn call_func(name: &str, args: &[f64]) -> Option<f64> {
 }
 
 fn copy_to_clipboard(text: &str) -> bool {
-    let mut tools: Vec<(&str, Vec<&str>)> = Vec::new();
-    if std::env::var_os("WAYLAND_DISPLAY").is_some() {
-        tools.push(("wl-copy", Vec::new()));
-    }
-    tools.push(("xclip", vec!["-selection", "clipboard"]));
-    tools.push(("xsel", vec!["--clipboard", "--input"]));
-    for (bin, args) in tools {
-        let mut child = match Command::new(bin)
-            .args(&args)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn()
-        {
-            Ok(c) => c,
-            Err(_) => continue,
-        };
-        if let Some(mut stdin) = child.stdin.take() {
-            if stdin.write_all(text.as_bytes()).is_err() {
-                let _ = child.kill();
-                let _ = child.wait();
-                continue;
-            }
-        }
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
-        let ok = loop {
-            match child.try_wait() {
-                Ok(Some(status)) => break status.success(),
-                Ok(None) => {
-                    if std::time::Instant::now() >= deadline {
-                        let _ = child.kill();
-                        let _ = child.wait();
-                        break false;
-                    }
-                    std::thread::sleep(std::time::Duration::from_millis(20));
-                }
-                Err(_) => break false,
-            }
-        };
-        if ok {
-            return true;
-        }
-    }
-    false
+    neoscope_plugin_sdk::copy_to_clipboard(text)
 }
 
 fn format_number(value: f64) -> Option<String> {

@@ -8,6 +8,8 @@
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
+use std::process::Child;
+use std::sync::{mpsc, Mutex, OnceLock};
 
 /// One launchable desktop application.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -24,6 +26,42 @@ pub struct DesktopEntry {
     pub icon: String,
     /// Whether the app wants a terminal (`Terminal`, default `false`).
     pub terminal: bool,
+    /// Lowercased `name` for fast search matching.
+    pub name_lower: String,
+    /// Lowercased `exec` for fast search matching.
+    pub exec_lower: String,
+}
+
+struct PathCache {
+    dirs: Vec<PathBuf>,
+    results: HashMap<String, bool>,
+}
+
+impl PathCache {
+    fn new() -> Self {
+        let dirs = std::env::var_os("PATH")
+            .map(|paths| std::env::split_paths(&paths).collect())
+            .unwrap_or_default();
+        Self {
+            dirs,
+            results: HashMap::new(),
+        }
+    }
+
+    fn binary_exists(&mut self, token: &str) -> bool {
+        if token.contains('/') {
+            return Path::new(token).exists();
+        }
+        if let Some(found) = self.results.get(token) {
+            return *found;
+        }
+        let found = self.dirs.iter().any(|dir| {
+            let candidate = dir.join(token);
+            candidate.is_file() && is_executable(&candidate)
+        });
+        self.results.insert(token.to_string(), found);
+        found
+    }
 }
 
 /// XDG applications directories in precedence order (first wins): the
@@ -54,10 +92,68 @@ pub fn load_desktop_apps() -> Vec<DesktopEntry> {
     load_from_dirs(&app_dirs())
 }
 
+/// Count launchable desktop entries without constructing `DesktopEntry` values.
+pub fn count_desktop_apps() -> usize {
+    let mut seen: HashSet<String> = HashSet::new();
+    let mut path_cache = PathCache::new();
+    let mut count = 0usize;
+    for dir in app_dirs() {
+        if !dir.exists() {
+            continue;
+        }
+        let mut files = Vec::new();
+        collect_desktop_files(&dir, &mut files);
+        files.sort();
+        for path in files {
+            let Some(entry) = parse_desktop_file(&path) else {
+                continue;
+            };
+            let id = desktop_id(&dir, &path);
+            if seen.contains(&id) {
+                continue;
+            }
+            if parse_bool(entry.get("NoDisplay")) || parse_bool(entry.get("Hidden")) {
+                seen.insert(id);
+                continue;
+            }
+            if entry.get("Type").map_or("Application", String::as_str) != "Application" {
+                continue;
+            }
+            if entry.get("Name").is_none_or(|s| s.is_empty())
+                || entry.get("Exec").is_none_or(|s| s.is_empty())
+            {
+                continue;
+            }
+            let Some(exec_raw) = entry.get("Exec").filter(|s| !s.is_empty()) else {
+                continue;
+            };
+            if let Some(try_exec) = entry.get("TryExec").filter(|s| !s.is_empty()) {
+                if !path_cache.binary_exists(try_exec) {
+                    continue;
+                }
+            }
+            let cleaned = clean_exec_tokens(&split_exec(exec_raw));
+            if cleaned.is_empty() {
+                continue;
+            }
+            let Some(binary) = exec_binary(&cleaned) else {
+                continue;
+            };
+            if !path_cache.binary_exists(binary) {
+                continue;
+            }
+            seen.insert(id);
+            count += 1;
+        }
+    }
+    count
+}
+
 /// Load launchable apps from `dirs` in precedence order (first wins).
 pub fn load_from_dirs(dirs: &[PathBuf]) -> Vec<DesktopEntry> {
     let mut seen: HashSet<String> = HashSet::new();
     let mut apps = Vec::new();
+    let mut path_cache = PathCache::new();
 
     for dir in dirs {
         if !dir.exists() {
@@ -94,7 +190,7 @@ pub fn load_from_dirs(dirs: &[PathBuf]) -> Vec<DesktopEntry> {
             // A stale entry whose binary is gone must not shadow a
             // working entry with the same ID (matches Python TryExec).
             if let Some(try_exec) = entry.get("TryExec").filter(|s| !s.is_empty()) {
-                if !binary_exists(try_exec) {
+                if !path_cache.binary_exists(try_exec) {
                     continue;
                 }
             }
@@ -105,15 +201,18 @@ pub fn load_from_dirs(dirs: &[PathBuf]) -> Vec<DesktopEntry> {
             let Some(binary) = exec_binary(&cleaned) else {
                 continue;
             };
-            if !binary_exists(binary) {
+            if !path_cache.binary_exists(binary) {
                 continue;
             }
 
             seen.insert(id.clone());
+            let exec = shlex_join(&cleaned);
             apps.push(DesktopEntry {
                 id,
                 name: name.clone(),
-                exec: shlex_join(&cleaned),
+                exec_lower: exec.to_lowercase(),
+                name_lower: name.to_lowercase(),
+                exec,
                 exec_tokens: cleaned,
                 icon: entry
                     .get("Icon")
@@ -188,10 +287,13 @@ pub fn load_entry_from_file(path: &Path) -> Option<DesktopEntry> {
         .and_then(|n| n.to_str())
         .unwrap_or("entry.desktop")
         .to_string();
+    let exec = shlex_join(&cleaned);
     Some(DesktopEntry {
         id,
+        name_lower: name.to_lowercase(),
+        exec_lower: exec.to_lowercase(),
         name,
-        exec: shlex_join(&cleaned),
+        exec,
         exec_tokens: cleaned,
         icon: entry
             .get("Icon")
@@ -378,23 +480,18 @@ pub fn search_apps(apps: &[DesktopEntry], query: &str, limit: usize) -> Vec<Desk
     }
     let mut scored: Vec<(u8, &DesktopEntry)> = Vec::new();
     for app in apps {
-        let name = app.name.to_lowercase();
-        let exec = app.exec.to_lowercase();
-        let score = if name.starts_with(&q) {
+        let score = if app.name_lower.starts_with(&q) {
             0
-        } else if name.contains(&q) {
+        } else if app.name_lower.contains(&q) {
             1
-        } else if exec.contains(&q) {
+        } else if app.exec_lower.contains(&q) {
             2
         } else {
             continue;
         };
         scored.push((score, app));
     }
-    scored.sort_by(|(sa, a), (sb, b)| {
-        sa.cmp(sb)
-            .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
-    });
+    scored.sort_by(|(sa, a), (sb, b)| sa.cmp(sb).then_with(|| a.name_lower.cmp(&b.name_lower)));
     scored
         .into_iter()
         .take(limit)
@@ -421,12 +518,34 @@ pub fn launch_argv(entry: &DesktopEntry) -> Result<Vec<String>, String> {
 /// reaps the child to avoid zombie accumulation.
 pub fn launch_entry(entry: &DesktopEntry) -> Result<u32, String> {
     let argv = launch_argv(entry)?;
-    let mut child = spawn_argv(&argv)?;
+    let child = spawn_argv(&argv)?;
     let pid = child.id();
-    std::thread::spawn(move || {
-        let _ = child.wait();
-    });
+    reap_child(child);
     Ok(pid)
+}
+
+fn reap_child(child: Child) {
+    static REAPER: OnceLock<Mutex<mpsc::Sender<Child>>> = OnceLock::new();
+    let sender = REAPER.get_or_init(|| {
+        let (tx, rx) = mpsc::channel::<Child>();
+        std::thread::spawn(move || {
+            let mut children: Vec<Child> = Vec::new();
+            loop {
+                match rx.recv_timeout(std::time::Duration::from_millis(100)) {
+                    Ok(child) => children.push(child),
+                    Err(mpsc::RecvTimeoutError::Timeout) => {}
+                    Err(mpsc::RecvTimeoutError::Disconnected) => break,
+                }
+                while let Ok(child) = rx.try_recv() {
+                    children.push(child);
+                }
+                children.retain_mut(|child| matches!(child.try_wait(), Ok(None)));
+            }
+        });
+        Mutex::new(tx)
+    });
+    let sender = sender.lock().unwrap_or_else(|e| e.into_inner());
+    let _ = sender.send(child);
 }
 
 fn spawn_argv(argv: &[String]) -> Result<std::process::Child, String> {

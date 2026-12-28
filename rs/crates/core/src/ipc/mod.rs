@@ -223,7 +223,9 @@ impl DaemonState {
                 let entry = DesktopEntry {
                     id: String::new(),
                     name: String::new(),
+                    name_lower: String::new(),
                     exec: exec.to_string(),
+                    exec_lower: exec.to_lowercase(),
                     exec_tokens: tokens,
                     icon: String::new(),
                     terminal,
@@ -233,20 +235,8 @@ impl DaemonState {
                     Err(e) => json!({"ok": false, "error": e}),
                 }
             }
-            "reload_config" | "reload" => {
-                self.reload_generation = self.reload_generation.wrapping_add(1);
-                self.stop_all_plugins();
-                self.config = Config::load();
-                self.apps = apps::load_desktop_apps();
-                self.plugins = plugins::discover_plugins(&self.config);
-                self.rebuild_commands();
-                self.armed_commands.clear();
-                json!({"ok": true, "reloaded": true, "apps": self.apps.len(), "plugins": self.plugins.len()})
-            }
-            "clear_cache" => self.clear_caches(),
             "state" => self.state_response(),
             "commands" => self.list_commands_response(),
-            "command" => self.handle_command_msg(msg),
             "arm_command" => self.handle_arm_command_msg(msg),
             _ => json!({"ok": false, "error": format!("unknown cmd: {cmd}")}),
         }
@@ -521,6 +511,9 @@ fn handle_ipc(hub: &Arc<DaemonHub>, msg: &Value) -> (Value, bool, u64) {
         "search" => search::handle_search_unlocked(&hub.state, msg),
         "activate" => search::handle_activate_unlocked(&hub.state, msg),
         "action" => search::handle_action_unlocked(&hub.state, msg),
+        "reload" | "reload_config" => commands::handle_reload_unlocked(&hub.state),
+        "clear_cache" => commands::handle_clear_cache_unlocked(&hub.state),
+        "command" => commands::handle_command_unlocked(&hub.state, msg),
         _ => {
             let mut st = lock_state(&hub.state);
             let prev_seq = st.state_seq;
