@@ -197,6 +197,34 @@ pub extern "C" fn neoscope_gui_daemon_state_json() -> *mut c_char {
     cstring(json)
 }
 
+fn split_after_case_insensitive_prefix<'a>(
+    original: &'a str,
+    lower_prefix: &str,
+) -> Option<&'a str> {
+    let mut consumed_lower = 0usize;
+    for (idx, ch) in original.char_indices() {
+        if consumed_lower == lower_prefix.len() {
+            return Some(&original[idx..]);
+        }
+        let mut buf = [0u8; 4];
+        for lc in ch.to_lowercase() {
+            let s = lc.encode_utf8(&mut buf);
+            consumed_lower += s.len();
+            if consumed_lower > lower_prefix.len() {
+                return None;
+            }
+        }
+        if consumed_lower == lower_prefix.len() {
+            return Some(&original[idx + ch.len_utf8()..]);
+        }
+    }
+    if consumed_lower == lower_prefix.len() {
+        Some("")
+    } else {
+        None
+    }
+}
+
 #[no_mangle]
 pub extern "C" fn neoscope_gui_command_mode_json(query: *const c_char) -> *mut c_char {
     let query = unsafe {
@@ -223,7 +251,9 @@ pub extern "C" fn neoscope_gui_command_mode_json(query: *const c_char) -> *mut c
                 let remainder = if is_exact {
                     String::new()
                 } else {
-                    query[prefix.len()..].to_string()
+                    split_after_case_insensitive_prefix(query, &lp)
+                        .unwrap_or("")
+                        .to_string()
                 };
                 let icon = if !p.manifest.search_bar_icon.is_empty() {
                     p.manifest.search_bar_icon.clone()
