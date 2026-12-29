@@ -29,9 +29,13 @@ public:
     Q_INVOKABLE void cancelSearches();
     Q_INVOKABLE QVariantMap commandModeForQuery(const QString &text) const;
     Q_INVOKABLE QString keybindingAction(const QVariantMap &result, const QString &combo) const;
-    Q_INVOKABLE bool activateAction(const QVariantMap &result, const QString &action) const;
+    // Async (T6): launch/activate/action/command run off the UI thread;
+    // completion arrives via launchFinished/actionFinished with the row
+    // index captured at submit time. Duplicate submits while a launch or
+    // action is in flight are ignored.
+    Q_INVOKABLE void activateActionAsync(const QVariantMap &result, const QString &action, int rowIndex);
     Q_INVOKABLE void notifyHidden();
-    Q_INVOKABLE QVariantMap launchResult(const QVariantMap &result, bool secondary);
+    Q_INVOKABLE void launchResultAsync(const QVariantMap &result, bool secondary, int rowIndex);
     Q_INVOKABLE void cycleColorscheme(int delta);
 
 Q_SIGNALS:
@@ -39,6 +43,8 @@ Q_SIGNALS:
     void visibilityChanged(bool visible);
     void queryInjected(const QString &text, bool submit);
     void searchResultsReady(const QVariantList &results, bool preserveSelection, bool appsStage);
+    void launchFinished(const QVariantMap &result, int rowIndex);
+    void actionFinished(bool ok, int rowIndex);
 
 private:
     static bool timingLoggingEnabled();
@@ -50,7 +56,14 @@ private:
     void clearArmedCommand();
     void startDaemonStateWatch();
     void handleDaemonStateJson(const QString &json);
-    QVariantMap launchCommandResult(const QVariantMap &result);
+    // Worker-thread bodies (T6): pure functions of value copies (result,
+    // armed-command snapshot); never touch members or emit signals. The
+    // returned map may carry "_hide"/"_armedName"/"_armedToken" keys for
+    // the finished handler to apply on the UI thread.
+    static QVariantMap launchBlocking(const QVariantMap &result, bool secondary,
+                                      const QString &armedName, const QString &armedToken);
+    static QVariantMap launchCommandBlocking(const QVariantMap &result,
+                                             const QString &armedName, const QString &armedToken);
 
     bool m_daemonVisible = false;
     bool m_shuttingDown = false;
@@ -68,6 +81,8 @@ private:
     mutable quint64 m_uiSlotGeneration = 0;
     QString m_pendingSearchText;
     bool m_pendingSearchPreserveSelection = false;
+    bool m_launchInFlight = false;
+    bool m_actionInFlight = false;
 };
 
 extern "C" GuiBackend *create_gui_backend();

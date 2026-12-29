@@ -89,6 +89,17 @@ Window {
     // query, so Enter must be remembered for the final results rather
     // than launching a stale row.
     property bool searchPending: false
+    // Async launch/action state (T6): launches run off the UI thread and
+    // complete via launchFinished/actionFinished. resultsGeneration is
+    // bumped by every new search/reset so a completion captured before
+    // typing cannot annotate (or refresh) rows that no longer match.
+    property bool launchInFlight: false
+    property bool actionInFlight: false
+    property int resultsGeneration: 0
+    property int pendingLaunchRow: -1
+    property int pendingLaunchGeneration: -1
+    property int pendingActionRow: -1
+    property int pendingActionGeneration: -1
     // Debug timing logs (NEO_SCOPE_DEBUG_TIMING env, off by default).
     readonly property bool timingEnabled: backend.timingEnabled()
 
@@ -187,6 +198,11 @@ Window {
         root.pendingSubmit = false
         root.pendingSecondary = false
         root.searchPending = false
+        root.resultsGeneration += 1
+        root.pendingLaunchRow = -1
+        root.pendingLaunchGeneration = -1
+        root.pendingActionRow = -1
+        root.pendingActionGeneration = -1
         resultsPanel.collapse()
         root.commandPrefix = ""
         root.commandIcon = ""
@@ -198,11 +214,23 @@ Window {
         root.dropdownShown = false
     }
 
-    function handleLaunchStatus(res) {
+    // Launch results[rowIndex] in the background (T6). Blocked while a
+    // launch is already in flight (double-submit guard, mirrored in the
+    // backend). Completion annotates the captured row via onLaunchFinished.
+    function launchRow(rowIndex, secondary) {
+        if (root.launchInFlight || rowIndex < 0 || rowIndex >= root.results.length)
+            return
+        root.launchInFlight = true
+        root.pendingLaunchRow = rowIndex
+        root.pendingLaunchGeneration = root.resultsGeneration
+        backend.launchResultAsync(root.results[rowIndex], secondary, rowIndex)
+    }
+
+    function handleLaunchStatus(res, rowIndex) {
         if (!res)
             return
         if (res.armed) {
-            const i = root.selectedIndex
+            const i = rowIndex
             if (i >= 0 && i < root.results.length) {
                 const updated = root.results.slice()
                 const item = Object.assign({}, updated[i])
@@ -223,7 +251,7 @@ Window {
             return
         }
         if (res.ok === false && res.error) {
-            const i = root.selectedIndex
+            const i = rowIndex
             if (i >= 0 && i < root.results.length) {
                 const updated = root.results.slice()
                 const item = Object.assign({}, updated[i])
@@ -266,6 +294,7 @@ Window {
         root.pendingSubmit = false
         root.pendingSecondary = false
         root.searchPending = true
+        root.resultsGeneration += 1
         backend.searchAsync(text, preserveSelection)
     }
 
@@ -379,8 +408,12 @@ Window {
             ? backend.keybindingAction(root.results[root.selectedIndex], combo) : ""
 
         if (pluginAction) {
-            if (backend.activateAction(root.results[root.selectedIndex], pluginAction))
-                root.refreshResultsPreservingSelection()
+            if (!root.actionInFlight) {
+                root.actionInFlight = true
+                root.pendingActionRow = root.selectedIndex
+                root.pendingActionGeneration = root.resultsGeneration
+                backend.activateActionAsync(root.results[root.selectedIndex], pluginAction, root.selectedIndex)
+            }
             event.accepted = true
         } else if (event.key === Qt.Key_Backspace && root.commandMode && searchPanel.text.length === 0) {
             root.exitCommandMode()
@@ -399,8 +432,7 @@ Window {
                 root.pendingSubmit = true
                 root.pendingSecondary = (event.modifiers & Qt.AltModifier) !== 0
             } else if (root.results.length > 0) {
-                const res = backend.launchResult(root.results[root.selectedIndex], (event.modifiers & Qt.AltModifier) !== 0)
-                root.handleLaunchStatus(res)
+                root.launchRow(root.selectedIndex, (event.modifiers & Qt.AltModifier) !== 0)
             }
             event.accepted = true
         } else if (event.key === Qt.Key_Down || (ctrl && event.key === Qt.Key_N)) {
@@ -504,16 +536,37 @@ Window {
                 root.pendingSecondary = false
                 if (nextResults.length > 0) {
                     root.selectedIndex = 0
-                    // handleLaunchStatus so failure/dangerous-arm feedback
-                    // lands on the launched row (two-press confirmation).
-                    const res = backend.launchResult(nextResults[0], secondary)
-                    root.handleLaunchStatus(res)
+                    // Async completion annotates this row via
+                    // handleLaunchStatus (two-press confirmation, T6).
+                    root.launchRow(0, secondary)
                 }
             } else {
                 root.pendingSecondary = false
             }
             if (root.timingEnabled)
                 console.info("[timing] gui results applied (full) ms=" + (Date.now() - startedMs).toFixed(2) + " results=" + nextResults.length)
+        }
+        // Async launch landed (T6): annotate only if the captured row
+        // still belongs to the current results generation.
+        function onLaunchFinished(res, rowIndex) {
+            const annotate = rowIndex === root.pendingLaunchRow
+                && root.pendingLaunchGeneration === root.resultsGeneration
+            root.launchInFlight = false
+            root.pendingLaunchRow = -1
+            root.pendingLaunchGeneration = -1
+            if (annotate)
+                root.handleLaunchStatus(res, rowIndex)
+        }
+        // Async plugin action landed (T6): refresh preserving selection
+        // only on success against the current results generation.
+        function onActionFinished(ok, rowIndex) {
+            const valid = rowIndex === root.pendingActionRow
+                && root.pendingActionGeneration === root.resultsGeneration
+            root.actionInFlight = false
+            root.pendingActionRow = -1
+            root.pendingActionGeneration = -1
+            if (ok && valid)
+                root.refreshResultsPreservingSelection()
         }
     }
 
@@ -583,10 +636,7 @@ Window {
             results: root.results
             selectedIndex: root.selectedIndex
 
-            onEntryActivated: (entry) => {
-                const res = backend.launchResult(entry, false)
-                root.handleLaunchStatus(res)
-            }
+            onEntryActivated: (entry, index) => root.launchRow(index, false)
             onEntryHovered: (index) => root.selectedIndex = index
         }
 

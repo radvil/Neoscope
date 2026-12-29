@@ -16,7 +16,7 @@ Rectangle {
     property int rowRadius: 0
     property int slotGeneration: 0
 
-    signal entryActivated(var entry)
+    signal entryActivated(var entry, int index)
     signal entryHovered(int index)
 
     // Collapse instantly (hidden/empty list).
@@ -62,7 +62,7 @@ Rectangle {
             rowHeight: panel.rowHeight
             rowRadius: panel.rowRadius
             slotGeneration: panel.slotGeneration
-            onActivated: (entry) => panel.entryActivated(entry)
+            onActivated: (entry) => panel.entryActivated(entry, index)
             onHovered: panel.entryHovered(index)
         }
     }
