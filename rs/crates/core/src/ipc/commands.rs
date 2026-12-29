@@ -355,39 +355,33 @@ pub(super) fn handle_clear_cache_unlocked(state: &Mutex<DaemonState>) -> (Value,
     };
     let mut cleared: Vec<Value> = Vec::new();
     for spec in specs {
-        let mut proc = {
-            let mut st = lock_state(state);
-            match st.take_plugin_proc(
-                &spec.plugin_id,
-                &spec.plugin_dir,
-                &spec.exec,
-                &spec.section,
-                &spec.options,
-            ) {
-                Ok(p) => p,
-                Err(e) => {
-                    cleared.push(json!({"plugin": spec.plugin_id, "ok": false, "error": e}));
-                    continue;
-                }
+        let (mut proc, gate) = match super::search::acquire_plugin_proc(
+            state,
+            &spec.plugin_id,
+            &spec.plugin_dir,
+            &spec.exec,
+            &spec.section,
+            &spec.options,
+        ) {
+            Ok(v) => v,
+            Err(e) => {
+                cleared.push(json!({"plugin": spec.plugin_id, "ok": false, "error": e}));
+                continue;
             }
         };
         let result = proc.clear_cache(plugin_host::DEFAULT_TIMEOUT);
-        let mut st = lock_state(state);
         match result {
             Ok(result) => {
-                let _ = st.finish_plugin_search_success(&spec.plugin_id, proc);
+                let _ = super::search::finish_plugin_run(state, &spec.plugin_id, &gate, proc);
                 cleared.push(json!({"plugin": spec.plugin_id, "ok": true, "result": result}));
             }
             Err(e) => {
                 let unsupported = e.contains("unknown_method") || e.contains("unknown method");
                 if unsupported {
-                    let _ = st.finish_plugin_search_success(&spec.plugin_id, proc);
+                    let _ = super::search::finish_plugin_run(state, &spec.plugin_id, &gate, proc);
                     cleared.push(json!({"plugin": spec.plugin_id, "ok": true, "supported": false}));
                 } else {
-                    drop(st);
-                    let _ = proc.shutdown(plugin_host::DEFAULT_TIMEOUT);
-                    let mut st = lock_state(state);
-                    st.record_plugin_search_failure(&spec.plugin_id);
+                    let _ = super::search::fail_plugin_run(state, &spec.plugin_id, &gate, proc);
                     cleared.push(json!({"plugin": spec.plugin_id, "ok": false, "error": e}));
                 }
             }

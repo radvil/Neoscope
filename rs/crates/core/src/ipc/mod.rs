@@ -63,6 +63,86 @@ fn install_signal_handlers() {
     }
 }
 
+/// Per-plugin ownership gate (T1): at most one caller owns the plugin
+/// process at a time. Searches register a token that supersedes earlier
+/// still-waiting searches, so only the latest pending query ever runs;
+/// `activate`/`action` simply wait their turn instead of failing "busy".
+/// The gate is awaited without holding the global daemon lock.
+pub struct PluginGate {
+    state: Mutex<PluginGateState>,
+    cv: Condvar,
+}
+
+#[derive(Default)]
+struct PluginGateState {
+    busy: bool,
+    latest_search: u64,
+}
+
+impl Default for PluginGate {
+    fn default() -> Self {
+        Self {
+            state: Mutex::new(PluginGateState::default()),
+            cv: Condvar::new(),
+        }
+    }
+}
+
+impl PluginGate {
+    fn lock_gate(&self) -> std::sync::MutexGuard<'_, PluginGateState> {
+        self.state.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// Register a new full search as the latest for this plugin and wake
+    /// any earlier waiter so it can abandon its superseded query.
+    pub(crate) fn register_search(&self) -> u64 {
+        let token = {
+            let mut st = self.lock_gate();
+            st.latest_search = st.latest_search.wrapping_add(1);
+            st.latest_search
+        };
+        self.cv.notify_all();
+        token
+    }
+
+    /// Wait until the plugin is free, then claim it for search `token`.
+    /// Returns `false` without claiming when a newer search superseded
+    /// `token` while waiting.
+    pub(crate) fn acquire_search(&self, token: u64) -> bool {
+        let mut st = self.lock_gate();
+        loop {
+            if st.latest_search != token {
+                return false;
+            }
+            if !st.busy {
+                st.busy = true;
+                return true;
+            }
+            st = self.cv.wait(st).unwrap_or_else(|e| e.into_inner());
+        }
+    }
+
+    /// Wait until the plugin is free, then claim it (activate/action/
+    /// clear_cache). Never superseded by searches.
+    pub(crate) fn acquire(&self) {
+        let mut st = self.lock_gate();
+        while st.busy {
+            st = self.cv.wait(st).unwrap_or_else(|e| e.into_inner());
+        }
+        st.busy = true;
+    }
+
+    /// Release the plugin after its session state has been updated under
+    /// the global lock, waking the latest search / next caller.
+    pub(crate) fn release(&self) {
+        {
+            let mut st = self.lock_gate();
+            st.busy = false;
+        }
+        self.cv.notify_all();
+    }
+}
+
 /// Persistent per-plugin session: the reused process (if any) plus its
 /// consecutive-failure count toward `MAX_PLUGIN_RESTARTS`.
 #[derive(Default)]
@@ -71,9 +151,9 @@ pub struct PluginSession {
     pub proc: Option<PluginProcess>,
     /// Consecutive failures since the last successful search.
     pub consecutive_failures: u32,
-    /// True while a search/clear_cache owns this plugin and holds its proc
-    /// outside the session; prevents concurrent duplicate spawns.
-    pub busy: bool,
+    /// Ownership gate; cloned out of the global lock so callers can wait
+    /// for the plugin without blocking the rest of the daemon.
+    pub gate: Arc<PluginGate>,
 }
 
 /// Shared daemon state protected by a `Mutex` during IPC handling.
@@ -538,4 +618,58 @@ fn handle_conn(mut conn: UnixStream, hub: &Arc<DaemonHub>) -> Result<(), String>
         .and_then(|_| conn.flush())
         .map_err(|e| e.to_string())?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::mpsc;
+    use std::time::Duration;
+
+    #[test]
+    fn superseded_search_waiter_abandons_and_latest_acquires() {
+        let gate = Arc::new(PluginGate::default());
+        let first = gate.register_search();
+        assert!(gate.acquire_search(first));
+
+        let waiting_gate = Arc::clone(&gate);
+        let (tx, rx) = mpsc::channel();
+        let waiter = std::thread::spawn(move || {
+            let token = waiting_gate.register_search();
+            let acquired = waiting_gate.acquire_search(token);
+            tx.send(acquired).unwrap();
+        });
+        // Token 2 is waiting; token 3 supersedes it before release.
+        std::thread::sleep(Duration::from_millis(50));
+        let latest = gate.register_search();
+        assert!(
+            !rx.recv_timeout(Duration::from_secs(2)).unwrap(),
+            "superseded waiter must abandon without claiming"
+        );
+        waiter.join().unwrap();
+
+        gate.release();
+        assert!(gate.acquire_search(latest), "latest search must acquire");
+    }
+
+    #[test]
+    fn acquire_waits_until_release() {
+        let gate = Arc::new(PluginGate::default());
+        let token = gate.register_search();
+        assert!(gate.acquire_search(token));
+
+        let other = Arc::clone(&gate);
+        let (tx, rx) = mpsc::channel();
+        let waiter = std::thread::spawn(move || {
+            other.acquire();
+            tx.send(()).unwrap();
+        });
+        assert!(
+            rx.recv_timeout(Duration::from_millis(100)).is_err(),
+            "non-search acquire must wait while busy"
+        );
+        gate.release();
+        rx.recv_timeout(Duration::from_secs(2)).unwrap();
+        waiter.join().unwrap();
+    }
 }
