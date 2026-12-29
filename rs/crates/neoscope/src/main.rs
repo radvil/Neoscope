@@ -704,8 +704,7 @@ fn restart_daemon(prefix: &std::path::Path) -> bool {
 }
 
 fn upgrade_self_inner(
-    #[allow(clippy::too_many_arguments)]
-    json_out: bool,
+    #[allow(clippy::too_many_arguments)] json_out: bool,
     yes: bool,
     force: bool,
     restart: bool,
