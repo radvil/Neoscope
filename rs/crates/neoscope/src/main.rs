@@ -65,6 +65,9 @@ fn run() -> Result<(), String> {
     let remove_config = take_flag(&mut args, "--remove-config");
     let remove_plugins = take_flag(&mut args, "--remove-plugins");
     let remove_cache = take_flag(&mut args, "--remove-cache");
+    let upgrade_force = take_flag(&mut args, "--force");
+    let upgrade_check = take_flag(&mut args, "--check");
+    let upgrade_restart = take_flag(&mut args, "--restart");
 
     if help {
         print_help();
@@ -184,7 +187,7 @@ fn run() -> Result<(), String> {
         }
 
         [cmd] if cmd == "upgrade" => {
-            upgrade_self(json_out, yes)?;
+            upgrade_self(json_out, yes, upgrade_force, upgrade_check, upgrade_restart)?;
         }
 
         // Colorschemes / plugins
@@ -512,7 +515,16 @@ fn progress_enabled(json_out: bool) -> bool {
     !json_out && std::io::stderr().is_terminal() && std::env::var_os("NO_COLOR").is_none()
 }
 
-fn upgrade_self(json_out: bool, yes: bool) -> Result<(), String> {
+fn upgrade_self(
+    json_out: bool,
+    yes: bool,
+    force: bool,
+    check: bool,
+    restart: bool,
+) -> Result<(), String> {
+    if check {
+        return report_daemon_status(json_out);
+    }
     let exe =
         std::env::current_exe().map_err(|e| format!("cannot determine current executable: {e}"))?;
     let exe = std::fs::canonicalize(&exe).unwrap_or(exe);
@@ -545,14 +557,152 @@ fn upgrade_self(json_out: bool, yes: bool) -> Result<(), String> {
     let repo = std::env::var("NEOSCOPE_REPO").unwrap_or_else(|_| "radvil/Neoscope".to_string());
     let api = format!("https://api.github.com/repos/{repo}/releases/latest");
     let temp = tempfile_dir("neoscope-upgrade")?;
-    let result = upgrade_self_inner(json_out, yes, &prefix, &repo, &api, &temp);
+    let result = upgrade_self_inner(json_out, yes, force, restart, &prefix, &repo, &api, &temp);
     let _ = std::fs::remove_dir_all(&temp);
     result
+}
+
+fn report_daemon_status(json_out: bool) -> Result<(), String> {
+    let running = daemon_running();
+    let pids = find_daemon_pids();
+    if json_out {
+        println!(
+            "{}",
+            serde_json::to_string(&json!({
+                "ok": true,
+                "daemon_running": running,
+                "pids": pids,
+            }))
+            .unwrap_or_else(|_| "{}".to_string())
+        );
+    } else if running {
+        println!(
+            "daemon running (pids: {})",
+            pids.iter()
+                .map(|p| p.to_string())
+                .collect::<Vec<_>>()
+                .join(", ")
+        );
+    } else {
+        println!("daemon not running");
+    }
+    Ok(())
+}
+
+fn daemon_running() -> bool {
+    ipc::send_request(
+        &neoscope_core::paths::socket_path(),
+        &json!({"cmd": "ping"}),
+    )
+    .is_ok()
+}
+
+fn find_daemon_pids() -> Vec<u32> {
+    let self_pid = std::process::id();
+    let mut pids = Vec::new();
+    let Ok(entries) = std::fs::read_dir("/proc") else {
+        return pids;
+    };
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let Some(pid) = name.to_str().and_then(|s| s.parse::<u32>().ok()) else {
+            continue;
+        };
+        if pid == self_pid {
+            continue;
+        }
+        let Ok(cmdline) = std::fs::read(entry.path().join("cmdline")) else {
+            continue;
+        };
+        let args: Vec<String> = cmdline
+            .split(|&b| b == 0)
+            .filter(|a| !a.is_empty())
+            .map(|a| String::from_utf8_lossy(a).to_string())
+            .collect();
+        let is_neoscope = args
+            .iter()
+            .any(|a| a.contains("neoscope") && !a.contains("neoscope-gui"));
+        let is_daemon = args
+            .iter()
+            .any(|a| a.split('/').next_back() == Some("daemon") || a == "daemon");
+        if is_neoscope && is_daemon {
+            pids.push(pid);
+        }
+    }
+    pids.sort_unstable();
+    pids
+}
+
+fn stop_daemon(force: bool) -> Result<(), String> {
+    if !daemon_running() && find_daemon_pids().is_empty() {
+        return Ok(());
+    }
+    let _ = std::process::Command::new("systemctl")
+        .args(["--user", "stop", "neoscope"])
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status();
+    for pid in find_daemon_pids() {
+        let _ = std::process::Command::new("kill")
+            .args(["-TERM", &pid.to_string()])
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status();
+    }
+    for _ in 0..50 {
+        if !daemon_running() && find_daemon_pids().is_empty() {
+            return Ok(());
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    if force {
+        for pid in find_daemon_pids() {
+            let _ = std::process::Command::new("kill")
+                .args(["-KILL", &pid.to_string()])
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .status();
+        }
+        for _ in 0..20 {
+            if !daemon_running() && find_daemon_pids().is_empty() {
+                return Ok(());
+            }
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
+        return Ok(());
+    }
+    Err("daemon did not stop gracefully; re-run with --force".to_string())
+}
+
+fn restart_daemon(prefix: &std::path::Path) -> bool {
+    let started = std::process::Command::new("systemctl")
+        .args(["--user", "start", "neoscope"])
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status()
+        .map(|s| s.success())
+        .unwrap_or(false);
+    if started {
+        return true;
+    }
+    let bin = prefix.join("bin/neoscope");
+    if bin.is_file() {
+        return std::process::Command::new(bin)
+            .arg("daemon")
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+            .is_ok();
+    }
+    false
 }
 
 fn upgrade_self_inner(
     json_out: bool,
     yes: bool,
+    force: bool,
+    restart: bool,
     prefix: &std::path::Path,
     repo: &str,
     api: &str,
@@ -621,9 +771,35 @@ fn upgrade_self_inner(
     let root = find_extracted_bundle_root(temp)?;
     sp.finish();
 
+    let daemon_was_running = daemon_running() || !find_daemon_pids().is_empty();
+    if daemon_was_running {
+        print_info("A running Neoscope daemon was detected.");
+        let stop_ok = if yes {
+            true
+        } else {
+            prompt_yes_no("Stop the running daemon before upgrading?", true)?
+        };
+        if !stop_ok {
+            return Err(
+                "upgrade needs to stop the running daemon; re-run and confirm, or stop it manually"
+                    .to_string(),
+            );
+        }
+        let mut sp = Spinner::start("Stopping daemon...", show_progress);
+        let stop_res = stop_daemon(force);
+        sp.finish();
+        stop_res?;
+    }
+
     let mut sp = Spinner::start("Installing bundle...", show_progress);
     install_bundle_from_dir(&root, prefix)?;
     sp.finish();
+
+    let restarted = if daemon_was_running || restart {
+        restart_daemon(prefix)
+    } else {
+        false
+    };
 
     if json_out {
         println!(
@@ -637,12 +813,19 @@ fn upgrade_self_inner(
                 "prefix": prefix.display().to_string(),
                 "kept_config": true,
                 "kept_plugins": true,
+                "daemon_stopped": daemon_was_running,
+                "daemon_restarted": restarted,
             }))
             .unwrap_or_else(|_| "{}".to_string())
         );
     } else {
         println!("Upgraded Neoscope {} in {}", tag, prefix.display());
         println!("Kept user config/plugins in ~/.config/neoscope/.");
+        if restarted {
+            println!("Daemon restarted.");
+        } else if daemon_was_running || restart {
+            print_warn("daemon could not be restarted; start it manually");
+        }
     }
     Ok(())
 }
@@ -890,15 +1073,40 @@ fn install_bundle_from_dir(src: &std::path::Path, prefix: &std::path::Path) -> R
 }
 
 fn install_file(src: &std::path::Path, dst: &std::path::Path, mode: u32) -> Result<(), String> {
-    std::fs::copy(src, dst)
-        .map_err(|e| format!("cannot copy {} to {}: {e}", src.display(), dst.display()))?;
+    if let Some(parent) = dst.parent() {
+        std::fs::create_dir_all(parent)
+            .map_err(|e| format!("cannot create {}: {e}", parent.display()))?;
+    }
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or_default();
+    let tmp_name = format!(
+        ".{}-{}-{nanos}.tmp",
+        dst.file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or("neoscope"),
+        std::process::id()
+    );
+    let tmp = dst
+        .parent()
+        .map(|p| p.join(&tmp_name))
+        .unwrap_or_else(|| std::path::PathBuf::from(&tmp_name));
+    std::fs::copy(src, &tmp).map_err(|e| {
+        let _ = std::fs::remove_file(&tmp);
+        format!("cannot stage {} -> {}: {e}", src.display(), dst.display())
+    })?;
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        let _ = std::fs::set_permissions(dst, std::fs::Permissions::from_mode(mode));
+        let _ = std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(mode));
     }
     #[cfg(not(unix))]
     let _ = mode;
+    if let Err(e) = std::fs::rename(&tmp, dst) {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(format!("cannot replace {}: {e}", dst.display()));
+    }
     Ok(())
 }
 
@@ -1630,6 +1838,9 @@ fn print_help() {
     );
     println!("  --remove-plugins               self-uninstall: remove ~/.config/neoscope/plugins/");
     println!("  --remove-cache                 self-uninstall: remove ~/.cache/neoscope/");
+    println!("  --force                        upgrade: force-stop a running daemon");
+    println!("  --check                        upgrade: report daemon status only");
+    println!("  --restart                      upgrade: restart daemon after upgrade");
     println!("  -h, --help                     Show this help");
 }
 
