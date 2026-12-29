@@ -61,6 +61,7 @@ fn run() -> Result<(), String> {
     let mut args: Vec<String> = std::env::args().skip(1).collect();
     let json_out = take_flag(&mut args, "--json");
     let help = take_flag(&mut args, "--help") || take_flag(&mut args, "-h");
+    let version = take_flag(&mut args, "--version") || take_flag(&mut args, "-V");
     let yes = take_flag(&mut args, "--yes");
     let remove_config = take_flag(&mut args, "--remove-config");
     let remove_plugins = take_flag(&mut args, "--remove-plugins");
@@ -71,6 +72,10 @@ fn run() -> Result<(), String> {
 
     if help {
         print_help();
+        return Ok(());
+    }
+    if version {
+        print_version(json_out);
         return Ok(());
     }
 
@@ -1787,6 +1792,23 @@ fn usage_error(args: &[String]) -> String {
     }
 }
 
+fn print_version(json_out: bool) {
+    let version = env!("CARGO_PKG_VERSION");
+    if json_out {
+        println!(
+            "{}",
+            serde_json::to_string(&json!({
+                "ok": true,
+                "name": neoscope_core::PROGRAM_NAME,
+                "version": version,
+            }))
+            .unwrap_or_else(|_| "{}".to_string())
+        );
+    } else {
+        println!("{} {version}", neoscope_core::PROGRAM_NAME);
+    }
+}
+
 fn print_help() {
     println!(
         "{} - keyboard-driven launcher/command palette",
@@ -1841,6 +1863,7 @@ fn print_help() {
     println!("  --force                        upgrade: force-stop a running daemon");
     println!("  --check                        upgrade: report daemon status only");
     println!("  --restart                      upgrade: restart daemon after upgrade");
+    println!("  -V, --version                  Show version");
     println!("  -h, --help                     Show this help");
 }
 
