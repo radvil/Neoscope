@@ -19,6 +19,10 @@ Window {
     // refreshed on reload_config (paletteChanged).
     property string searchPosition: backend.searchPosition()
     property bool animateSearch: backend.animateSearch()
+    property bool hideCursorOnShow: backend.hideCursorOnShow()
+    property bool cursorHidePending: false
+    property bool cursorHidePosSet: false
+    property point cursorHidePos: Qt.point(0, 0)
     // "top"/"center" sit a little above their nominal anchor points.
     readonly property int searchY: searchPosition === "top"
         ? Math.max(Math.round(80 * uiScale), Math.round(screenH * 0.20))
@@ -195,6 +199,7 @@ Window {
         root.searchPosition = backend.searchPosition()
         root.maxVisibleRows = backend.maxVisibleRows()
         root.animateSearch = backend.animateSearch()
+        root.hideCursorOnShow = backend.hideCursorOnShow()
         root.syncDetailItem()
         root.syncSearchbarItem()
     }
@@ -477,8 +482,16 @@ Window {
                 root.resetToEmpty()
                 content.opacity = 1
                 content.scale = 1.0
+                if (root.hideCursorOnShow) {
+                    root.cursorHidePending = true
+                    root.cursorHidePosSet = false
+                    backend.setCursorHidden(true)
+                }
                 searchPanel.forceInputFocus()
             } else {
+                root.cursorHidePending = false
+                root.cursorHidePosSet = false
+                backend.setCursorHidden(false)
                 root.resetToEmpty()
             }
         }
@@ -649,6 +662,23 @@ Window {
         anchors.fill: parent
         transformOrigin: root.searchPosition === "bottom" ? Item.Bottom : Item.Top
 
+        // Restore cursor on mouse movement (hideCursorOnShow only hides initially).
+        HoverHandler {
+            enabled: root.visible && root.hideCursorOnShow && root.cursorHidePending
+            onPointChanged: {
+                const p = point.position
+                if (!root.cursorHidePosSet) {
+                    root.cursorHidePos = Qt.point(p.x, p.y)
+                    root.cursorHidePosSet = true
+                    return
+                }
+                if (Math.abs(p.x - root.cursorHidePos.x) > 2 || Math.abs(p.y - root.cursorHidePos.y) > 2) {
+                    root.cursorHidePending = false
+                    backend.setCursorHidden(false)
+                }
+            }
+        }
+
         SearchPanel {
             id: searchPanel
             y: root.searchY
@@ -700,11 +730,16 @@ Window {
             rowRadius: root.searchRadius
             slotGeneration: root.detailGeneration
             animateReveal: root.animateSearch
+            hoverSuppressed: root.hideCursorOnShow && root.cursorHidePending
             results: root.results
             selectedIndex: root.selectedIndex
 
             onEntryActivated: (entry, index) => root.launchRow(index, false)
-            onEntryHovered: (index) => root.selectedIndex = index
+            onEntryHovered: (index) => {
+                if (root.hideCursorOnShow && root.cursorHidePending)
+                    return
+                root.selectedIndex = index
+            }
         }
 
         // Plugin QML detail slot (task C2): display-only component for the

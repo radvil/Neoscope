@@ -5,6 +5,7 @@
   "maxResults": 12,
   "searchPosition": "center",
   "animateSearch": false,
+  "hideCursorOnShow": false,
   "plugins": {
     "google": {
       "enabled": true,

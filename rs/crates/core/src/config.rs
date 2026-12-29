@@ -52,6 +52,9 @@ pub struct Config {
     pub search_position: SearchPosition,
     /// Enable UI open/results animations (`animateSearch`, default `false`).
     pub animate_search: bool,
+    /// Hide cursor when launcher is shown (`hideCursorOnShow`, default `false`).
+    /// Cursor reappears on mouse movement.
+    pub hide_cursor_on_show: bool,
     /// Per-plugin settings (`plugins` object, default empty).
     pub plugins: Map<String, Value>,
     /// Unknown top-level keys, preserved verbatim for later safe saving.
@@ -69,6 +72,7 @@ impl Default for Config {
             max_visible_rows: None,
             search_position: SearchPosition::Center,
             animate_search: false,
+            hide_cursor_on_show: false,
             plugins: Map::new(),
             extra: Map::new(),
         }
@@ -138,6 +142,9 @@ impl Config {
                 }
                 "animateSearch" => {
                     self.animate_search = python_truthy(&value);
+                }
+                "hideCursorOnShow" => {
+                    self.hide_cursor_on_show = python_truthy(&value);
                 }
                 "plugins" => {
                     if let Value::Object(plugins) = value {

@@ -1,7 +1,9 @@
 #include "gui_backend.h"
 
 #include <QColor>
+#include <QCursor>
 #include <QDebug>
+#include <QGuiApplication>
 #include <QLockFile>
 #include <QStandardPaths>
 #include <atomic>
@@ -19,6 +21,7 @@ char *neoscope_gui_palette_json();
 char *neoscope_gui_search_position();
 int neoscope_gui_max_visible_rows();
 bool neoscope_gui_animate_search();
+bool neoscope_gui_hide_cursor_on_show();
 int neoscope_gui_search_debounce_ms();
 bool neoscope_gui_cycle_colorscheme(int delta);
 bool neoscope_gui_poll_kdeglobals();
@@ -225,6 +228,25 @@ int GuiBackend::maxVisibleRows() const
 bool GuiBackend::animateSearch() const
 {
     return neoscope_gui_animate_search();
+}
+
+bool GuiBackend::hideCursorOnShow() const
+{
+    return neoscope_gui_hide_cursor_on_show();
+}
+
+void GuiBackend::setCursorHidden(bool hidden)
+{
+    if (hidden == m_cursorHidden) {
+        return;
+    }
+    if (hidden) {
+        QGuiApplication::setOverrideCursor(QCursor(Qt::BlankCursor));
+        m_cursorHidden = true;
+    } else {
+        QGuiApplication::restoreOverrideCursor();
+        m_cursorHidden = false;
+    }
 }
 
 QVariantMap GuiBackend::currentPalette() const

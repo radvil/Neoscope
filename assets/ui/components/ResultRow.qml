@@ -11,6 +11,7 @@ Rectangle {
     property int rowHeight: 0
     property int rowRadius: 0
     property int slotGeneration: 0
+    property bool hoverSuppressed: false
 
     // Generic row decoration from result.ui.row (task B2, validated in A1):
     // badgeTone overrides the badge-text-derived tone; accent paints a left bar.
@@ -27,7 +28,7 @@ Rectangle {
     radius: rowRadius
     color: isSelected
         ? Theme.itemActiveBg
-        : (rowMouse.containsMouse ? Theme.itemHoverBg : Theme.panelBg)
+        : (rowMouse.containsMouse && !row.hoverSuppressed ? Theme.itemHoverBg : Theme.panelBg)
 
     // Left accent bar (ui.row.accent), sitting in the layout's left margin
     // so it never displaces or overlaps row content.
@@ -180,7 +181,7 @@ Rectangle {
     MouseArea {
         id: rowMouse
         anchors.fill: parent
-        hoverEnabled: true
+        hoverEnabled: !row.hoverSuppressed
         onEntered: row.hovered()
         onClicked: row.activated(row.entry)
     }

@@ -16,6 +16,7 @@ Rectangle {
     property int rowRadius: 0
     property int slotGeneration: 0
     property bool animateReveal: false
+    property bool hoverSuppressed: false
 
     signal entryActivated(var entry, int index)
     signal entryHovered(int index)
@@ -153,6 +154,7 @@ Rectangle {
             rowHeight: panel.rowHeight
             rowRadius: panel.rowRadius
             slotGeneration: panel.slotGeneration
+            hoverSuppressed: panel.hoverSuppressed
             onActivated: (entry) => panel.entryActivated(entry, index)
             onHovered: panel.entryHovered(index)
         }

@@ -23,6 +23,8 @@ public:
     Q_INVOKABLE QString searchPosition() const;
     Q_INVOKABLE int maxVisibleRows() const;
     Q_INVOKABLE bool animateSearch() const;
+    Q_INVOKABLE bool hideCursorOnShow() const;
+    Q_INVOKABLE void setCursorHidden(bool hidden);
     Q_INVOKABLE QVariantMap currentPalette() const;
     Q_INVOKABLE QVariantMap uiSlotForResult(const QVariantMap &result, const QString &slot) const;
     Q_INVOKABLE QVariantList search(const QString &text) const;
@@ -95,6 +97,7 @@ private:
     bool m_pendingSearchPreserveSelection = false;
     bool m_launchInFlight = false;
     bool m_actionInFlight = false;
+    bool m_cursorHidden = false;
 };
 
 extern "C" GuiBackend *create_gui_backend();

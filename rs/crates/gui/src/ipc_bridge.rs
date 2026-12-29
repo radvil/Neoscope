@@ -133,6 +133,16 @@ pub extern "C" fn neoscope_gui_animate_search() -> bool {
 }
 
 #[no_mangle]
+pub extern "C" fn neoscope_gui_hide_cursor_on_show() -> bool {
+    let mut st = match state().lock() {
+        Ok(s) => s,
+        Err(_) => return false,
+    };
+    st.refresh_config_if_changed();
+    st.config.hide_cursor_on_show
+}
+
+#[no_mangle]
 pub extern "C" fn neoscope_gui_search_debounce_ms() -> i32 {
     let mut st = match state().lock() {
         Ok(s) => s,
