@@ -142,10 +142,9 @@ fn trigger_filter(query: &str) -> Option<String> {
     if lowered == "/cmd" {
         return Some(String::new());
     }
-    for prefix in ["/cmd "] {
-        if lowered.starts_with(prefix) {
-            return Some(q[prefix.len()..].trim().to_lowercase());
-        }
+    let prefix = "/cmd ";
+    if lowered.starts_with(prefix) {
+        return Some(q[prefix.len()..].trim().to_lowercase());
     }
     None
 }
