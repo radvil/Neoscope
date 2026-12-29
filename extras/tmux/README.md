@@ -2,6 +2,37 @@
 
 Jump to tmux sessions: /tmux or /tmux <words> filters (bare tmux/mx aliases supported). Enter switches your attached tmux client (or attaches in a terminal if none), Alt+Enter always opens a new terminal window, Ctrl+D kills the selected session (attached sessions refused).
 
+## Auto-focus attached session window (best-effort)
+
+When a target session is already attached to a tmux client, activation also tries to focus the matching terminal desktop window (KDE/KWin via WindowsRunner). Controlled by `options.autoFocusOnSelect` (default `true`).
+
+**Why this approach**
+- tmux tells us whether a session has an attached client, but on KDE/Wayland there is no reliable, generic way to map that client/tty to the exact desktop window ID.
+- Window focus is therefore matched by window title containing the tmux session name. This is simple, safe, and works across terminal emulators when titles are configured.
+- It is best-effort: if no matching window is found, the tmux switch/attach still succeeds.
+
+**Why these tmux settings are recommended**
+- `set-titles on` lets tmux update the terminal/window title.
+- `set-titles-string '#S'` makes the title include the session name (`#S`), which gives the plugin a stable string to match.
+- Without a session name in the title, the plugin cannot reliably identify which terminal window belongs to the attached session.
+
+Example (tmux):
+
+```tmux
+set -g set-titles on
+set -g set-titles-string '#S'
+```
+
+You can use a richer format as long as the session name (`#S`) is present, e.g. `#S | #W`.
+
+Reload config after editing (live, no restart needed):
+
+```bash
+tmux source-file ~/.tmux.conf
+# or, if you use XDG config:
+tmux source-file ~/.config/tmux/tmux.conf
+```
+
 ## Spec
 
 - **ID:** `tmux`
@@ -15,6 +46,15 @@ Jump to tmux sessions: /tmux or /tmux <words> filters (bare tmux/mx aliases supp
 - **Keybindings:** `delete` = `Ctrl+D`
 - **Options:**
   - `limit`: `8`
+  - `mru`: `true` (plugin-local most-recently-used ordering)
+  - `autoFocusOnSelect`: `true` (best-effort focus of attached terminal window on select)
+
+## MRU ordering (limitation)
+
+When `mru` is enabled, sessions you switch to via this plugin are ordered so the most recently blurred session appears near the top.
+
+- **Plugin-local only:** MRU is kept in plugin process memory. It resets when the plugin/daemon restarts (e.g. after `apply-plugin` / daemon restart), so the first selection after restart has no previous session to promote yet; ordering improves on subsequent activations.
+- **Not global:** tmux session switches made outside `/tmux` are not tracked.
 
 ## Manual install
 

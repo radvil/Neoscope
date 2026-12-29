@@ -61,7 +61,12 @@ fn handle(req: &Request, state: &mut State) -> Response {
                 .unwrap_or("")
                 .trim()
                 .to_string();
-            let ok = activate(&payload, secondary);
+            let auto_focus = state
+                .options
+                .get("autoFocusOnSelect")
+                .and_then(Value::as_bool)
+                .unwrap_or(true);
+            let ok = activate(&payload, secondary, auto_focus);
             if ok && !name.is_empty() {
                 let mru_enabled = state
                     .options
@@ -427,7 +432,108 @@ fn shell_split_like(s: &str) -> Vec<String> {
     out
 }
 
-fn activate(payload: &Value, secondary: bool) -> bool {
+fn session_has_client(name: &str) -> bool {
+    let Some(out) = run_tmux(&["list-clients", "-F", "#{client_session}"]) else {
+        return false;
+    };
+    if !out.status.success() {
+        return false;
+    }
+    let text = String::from_utf8_lossy(&out.stdout);
+    text.lines().any(|l| l.trim() == name)
+}
+
+fn focus_window_for_session(name: &str) -> bool {
+    // Best-effort (KDE/KWin): focus a window whose title contains the tmux
+    // session name. Requires terminal/tmux title to include the session name.
+    if name.trim().is_empty() {
+        return false;
+    }
+    let out = match Command::new("busctl")
+        .args([
+            "--user",
+            "--json=short",
+            "call",
+            "org.kde.KWin",
+            "/WindowsRunner",
+            "org.kde.krunner1",
+            "Match",
+            "s",
+            name,
+        ])
+        .stdin(Stdio::null())
+        .output()
+    {
+        Ok(o) => o,
+        Err(_) => return false,
+    };
+    if !out.status.success() {
+        return false;
+    }
+    let payload: Value = match serde_json::from_slice(&out.stdout) {
+        Ok(v) => v,
+        Err(_) => return false,
+    };
+    let entries = payload
+        .get("data")
+        .and_then(Value::as_array)
+        .and_then(|a| a.first())
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    let needle = name.to_lowercase();
+    for e in entries {
+        let Some(arr) = e.as_array() else {
+            continue;
+        };
+        let id = arr.first().and_then(Value::as_str).unwrap_or("").trim();
+        let text = arr.get(1).and_then(Value::as_str).unwrap_or("").trim();
+        let subtext = arr
+            .get(5)
+            .and_then(Value::as_object)
+            .and_then(|p| p.get("subtext"))
+            .and_then(Value::as_object)
+            .and_then(|o| o.get("data"))
+            .and_then(Value::as_str)
+            .unwrap_or("");
+        if id.is_empty() || text.is_empty() {
+            continue;
+        }
+        let sub_l = subtext.to_lowercase();
+        if sub_l.starts_with("switch to desktop") || id.starts_with("8_") {
+            continue;
+        }
+        let text_l = text.to_lowercase();
+        if text_l.contains("neoscope") {
+            continue;
+        }
+        if !text_l.contains(&needle) {
+            continue;
+        }
+        let status = Command::new("busctl")
+            .args([
+                "--user",
+                "call",
+                "org.kde.KWin",
+                "/WindowsRunner",
+                "org.kde.krunner1",
+                "Run",
+                "ss",
+                id,
+                "",
+            ])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status();
+        if matches!(status, Ok(s) if s.success()) {
+            return true;
+        }
+    }
+    false
+}
+
+fn activate(payload: &Value, secondary: bool, auto_focus: bool) -> bool {
     let name = payload
         .get("name")
         .and_then(Value::as_str)
@@ -441,6 +547,11 @@ fn activate(payload: &Value, secondary: bool) -> bool {
         return false;
     }
     if !secondary && switch_most_recent_client(&name) {
+        // Best-effort: if the session is attached in a terminal window,
+        // focus that window (requires terminal/tmux title to contain #S).
+        if auto_focus && session_has_client(&name) {
+            let _ = focus_window_for_session(&name);
+        }
         return true;
     }
     let Some(argv) = terminal_attach_argv(&name) else {
@@ -449,13 +560,17 @@ fn activate(payload: &Value, secondary: bool) -> bool {
     if argv.is_empty() {
         return false;
     }
-    Command::new(&argv[0])
+    let ok = Command::new(&argv[0])
         .args(&argv[1..])
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .spawn()
-        .is_ok()
+        .is_ok();
+    if ok && !secondary && auto_focus && session_has_client(&name) {
+        let _ = focus_window_for_session(&name);
+    }
+    ok
 }
 
 fn delete_session(payload: &Value) -> bool {

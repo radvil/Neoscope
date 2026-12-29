@@ -18,6 +18,7 @@
   },
   "options": {
     "limit": 8,
-    "mru": true
+    "mru": true,
+    "autoFocusOnSelect": true
   }
 }
