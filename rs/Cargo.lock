@@ -413,6 +413,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "neoscope-plugin-easyeffects-presets"
+version = "1.2.3"
+dependencies = [
+ "neoscope-plugin-sdk",
+ "serde_json",
+]
+
+[[package]]
 name = "neoscope-plugin-emoji"
 version = "1.2.3"
 dependencies = [

@@ -105,7 +105,10 @@ Rectangle {
                 if (row.entry.badges && row.entry.badges.length > 0) return String(row.entry.badges[0])
                 return ""
             }
-            property color toneColor: tone === "muted" ? Theme.mutedColor : (tone === "neovim" ? "#7FBF5F" : (tone === "warning" ? "#E8A33D" : Theme.accentColor))
+            property color toneColor: tone === "muted" ? Theme.mutedColor
+                : (tone === "neovim" ? "#7FBF5F"
+                : (tone === "success" ? "#6ECF8E"
+                : (tone === "warning" ? "#E8A33D" : Theme.accentColor)))
             property string tone: {
                 // Declared ui.row.badgeTone wins; unknown tones fall through
                 // toneColor to the accent color. Undeclared keeps the
@@ -114,6 +117,7 @@ Rectangle {
                 const t = badgeText.toLowerCase()
                 if (t === "builtin") return "muted"
                 if (t === "neovim") return "neovim"
+                if (t === "active") return "success"
                 return "accent"
             }
             visible: !!(row.entry && (row.entry.badge || (row.entry.badges && row.entry.badges.length > 0)))

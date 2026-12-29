@@ -1,0 +1,29 @@
+{
+  "id": "easyeffects-presets",
+  "name": "EasyEffects Presets",
+  "version": "1.0.0",
+  "api": 4,
+  "enabled": true,
+  "description": "List and load EasyEffects output presets: /fx, /ee, /preset. Enter loads the selected preset and shows a notification. Works with native or Flatpak EasyEffects (auto-detected).",
+  "icon": "easyeffects-presets.svg",
+  "searchBarIcon": "easyeffects-presets.svg",
+  "showWhen": "command",
+  "exec": "easyeffects-presets",
+  "commandPrefixes": [
+    "/fx",
+    "/ee",
+    "/preset",
+    "/easyeffects"
+  ],
+  "options": {
+    "limit": 15,
+    "mru": false,
+    "notify": true,
+    "mode": "auto",
+    "command": "",
+    "flatpakAppId": "com.github.wwmm.easyeffects",
+    "presetType": "output",
+    "configPath": "",
+    "presetDirs": []
+  }
+}
