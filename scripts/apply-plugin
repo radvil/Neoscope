@@ -1,54 +1,68 @@
 #!/usr/bin/env bash
-# Build and install one plugin from this working tree into the local install.
+# Build and install one or more plugins from this working tree into the local install.
 #
 # Usage:
 #   ./scripts/apply-plugin window
-#   NEOSCOPE_PREFIX=/custom/prefix ./scripts/apply-plugin window
+#   ./scripts/apply-plugin window tmux
+#   NEOSCOPE_PREFIX=/custom/prefix ./scripts/apply-plugin window tmux
 #
 # Notes:
 # - Installs to $PREFIX/share/neoscope/extras/<name>/<name>
-# - Restarts neoscope daemon so the updated plugin is picked up.
+# - Syncs extras/<name>/plugin.json when present
+# - Restarts neoscope daemon once after all plugins are installed
 
 set -euo pipefail
 
 if [ "${1:-}" = "" ] || [ "${1:-}" = "-h" ] || [ "${1:-}" = "--help" ]; then
-  echo "Usage: $0 <plugin-name>" >&2
-  echo "Example: $0 window" >&2
+  echo "Usage: $0 <plugin-name> [plugin-name ...]" >&2
+  echo "Example: $0 window tmux" >&2
   exit 2
 fi
 
-NAME="$1"
 SCRIPT_DIR=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 REPO_ROOT=$(dirname -- "$SCRIPT_DIR")
 cd "$REPO_ROOT"
 
 PREFIX="${NEOSCOPE_PREFIX:-$HOME/.local}"
-PLUGIN_SRC_DIR="rs/plugins/$NAME"
-EXTRAS_DIR="$PREFIX/share/neoscope/extras/$NAME"
-PKG="neoscope-plugin-$NAME"
+NAMES=("$@")
 
-if [ ! -d "$PLUGIN_SRC_DIR" ]; then
-  echo "Unknown plugin '$NAME' (missing $PLUGIN_SRC_DIR)" >&2
-  exit 1
-fi
+# Validate names up front (no partial install on typos).
+for NAME in "${NAMES[@]}"; do
+  if [ ! -d "rs/plugins/$NAME" ]; then
+    echo "Unknown plugin '$NAME' (missing rs/plugins/$NAME)" >&2
+    echo "Available plugins:" >&2
+    ls -1 rs/plugins >&2
+    exit 1
+  fi
+done
 
-echo "==> Building $PKG (release)..."
-cargo build --manifest-path rs/Cargo.toml --release -p "$PKG"
+# Build all requested plugin packages in one cargo invocation.
+PKG_ARGS=()
+for NAME in "${NAMES[@]}"; do
+  PKG_ARGS+=(-p "neoscope-plugin-$NAME")
+done
 
-BIN="rs/target/release/$NAME"
-if [ ! -f "$BIN" ]; then
-  echo "Built binary not found: $BIN" >&2
-  exit 1
-fi
+echo "==> Building ${NAMES[*]} (release)..."
+cargo build --manifest-path rs/Cargo.toml --release "${PKG_ARGS[@]}"
 
-echo "==> Installing to $EXTRAS_DIR/$NAME ..."
-install -d "$EXTRAS_DIR"
-install -m 0755 "$BIN" "$EXTRAS_DIR/$NAME"
+for NAME in "${NAMES[@]}"; do
+  BIN="rs/target/release/$NAME"
+  EXTRAS_DIR="$PREFIX/share/neoscope/extras/$NAME"
 
-# Sync plugin.json too if present (keeps manifest/options in step with code).
-if [ -f "extras/$NAME/plugin.json" ]; then
-  install -m 0644 "extras/$NAME/plugin.json" "$EXTRAS_DIR/plugin.json"
-fi
+  if [ ! -f "$BIN" ]; then
+    echo "Built binary not found: $BIN" >&2
+    exit 1
+  fi
+
+  echo "==> Installing $NAME to $EXTRAS_DIR/$NAME ..."
+  install -d "$EXTRAS_DIR"
+  install -m 0755 "$BIN" "$EXTRAS_DIR/$NAME"
+
+  # Sync plugin.json too if present (keeps manifest/options in step with code).
+  if [ -f "extras/$NAME/plugin.json" ]; then
+    install -m 0644 "extras/$NAME/plugin.json" "$EXTRAS_DIR/plugin.json"
+  fi
+done
 
 echo "==> Restarting neoscope daemon..."
 if command -v systemctl >/dev/null 2>&1 && systemctl --user cat neoscope.service >/dev/null 2>&1; then
@@ -74,4 +88,4 @@ else
   echo "    Check: systemctl --user status neoscope.service --no-pager" >&2
 fi
 
-echo "==> Done. Plugin '$NAME' updated."
+echo "==> Done. Updated plugin(s): ${NAMES[*]}"

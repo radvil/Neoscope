@@ -18,6 +18,10 @@ struct State {
     options: Value,
     cache_at: Option<Instant>,
     cache: Vec<Session>,
+    // Plugin-local MRU (session names activated via this plugin). Not global
+    // tmux focus history; resets when plugin process restarts.
+    mru: Vec<String>,
+    last_activated: Option<String>,
 }
 
 fn main() {
@@ -51,7 +55,29 @@ fn handle(req: &Request, state: &mut State) -> Response {
                 .get("secondary")
                 .and_then(Value::as_bool)
                 .unwrap_or(false);
+            let name = payload
+                .get("name")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .trim()
+                .to_string();
             let ok = activate(&payload, secondary);
+            if ok && !name.is_empty() {
+                let mru_enabled = state
+                    .options
+                    .get("mru")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(true);
+                if mru_enabled {
+                    if let Some(prev) = state.last_activated.clone() {
+                        if prev != name {
+                            touch_mru(&mut state.mru, &prev);
+                        }
+                    }
+                    state.mru.retain(|x| x != &name);
+                    state.last_activated = Some(name);
+                }
+            }
             state.cache_at = None;
             Response::ok(req.id, json!({"ok": ok}))
         }
@@ -76,6 +102,35 @@ fn handle(req: &Request, state: &mut State) -> Response {
             format!("unknown method: {}", req.method),
         ),
     }
+}
+
+fn touch_mru(mru: &mut Vec<String>, id: &str) {
+    if id.is_empty() {
+        return;
+    }
+    mru.retain(|x| x != id);
+    mru.insert(0, id.to_string());
+    if mru.len() > 64 {
+        mru.truncate(64);
+    }
+}
+
+fn sort_by_mru(sessions: &mut [Session], mru: &[String], last_activated: Option<&str>) {
+    use std::collections::HashMap;
+    let rank: HashMap<&str, usize> = mru
+        .iter()
+        .enumerate()
+        .map(|(i, id)| (id.as_str(), i))
+        .collect();
+    // Stable sort: most-recently-blurred MRU sessions first, then unknowns in
+    // original (activity) order, then currently-active session last.
+    sessions.sort_by_key(|s| {
+        let id = s.name.as_str();
+        if Some(id) == last_activated {
+            return usize::MAX;
+        }
+        rank.get(id).copied().unwrap_or(usize::MAX / 2)
+    });
 }
 
 fn extract(query: &str) -> Option<String> {
@@ -108,8 +163,17 @@ fn search(query: &str, state: &mut State) -> Vec<Value> {
         .map(|s| s.to_string())
         .collect();
     refresh_cache(state);
+    let mut sessions: Vec<Session> = state.cache.clone();
+    let mru_enabled = state
+        .options
+        .get("mru")
+        .and_then(Value::as_bool)
+        .unwrap_or(true);
+    if mru_enabled {
+        sort_by_mru(&mut sessions, &state.mru, state.last_activated.as_deref());
+    }
     let mut out = Vec::new();
-    for s in &state.cache {
+    for s in &sessions {
         let hay = s.name.to_lowercase();
         if !terms.is_empty() && !terms.iter().all(|t| hay.contains(t)) {
             continue;

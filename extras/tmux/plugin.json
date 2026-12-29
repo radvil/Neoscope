@@ -17,6 +17,7 @@
     "delete": "Ctrl+D"
   },
   "options": {
-    "limit": 8
+    "limit": 8,
+    "mru": true
   }
 }

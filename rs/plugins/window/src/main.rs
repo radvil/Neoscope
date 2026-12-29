@@ -57,16 +57,23 @@ fn handle(req: &Request, state: &mut State) -> Response {
             }
             let ok = activate_window(&id);
             if ok {
-                // The previously activated window becomes the most recently
-                // blurred one (top of list on next /w).
-                if let Some(prev) = state.last_activated.clone() {
-                    if prev != id {
-                        touch_mru(&mut state.mru, &prev);
+                let mru_enabled = state
+                    .options
+                    .get("mru")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(true);
+                if mru_enabled {
+                    // The previously activated window becomes the most recently
+                    // blurred one (top of list on next /w).
+                    if let Some(prev) = state.last_activated.clone() {
+                        if prev != id {
+                            touch_mru(&mut state.mru, &prev);
+                        }
                     }
+                    // Current window should not stay at top.
+                    state.mru.retain(|x| x != &id);
+                    state.last_activated = Some(id);
                 }
-                // Current window should not stay at top.
-                state.mru.retain(|x| x != &id);
-                state.last_activated = Some(id);
             }
             Response::ok(req.id, json!({"ok": ok}))
         }
@@ -103,8 +110,15 @@ fn search(query: &str, state: &mut State) -> Vec<Value> {
         .and_then(Value::as_u64)
         .unwrap_or(8)
         .max(1) as usize;
+    let mru_enabled = state
+        .options
+        .get("mru")
+        .and_then(Value::as_bool)
+        .unwrap_or(true);
     let mut matches = match_windows(&rest, state);
-    sort_by_mru(&mut matches, &state.mru, state.last_activated.as_deref());
+    if mru_enabled {
+        sort_by_mru(&mut matches, &state.mru, state.last_activated.as_deref());
+    }
     let mut out = Vec::new();
     for m in matches.into_iter().take(limit) {
         let match_id = m

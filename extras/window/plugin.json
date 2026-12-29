@@ -15,6 +15,7 @@
     "/window"
   ],
   "options": {
-    "limit": 8
+    "limit": 8,
+    "mru": true
   }
 }
