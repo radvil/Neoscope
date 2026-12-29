@@ -8,7 +8,7 @@
 #   NEOSCOPE_MODE=source curl -fsSL https://raw.githubusercontent.com/radvil/Neoscope/v1.0.0/install.sh | bash
 #
 # Env:
-#   NEOSCOPE_VERSION      Version (default: 1.0.0)
+#   NEOSCOPE_VERSION      Version (default: release version below)
 #   NEOSCOPE_REPO         GitHub OWNER/REPO (default: radvil/Neoscope)
 #   NEOSCOPE_PREFIX       Install prefix (default: ~/.local)
 #   NEOSCOPE_MODE         auto|prebuilt|source (default: auto)

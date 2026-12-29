@@ -36,15 +36,20 @@ jobs:
       - name: Install Rust
         uses: dtolnay/rust-toolchain@stable
 
+      - name: Install Rust components
+        run: rustup component add clippy rustfmt
+
+      # Same gates as scripts/release.sh, so a local pass cannot drift
+      # from CI (and CI catches regressions even if run outside release.sh).
+      - name: Gates (fmt, clippy, test)
+        run: |
+          cargo fmt --manifest-path rs/Cargo.toml --all -- --check
+          cargo clippy --manifest-path rs/Cargo.toml --workspace -- -D warnings
+          cargo test --manifest-path rs/Cargo.toml --workspace
+
       - name: Build release binaries
         run: |
-          cargo build --manifest-path rs/Cargo.toml --release \
-            -p neoscope -p neoscope-gui \
-            -p neoscope-plugin-calculator -p neoscope-plugin-google -p neoscope-plugin-youtube \
-            -p neoscope-plugin-emoji -p neoscope-plugin-converter -p neoscope-plugin-window \
-            -p neoscope-plugin-audio -p neoscope-plugin-theme -p neoscope-plugin-commandline \
-            -p neoscope-plugin-qmlslot-demo -p neoscope-plugin-color -p neoscope-plugin-tmux \
-            -p neoscope-plugin-clipboard
+          cargo build --manifest-path rs/Cargo.toml --release --workspace
 
       - name: Package release tarball and checksum
         run: |
