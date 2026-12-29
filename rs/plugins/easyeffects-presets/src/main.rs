@@ -138,22 +138,12 @@ fn extract(query: &str) -> Option<String> {
     if q.is_empty() {
         return Some(String::new());
     }
-    let rest = if let Some(r) = q.strip_prefix("/easyeffects") {
-        r
-    } else if let Some(r) = q.strip_prefix("/preset") {
-        r
-    } else if let Some(r) = q.strip_prefix("/fx") {
-        r
-    } else if let Some(r) = q.strip_prefix("/ee") {
-        r
-    } else {
-        return None;
-    };
-    Some(
-        rest.trim_start_matches(|c| c == ':' || c == ' ')
-            .trim()
-            .to_string(),
-    )
+    let rest = q
+        .strip_prefix("/easyeffects")
+        .or_else(|| q.strip_prefix("/preset"))
+        .or_else(|| q.strip_prefix("/fx"))
+        .or_else(|| q.strip_prefix("/ee"))?;
+    Some(rest.trim_start_matches([':', ' ']).trim().to_string())
 }
 
 fn touch_mru(mru: &mut Vec<String>, id: &str) {
@@ -503,7 +493,7 @@ fn search(query: &str, state: &mut State) -> Vec<Value> {
     if use_mru {
         sort_by_mru(&mut names, &state.mru);
     } else {
-        names.sort_by(|a, b| a.to_lowercase().cmp(&b.to_lowercase()));
+        names.sort_by_key(|a| a.to_lowercase());
     }
     names.sort_by(|a, b| {
         let aa = active.as_ref().is_some_and(|x| x == a);
