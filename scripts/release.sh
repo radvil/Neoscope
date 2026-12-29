@@ -80,26 +80,37 @@ fi
 
 echo "Release v$VERSION on branch '$BRANCH' (dry-run=$DRY_RUN push=$PUSH)"
 
-# Bump version across workspace, installer, and RPM spec, then verify every
-# location actually picked the new version up — a silent sed no-op (format
-# drift) must abort here, not ship a tarball whose curl-install default or
-# `upgrade` version disagrees with the tag.
+# Bump version across workspace, installer, RPM spec, and user-facing docs,
+# then verify every location actually picked the new version up — a silent sed
+# no-op (format drift) must abort here, not ship a tarball whose curl-install
+# default, docs, or `upgrade` version disagrees with the tag.
 if [ "$DRY_RUN" -eq 1 ]; then
   echo "+ bump rs/Cargo.toml workspace version to $VERSION"
-  echo "+ bump install.sh NEOSCOPE_VERSION default to $VERSION"
+  echo "+ bump install.sh NEOSCOPE_VERSION default and header examples to $VERSION"
   echo "+ bump packaging/rpm/neoscope.spec Version to $VERSION"
+  echo "+ bump README.md versioned install/release URLs to v$VERSION"
 else
   sed -i "0,/^version = \".*\"/s//version = \"$VERSION\"/" rs/Cargo.toml
   sed -i "s/NEOSCOPE_VERSION:-[0-9.]*/NEOSCOPE_VERSION:-$VERSION/" install.sh
+  sed -i "s#raw.githubusercontent.com/radvil/Neoscope/v[0-9][0-9A-Za-z.-]*/install.sh#raw.githubusercontent.com/radvil/Neoscope/v$VERSION/install.sh#g" install.sh
   sed -i "s/^Version:[[:space:]]*.*/Version:        $VERSION/" packaging/rpm/neoscope.spec
+  sed -i "s#radvil/Neoscope/v[0-9][0-9A-Za-z.-]*/install.sh#radvil/Neoscope/v$VERSION/install.sh#g" README.md
+  sed -i "s#releases/download/v[0-9][0-9A-Za-z.-]*/neoscope-v[0-9][0-9A-Za-z.-]*-linux-x86_64.tar.gz#releases/download/v$VERSION/neoscope-v$VERSION-linux-x86_64.tar.gz#g" README.md
+  sed -i "s#NEOSCOPE_TARBALL=/path/to/neoscope-v[0-9][0-9A-Za-z.-]*-linux-x86_64.tar.gz#NEOSCOPE_TARBALL=/path/to/neoscope-v$VERSION-linux-x86_64.tar.gz#g" README.md
 
   grep -q "^version = \"$VERSION\"" rs/Cargo.toml \
     || fail "rs/Cargo.toml workspace version was not bumped to $VERSION (pattern drift?)"
   grep -q "NEOSCOPE_VERSION:-$VERSION" install.sh \
     || fail "install.sh NEOSCOPE_VERSION default was not bumped to $VERSION (pattern drift?)"
+  grep -q "radvil/Neoscope/v$VERSION/install.sh" install.sh \
+    || fail "install.sh header install URL was not bumped to v$VERSION (pattern drift?)"
   grep -q "^Version:[[:space:]]*$VERSION" packaging/rpm/neoscope.spec \
     || fail "packaging/rpm/neoscope.spec Version was not bumped to $VERSION (pattern drift?)"
-  echo "Version $VERSION verified in Cargo.toml, install.sh, and neoscope.spec"
+  grep -q "radvil/Neoscope/v$VERSION/install.sh" README.md \
+    || fail "README.md install URL was not bumped to v$VERSION (pattern drift?)"
+  grep -q "releases/download/v$VERSION/neoscope-v$VERSION-linux-x86_64.tar.gz" README.md \
+    || fail "README.md release tarball URL was not bumped to v$VERSION (pattern drift?)"
+  echo "Version $VERSION verified in Cargo.toml, install.sh, neoscope.spec, and README.md"
 fi
 
 # Checks & release build — identical gates run by .github/workflows/release.yml
