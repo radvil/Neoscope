@@ -462,25 +462,22 @@ Window {
         function onSearchResultsReady(nextResults, preserveSelection, appsStage) {
             const startedMs = root.timingEnabled ? Date.now() : 0
             if (appsStage) {
-                // Avoid flicker while typing: when results are already visible,
-                // skip the intermediate apps-only pass and wait for the full
-                // (apps+plugins) result. Apps-first still applies when opening
-                // from an empty/hidden state.
-                if (root.results.length > 0) {
-                    if (root.timingEnabled)
-                        console.info("[timing] gui results skipped apps stage (results visible)")
-                    return
-                }
-                // No visible results yet: show app matches immediately.
-                // If apps-only is empty, wait for full results (plugins may match).
-                if (nextResults.length === 0) {
+                // Progressive apps stage (T4): runs per keystroke while the
+                // full search is debounced. Show the new app rows merged
+                // ahead of the previous plugin rows so the list neither
+                // flickers nor loses plugin rows abruptly; the final full
+                // results replace everything. searchPending stays set, so
+                // a remembered Enter cannot act on these rows (T2).
+                const pluginRows = root.results.filter(r => r.kind !== "app")
+                const merged = nextResults.concat(pluginRows)
+                if (merged.length === 0) {
                     if (root.timingEnabled)
                         console.info("[timing] gui results skipped empty apps stage")
                     return
                 }
-                root.syncResults(nextResults)
+                root.syncResults(merged)
                 if (root.timingEnabled)
-                    console.info("[timing] gui results applied (apps) ms=" + (Date.now() - startedMs).toFixed(2) + " results=" + nextResults.length)
+                    console.info("[timing] gui results applied (apps) ms=" + (Date.now() - startedMs).toFixed(2) + " results=" + merged.length)
                 return
             }
             // Final results for the latest request: on-screen results now

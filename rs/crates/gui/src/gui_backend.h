@@ -43,8 +43,10 @@ Q_SIGNALS:
 private:
     static bool timingLoggingEnabled();
     static QVariantList searchBlocking(const QString &text, bool appsOnly);
-    void runSearchStage(quint64 generation, const QString &text, bool preserveSelection, bool appsOnly);
+    void runSearchStage(quint64 generation, const QString &text, bool preserveSelection, bool appsOnly,
+                        bool chainFullAfterApps);
     void startSearchNow(const QString &text, bool preserveSelection);
+    void startFullSearch(const QString &text, bool preserveSelection);
     void clearArmedCommand();
     void startDaemonStateWatch();
     void handleDaemonStateJson(const QString &json);

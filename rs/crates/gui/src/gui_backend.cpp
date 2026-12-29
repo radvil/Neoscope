@@ -59,7 +59,7 @@ GuiBackend::GuiBackend(QObject *parent)
         const QString text = m_pendingSearchText;
         const bool preserve = m_pendingSearchPreserveSelection;
         m_pendingSearchText.clear();
-        startSearchNow(text, preserve);
+        startFullSearch(text, preserve);
     });
 
     m_searchPool = new QThreadPool(this);
@@ -317,7 +317,16 @@ void GuiBackend::startSearchNow(const QString &text, bool preserveSelection)
     // the full search, as before).
     const bool stageApps = !preserveSelection && !trimmed.isEmpty()
         && !trimmed.startsWith(QLatin1Char('/'));
-    runSearchStage(generation, text, preserveSelection, stageApps);
+    runSearchStage(generation, text, preserveSelection, stageApps, stageApps);
+}
+
+void GuiBackend::startFullSearch(const QString &text, bool preserveSelection)
+{
+    // Debounce elapsed: fetch full results under the generation the
+    // per-keystroke apps stages already use. No bump here: a newer
+    // keystroke bumps the generation, superseding this stage, and
+    // re-arms the debounce timer for its own full search.
+    runSearchStage(m_searchGeneration, text, preserveSelection, false, false);
 }
 
 void GuiBackend::searchAsync(const QString &text, bool preserveSelection)
@@ -343,15 +352,21 @@ void GuiBackend::searchAsync(const QString &text, bool preserveSelection)
 
     m_pendingSearchText = text;
     m_pendingSearchPreserveSelection = preserveSelection;
+    // Apps stage runs at once on every keystroke (the generation bump
+    // supersedes any in-flight stage); only the full plugin search waits
+    // for the debounce timer (T4).
+    const quint64 generation = ++m_searchGeneration;
+    runSearchStage(generation, text, preserveSelection, true, false);
     m_searchDebounceTimer->start(debounceMs);
 }
 
 void GuiBackend::runSearchStage(quint64 generation, const QString &text,
-                                bool preserveSelection, bool appsOnly)
+                                bool preserveSelection, bool appsOnly,
+                                bool chainFullAfterApps)
 {
     auto *watcher = new QFutureWatcher<QVariantList>(this);
     connect(watcher, &QFutureWatcher<QVariantList>::finished, this,
-            [this, watcher, generation, text, preserveSelection, appsOnly]() {
+            [this, watcher, generation, text, preserveSelection, appsOnly, chainFullAfterApps]() {
                 const QVariantList results = watcher->result();
                 watcher->deleteLater();
                 // Drop outdated responses: only the latest request applies.
@@ -359,10 +374,12 @@ void GuiBackend::runSearchStage(quint64 generation, const QString &text,
                     return;
                 }
                 Q_EMIT searchResultsReady(results, preserveSelection, appsOnly);
-                if (appsOnly) {
+                if (appsOnly && chainFullAfterApps) {
                     // Apps are on screen; now fetch the full results under
                     // the same generation (a newer request supersedes both).
-                    runSearchStage(generation, text, preserveSelection, false);
+                    // Debounced per-keystroke apps stages pass false: their
+                    // full search runs only when the debounce timer fires.
+                    runSearchStage(generation, text, preserveSelection, false, false);
                 }
             });
     QFuture<QVariantList> future = QtConcurrent::run(
