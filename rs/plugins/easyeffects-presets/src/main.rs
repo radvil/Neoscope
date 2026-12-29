@@ -33,6 +33,20 @@ struct State {
     last_activated: Option<String>,
 }
 
+fn merge_options(manifest_options: Option<&Value>, user_config: Option<&Value>) -> Value {
+    let mut merged = match manifest_options {
+        Some(Value::Object(m)) => m.clone(),
+        _ => serde_json::Map::new(),
+    };
+    if let Some(Value::Object(cfg)) = user_config {
+        for (k, v) in cfg {
+            // User config (plugins.<id>.*) overrides manifest defaults.
+            merged.insert(k.clone(), v.clone());
+        }
+    }
+    Value::Object(merged)
+}
+
 fn main() {
     let mut state = State::default();
     run_plugin(|req| handle(req, &mut state));
@@ -41,8 +55,10 @@ fn main() {
 fn handle(req: &Request, state: &mut State) -> Response {
     match req.method.as_str() {
         "init" => {
-            if let Some(opts) = req.params.get("options") {
-                state.options = opts.clone();
+            let opts = req.params.get("options");
+            let cfg = req.params.get("config");
+            if opts.is_some() || cfg.is_some() {
+                state.options = merge_options(opts, cfg);
                 state.resolved = None;
             }
             Response::ok(req.id, json!({"ready": true}))
@@ -53,8 +69,10 @@ fn handle(req: &Request, state: &mut State) -> Response {
                 .get("query")
                 .and_then(Value::as_str)
                 .unwrap_or("");
-            if let Some(opts) = req.params.get("options") {
-                state.options = opts.clone();
+            let opts = req.params.get("options");
+            let cfg = req.params.get("config");
+            if opts.is_some() || cfg.is_some() {
+                state.options = merge_options(opts, cfg);
                 state.resolved = None;
             }
             Response::ok(req.id, json!({"items": search(query, state)}))

@@ -29,6 +29,19 @@ Works with both **native** and **Flatpak** EasyEffects installs (auto-detected).
   - `configPath`: `""` (optional override path to `easyeffectsrc`)
   - `presetDirs`: `[]` (optional extra output preset directories to scan)
 
+User overrides go in `~/.config/neoscope/config.json` under `plugins.easyeffects-presets` (user config overrides manifest defaults), e.g.:
+
+```json
+{
+  "plugins": {
+    "easyeffects-presets": {
+      "enabled": true,
+      "notify": false
+    }
+  }
+}
+```
+
 ## Detection / fallback (native + Flatpak)
 
 - **Command resolution (`auto`):** `command` override -> `easyeffects` in `PATH` -> Flatpak app (`flatpakAppId`).
