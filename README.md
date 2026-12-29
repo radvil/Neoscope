@@ -177,7 +177,7 @@ Optional: also remove user config and user plugin overrides:
 rm -rf ~/.config/neoscope
 ```
 
-> `~/.local/share/neoscope/extras/` contains bundled plugin binaries/assets.  
+> `~/.local/share/neoscope/extras/` contains bundled plugin binaries/assets.
 > `~/.config/neoscope/plugins/` contains your manually installed/override plugins.
 
 ## Development
@@ -188,8 +188,3 @@ cargo clippy --manifest-path rs/Cargo.toml --workspace -- -D warnings
 cargo build --manifest-path rs/Cargo.toml --workspace
 ```
 
-## Release
-
-```bash
-./scripts/release.sh 1.0.0
-```
