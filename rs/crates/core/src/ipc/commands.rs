@@ -208,14 +208,17 @@ fn spawn_argv(argv: &[String]) -> Result<(), String> {
     let Some(bin) = argv.first() else {
         return Err("empty argv".to_string());
     };
-    std::process::Command::new(bin)
+    let child = std::process::Command::new(bin)
         .args(&argv[1..])
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
         .spawn()
-        .map(|_| ())
-        .map_err(|e| format!("failed to spawn '{bin}': {e}"))
+        .map_err(|e| format!("failed to spawn '{bin}': {e}"))?;
+    // Reap in the background (shared with app launches) instead of
+    // dropping the handle and leaving a zombie behind (T7).
+    apps::reap_child(child);
+    Ok(())
 }
 
 impl DaemonState {
@@ -473,4 +476,66 @@ pub(super) fn handle_command_unlocked(
     };
     let st = lock_state(state);
     (resp, st.visible, st.version)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::{Duration, Instant};
+
+    fn zombie_children_of_self() -> usize {
+        let me = std::process::id().to_string();
+        let mut count = 0;
+        let Ok(entries) = std::fs::read_dir("/proc") else {
+            return 0;
+        };
+        for entry in entries.flatten() {
+            if entry
+                .file_name()
+                .to_str()
+                .is_none_or(|n| !n.chars().all(|c| c.is_ascii_digit()))
+            {
+                continue;
+            }
+            let Ok(stat) = std::fs::read_to_string(entry.path().join("stat")) else {
+                continue;
+            };
+            let Some((_, rest)) = stat.rsplit_once(')') else {
+                continue;
+            };
+            let mut fields = rest.split_whitespace();
+            let state = fields.next();
+            let ppid = fields.next();
+            if state == Some("Z") && ppid == Some(me.as_str()) {
+                count += 1;
+            }
+        }
+        count
+    }
+
+    /// T7: a spawned `/cmd` child that exits must be reaped (no zombie
+    /// left behind for the daemon to accumulate). Uses `/bin/true` only.
+    #[test]
+    fn spawned_command_children_are_reaped() {
+        spawn_argv(&["/bin/true".to_string()]).unwrap();
+        let deadline = Instant::now() + Duration::from_secs(5);
+        loop {
+            if zombie_children_of_self() == 0 {
+                // Sustained-zero check: gives the child time to exit and
+                // the reaper (100 ms poll) time to collect it.
+                std::thread::sleep(Duration::from_millis(300));
+                assert_eq!(
+                    zombie_children_of_self(),
+                    0,
+                    "spawned command left a zombie child"
+                );
+                break;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "spawned command child was never reaped"
+            );
+            std::thread::sleep(Duration::from_millis(25));
+        }
+    }
 }

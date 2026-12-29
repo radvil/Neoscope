@@ -524,7 +524,9 @@ pub fn launch_entry(entry: &DesktopEntry) -> Result<u32, String> {
     Ok(pid)
 }
 
-fn reap_child(child: Child) {
+/// Hand `child` to the shared background reaper so it is waited on when
+/// it exits instead of lingering as a zombie. Used by `/cmd` spawns too.
+pub(crate) fn reap_child(child: Child) {
     static REAPER: OnceLock<Mutex<mpsc::Sender<Child>>> = OnceLock::new();
     let sender = REAPER.get_or_init(|| {
         let (tx, rx) = mpsc::channel::<Child>();
