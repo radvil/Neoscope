@@ -9,9 +9,10 @@ mod search;
 
 use std::collections::HashMap;
 use std::io::{BufReader, Write};
+use std::os::unix::io::AsRawFd;
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::Path;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI32, AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::Duration;
 
@@ -46,8 +47,24 @@ pub const MAX_BUFFER_TIMEOUT_MS: u64 = 24 * 60 * 60 * 1000;
 /// Set by SIGTERM/SIGINT so the accept loop can shut down cleanly.
 static SHUTDOWN: AtomicBool = AtomicBool::new(false);
 
+/// Write end of the shutdown self-pipe (T5), or -1 when `serve` is not
+/// running. The signal handler writes one byte here to wake `poll`.
+static SHUTDOWN_WFD: AtomicI32 = AtomicI32::new(-1);
+
 extern "C" fn request_shutdown(_sig: i32) {
     SHUTDOWN.store(true, Ordering::SeqCst);
+    let fd = SHUTDOWN_WFD.load(Ordering::SeqCst);
+    if fd >= 0 {
+        extern "C" {
+            fn write(fd: i32, buf: *const std::ffi::c_void, count: usize) -> isize;
+        }
+        // SAFETY: `write` is async-signal-safe, the fd is the non-blocking
+        // self-pipe write end (so this cannot block), and the buffer is a
+        // valid single byte for the call.
+        unsafe {
+            write(fd, b"s".as_ptr().cast(), 1);
+        }
+    }
 }
 
 fn install_signal_handlers() {
@@ -56,10 +73,100 @@ fn install_signal_handlers() {
     }
     const SIGINT: i32 = 2;
     const SIGTERM: i32 = 15;
-    // SAFETY: `request_shutdown` only performs an async-signal-safe atomic store.
+    // SAFETY: `request_shutdown` only performs async-signal-safe operations
+    // (atomic store, one-byte self-pipe write).
     unsafe {
         signal(SIGINT, request_shutdown);
         signal(SIGTERM, request_shutdown);
+    }
+}
+
+/// Self-pipe created before installing signal handlers so the accept loop
+/// can `poll` the listener and shutdown signal together (T5).
+struct ShutdownPipe {
+    read_fd: i32,
+    write_fd: i32,
+}
+
+impl ShutdownPipe {
+    fn new() -> std::io::Result<Self> {
+        extern "C" {
+            fn pipe(fds: *mut i32) -> i32;
+            fn fcntl(fd: i32, cmd: i32, ...) -> i32;
+        }
+        const F_GETFL: i32 = 3;
+        const F_SETFL: i32 = 4;
+        const O_NONBLOCK: i32 = 0o4000;
+        let mut fds = [-1i32; 2];
+        // SAFETY: `pipe` writes two valid fds into `fds` on success.
+        if unsafe { pipe(fds.as_mut_ptr()) } != 0 {
+            return Err(std::io::Error::last_os_error());
+        }
+        let pipe = Self {
+            read_fd: fds[0],
+            write_fd: fds[1],
+        };
+        for fd in [pipe.read_fd, pipe.write_fd] {
+            // SAFETY: `fd` is a fresh pipe end owned by `pipe`.
+            let flags = unsafe { fcntl(fd, F_GETFL) };
+            if flags < 0 || unsafe { fcntl(fd, F_SETFL, flags | O_NONBLOCK) } < 0 {
+                let err = std::io::Error::last_os_error();
+                pipe.close();
+                return Err(err);
+            }
+        }
+        Ok(pipe)
+    }
+
+    fn close(&self) {
+        extern "C" {
+            fn close(fd: i32) -> i32;
+        }
+        // SAFETY: both fds are owned pipe ends not used after this call.
+        unsafe {
+            close(self.read_fd);
+            close(self.write_fd);
+        }
+    }
+}
+
+/// `poll` until any of `fds` is readable/hung up, or `timeout_ms`
+/// elapses (-1 waits forever). Returns one ready flag per fd, retrying
+/// on EINTR.
+fn poll_ready(fds: &[i32], timeout_ms: i32) -> std::io::Result<Vec<bool>> {
+    #[repr(C)]
+    struct PollFd {
+        fd: i32,
+        events: i16,
+        revents: i16,
+    }
+    extern "C" {
+        fn poll(fds: *mut PollFd, nfds: u64, timeout: i32) -> i32;
+    }
+    const POLLIN: i16 = 0x001;
+    const POLLERR: i16 = 0x008;
+    const POLLHUP: i16 = 0x010;
+    loop {
+        let mut pfds: Vec<PollFd> = fds
+            .iter()
+            .map(|fd| PollFd {
+                fd: *fd,
+                events: POLLIN,
+                revents: 0,
+            })
+            .collect();
+        // SAFETY: `pfds` is a valid array of initialized structs.
+        let rc = unsafe { poll(pfds.as_mut_ptr(), pfds.len() as u64, timeout_ms) };
+        if rc >= 0 {
+            return Ok(pfds
+                .iter()
+                .map(|pfd| pfd.revents & (POLLIN | POLLERR | POLLHUP) != 0)
+                .collect());
+        }
+        let err = std::io::Error::last_os_error();
+        if err.kind() != std::io::ErrorKind::Interrupted {
+            return Err(err);
+        }
     }
 }
 
@@ -487,16 +594,40 @@ pub fn serve(socket: &Path) -> Result<(), String> {
             state.plugins.len()
         );
     }
+    let shutdown_pipe =
+        ShutdownPipe::new().map_err(|e| format!("cannot create shutdown pipe: {e}"))?;
+    SHUTDOWN_WFD.store(shutdown_pipe.write_fd, Ordering::SeqCst);
     install_signal_handlers();
     listener
         .set_nonblocking(true)
         .map_err(|e| format!("cannot set listener nonblocking: {e}"))?;
+    let listener_fd = listener.as_raw_fd();
     let active_workers = Arc::new(AtomicUsize::new(0));
     while !SHUTDOWN.load(Ordering::SeqCst) {
+        // Block until a connection arrives or SIGTERM/SIGINT writes to
+        // the self-pipe (T5; no more 20 ms accept polling).
+        match poll_ready(&[listener_fd, shutdown_pipe.read_fd], -1) {
+            Ok(ready) => {
+                if ready[1] {
+                    break;
+                }
+                if !ready[0] {
+                    continue;
+                }
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(e) => {
+                eprintln!("warning: poll failed: {e}");
+                if SHUTDOWN.load(Ordering::SeqCst) {
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(20));
+                continue;
+            }
+        }
         let conn = match listener.accept() {
             Ok((c, _)) => c,
             Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
-                std::thread::sleep(Duration::from_millis(20));
                 continue;
             }
             Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
@@ -531,6 +662,8 @@ pub fn serve(socket: &Path) -> Result<(), String> {
             }
         });
     }
+    SHUTDOWN_WFD.store(-1, Ordering::SeqCst);
+    shutdown_pipe.close();
     lock_state(&hub.state).stop_all_plugins();
     let _ = std::fs::remove_file(socket);
     Ok(())
@@ -650,6 +783,20 @@ mod tests {
 
         gate.release();
         assert!(gate.acquire_search(latest), "latest search must acquire");
+    }
+
+    #[test]
+    fn poll_ready_times_out_and_reports_readable_fds() {
+        use std::io::Write;
+        use std::os::unix::net::UnixStream;
+
+        let (a, mut b) = UnixStream::pair().unwrap();
+        let (c, _d) = UnixStream::pair().unwrap();
+        let fds = [a.as_raw_fd(), c.as_raw_fd()];
+        assert_eq!(poll_ready(&fds, 30).unwrap(), vec![false, false]);
+
+        b.write_all(b"x").unwrap();
+        assert_eq!(poll_ready(&fds, 1_000).unwrap(), vec![true, false]);
     }
 
     #[test]
