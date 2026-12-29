@@ -18,7 +18,7 @@ use std::time::Duration;
 
 use serde_json::{json, Value};
 
-pub use client::send_request;
+pub use client::{send_request, send_request_streaming};
 pub use commands::{CommandAction, CommandEntry};
 
 use client::{read_line_bounded, MAX_IPC_REQUEST_BYTES};
@@ -739,6 +739,29 @@ fn handle_conn(mut conn: UnixStream, hub: &Arc<DaemonHub>) -> Result<(), String>
     let mut reader = BufReader::new(conn.try_clone().map_err(|e| e.to_string())?);
     let line = read_line_bounded(&mut reader, MAX_IPC_REQUEST_BYTES).map_err(|e| e.to_string())?;
     let msg: Value = serde_json::from_str(line.trim()).unwrap_or_else(|_| json!({}));
+    // Streaming search (T9): opted in per-request; writes one JSON line
+    // per chunk (apps, each finished plugin, final) on this connection.
+    if msg.get("cmd").and_then(Value::as_str) == Some("search")
+        && msg.get("stream").and_then(Value::as_bool) == Some(true)
+    {
+        search::handle_search_streaming(&hub.state, &msg, &mut |chunk: &Value| {
+            if let Ok(out) = serde_json::to_string(chunk) {
+                let _ = conn
+                    .write_all(out.as_bytes())
+                    .and_then(|_| conn.write_all(b"\n"))
+                    .and_then(|_| conn.flush());
+            }
+        });
+        let (visible, version) = {
+            let st = lock_state(&hub.state);
+            (st.visible, st.version)
+        };
+        eprintln!(
+            "ipc cmd=search(stream) visible={} version={} buffer=<hidden>",
+            visible, version
+        );
+        return Ok(());
+    }
     let (resp, visible, version) = handle_ipc(hub, &msg);
     let cmd = msg.get("cmd").and_then(Value::as_str).unwrap_or("");
     eprintln!(

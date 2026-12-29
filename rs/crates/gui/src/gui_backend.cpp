@@ -22,6 +22,7 @@ quint64 neoscope_gui_config_generation();
 char *neoscope_gui_wait_daemon_state_json(qint64 since_seq);
 bool neoscope_gui_hide();
 char *neoscope_gui_search(const char *query);
+char *neoscope_gui_search_stream(const char *query, void (*callback)(void *, const char *), void *userdata);
 char *neoscope_gui_search_apps_only(const char *query);
 char *neoscope_gui_command_mode_json(const char *query);
 bool neoscope_gui_launch(const char *exec, bool terminal);
@@ -43,6 +44,12 @@ static QString take_string(char *s)
     neoscope_gui_free_string(s);
     return out;
 }
+
+struct GuiBackend::SearchStreamCtx {
+    GuiBackend *backend;
+    quint64 generation;
+    bool preserveSelection;
+};
 
 GuiBackend::GuiBackend(QObject *parent)
     : QObject(parent)
@@ -274,6 +281,68 @@ bool GuiBackend::timingEnabled() const
     return timingLoggingEnabled();
 }
 
+static QVariantList parseSearchResultsJson(const QByteArray &bytes)
+{
+    const QJsonDocument doc = QJsonDocument::fromJson(bytes);
+    if (!doc.isArray()) {
+        return {};
+    }
+    return doc.array().toVariantList();
+}
+
+// Runs on the search worker thread per streamed line (T9). Drops chunks
+// from superseded generations, forwards plugin/apps chunks to QML via
+// searchChunkReady (queued to the GUI thread), and leaves the final
+// line to the watcher, which emits searchResultsReady.
+void GuiBackend::searchStreamTrampoline(void *userdata, const char *line)
+{
+    auto *ctx = static_cast<SearchStreamCtx *>(userdata);
+    if (ctx == nullptr || line == nullptr) {
+        return;
+    }
+    if (ctx->generation != ctx->backend->currentSearchGeneration()) {
+        return;
+    }
+    const QJsonDocument doc = QJsonDocument::fromJson(QByteArray(line));
+    if (!doc.isObject()) {
+        return;
+    }
+    const QJsonObject obj = doc.object();
+    if (obj.value(QStringLiteral("final")).toBool(false)) {
+        return;
+    }
+    if (obj.contains(QStringLiteral("plugin"))) {
+        ctx->backend->searchChunkReady(obj.value(QStringLiteral("items")).toArray().toVariantList(),
+                                       obj.value(QStringLiteral("plugin")).toString(),
+                                       ctx->preserveSelection);
+    } else if (obj.contains(QStringLiteral("results"))) {
+        ctx->backend->searchChunkReady(obj.value(QStringLiteral("results")).toArray().toVariantList(),
+                                       QString(), ctx->preserveSelection);
+    }
+}
+
+QVariantList GuiBackend::searchStreamingBlocking(const QString &text, SearchStreamCtx *ctx)
+{
+    const auto started = std::chrono::steady_clock::now();
+    const QByteArray q = text.toUtf8();
+    char *json = neoscope_gui_search_stream(q.constData(), &GuiBackend::searchStreamTrampoline, ctx);
+    if (json == nullptr) {
+        return {};
+    }
+    const QByteArray bytes(json);
+    neoscope_gui_free_string(json);
+    const QVariantList results = parseSearchResultsJson(bytes);
+    if (timingLoggingEnabled()) {
+        const double ms = std::chrono::duration<double, std::milli>(
+                              std::chrono::steady_clock::now() - started)
+                              .count();
+        qInfo() << QStringLiteral("[timing] gui search stream elapsed=%1ms results=%2")
+                       .arg(ms, 0, 'f', 2)
+                       .arg(results.size());
+    }
+    return results;
+}
+
 QVariantList GuiBackend::searchBlocking(const QString &text, bool appsOnly)
 {
     const auto started = std::chrono::steady_clock::now();
@@ -286,11 +355,7 @@ QVariantList GuiBackend::searchBlocking(const QString &text, bool appsOnly)
     const QByteArray bytes(json);
     neoscope_gui_free_string(json);
 
-    const QJsonDocument doc = QJsonDocument::fromJson(bytes);
-    if (!doc.isArray()) {
-        return {};
-    }
-    const QVariantList results = doc.array().toVariantList();
+    const QVariantList results = parseSearchResultsJson(bytes);
     if (timingLoggingEnabled()) {
         const double ms = std::chrono::duration<double, std::milli>(
                               std::chrono::steady_clock::now() - started)
@@ -310,7 +375,7 @@ QVariantList GuiBackend::search(const QString &text) const
 
 void GuiBackend::startSearchNow(const QString &text, bool preserveSelection)
 {
-    const quint64 generation = ++m_searchGeneration;
+    const quint64 generation = bumpSearchGeneration();
     const QString trimmed = text.trimmed();
     // Progressive apps-first staged flow (P0-4c): only for a fresh query
     // (preserving refresh, empty text, and command mode go straight to
@@ -326,7 +391,7 @@ void GuiBackend::startFullSearch(const QString &text, bool preserveSelection)
     // per-keystroke apps stages already use. No bump here: a newer
     // keystroke bumps the generation, superseding this stage, and
     // re-arms the debounce timer for its own full search.
-    runSearchStage(m_searchGeneration, text, preserveSelection, false, false);
+    runSearchStage(currentSearchGeneration(), text, preserveSelection, false, false);
 }
 
 void GuiBackend::searchAsync(const QString &text, bool preserveSelection)
@@ -355,7 +420,7 @@ void GuiBackend::searchAsync(const QString &text, bool preserveSelection)
     // Apps stage runs at once on every keystroke (the generation bump
     // supersedes any in-flight stage); only the full plugin search waits
     // for the debounce timer (T4).
-    const quint64 generation = ++m_searchGeneration;
+    const quint64 generation = bumpSearchGeneration();
     runSearchStage(generation, text, preserveSelection, true, false);
     m_searchDebounceTimer->start(debounceMs);
 }
@@ -364,13 +429,34 @@ void GuiBackend::runSearchStage(quint64 generation, const QString &text,
                                 bool preserveSelection, bool appsOnly,
                                 bool chainFullAfterApps)
 {
+    if (!appsOnly) {
+        // Streaming full stage (T9): chunks reach QML as each plugin
+        // finishes; the watcher emits the final list on completion.
+        auto *ctx = new SearchStreamCtx{this, generation, preserveSelection};
+        auto *watcher = new QFutureWatcher<QVariantList>(this);
+        connect(watcher, &QFutureWatcher<QVariantList>::finished, this,
+                [this, watcher, generation, preserveSelection, ctx]() {
+                    const QVariantList results = watcher->result();
+                    watcher->deleteLater();
+                    delete ctx;
+                    if (generation != currentSearchGeneration()) {
+                        return;
+                    }
+                    Q_EMIT searchResultsReady(results, preserveSelection, false);
+                });
+        QFuture<QVariantList> future = QtConcurrent::run(
+            m_searchPool,
+            [text, ctx]() { return searchStreamingBlocking(text, ctx); });
+        watcher->setFuture(future);
+        return;
+    }
     auto *watcher = new QFutureWatcher<QVariantList>(this);
     connect(watcher, &QFutureWatcher<QVariantList>::finished, this,
             [this, watcher, generation, text, preserveSelection, appsOnly, chainFullAfterApps]() {
                 const QVariantList results = watcher->result();
                 watcher->deleteLater();
                 // Drop outdated responses: only the latest request applies.
-                if (generation != m_searchGeneration) {
+                if (generation != currentSearchGeneration()) {
                     return;
                 }
                 Q_EMIT searchResultsReady(results, preserveSelection, appsOnly);
@@ -394,7 +480,7 @@ void GuiBackend::cancelSearches()
         m_searchDebounceTimer->stop();
     }
     m_pendingSearchText.clear();
-    ++m_searchGeneration;
+    bumpSearchGeneration();
 }
 
 QVariantMap GuiBackend::commandModeForQuery(const QString &text) const
@@ -589,7 +675,7 @@ void GuiBackend::launchResultAsync(const QVariantMap &result, bool secondary, in
     // (typing already cleared the armed command via searchAsync).
     const QString armedName = m_armedCommandName;
     const QString armedToken = m_armedCommandToken;
-    const quint64 generation = m_searchGeneration;
+    const quint64 generation = currentSearchGeneration();
     auto *watcher = new QFutureWatcher<QVariantMap>(this);
     connect(watcher, &QFutureWatcher<QVariantMap>::finished, this,
             [this, watcher, generation, rowIndex]() {
@@ -599,7 +685,7 @@ void GuiBackend::launchResultAsync(const QVariantMap &result, bool secondary, in
                 const bool hide = res.take(QStringLiteral("_hide")).toBool();
                 const QString newArmedName = res.take(QStringLiteral("_armedName")).toString();
                 const QString newArmedToken = res.take(QStringLiteral("_armedToken")).toString();
-                if (generation == m_searchGeneration) {
+                if (generation == currentSearchGeneration()) {
                     m_armedCommandName = newArmedName;
                     m_armedCommandToken = newArmedToken;
                 }

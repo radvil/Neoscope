@@ -10,6 +10,7 @@
 #include <QVariantMap>
 #include <QQmlApplicationEngine>
 #include <QTimer>
+#include <atomic>
 
 class GuiBackend final : public QObject
 {
@@ -43,12 +44,21 @@ Q_SIGNALS:
     void visibilityChanged(bool visible);
     void queryInjected(const QString &text, bool submit);
     void searchResultsReady(const QVariantList &results, bool preserveSelection, bool appsStage);
+    // Streaming search chunk (T9), emitted off the worker thread well
+    // before the final searchResultsReady: pluginId empty = initial apps
+    // chunk, otherwise one finished plugin's items.
+    void searchChunkReady(const QVariantList &results, const QString &pluginId, bool preserveSelection);
     void launchFinished(const QVariantMap &result, int rowIndex);
     void actionFinished(bool ok, int rowIndex);
 
 private:
     static bool timingLoggingEnabled();
     static QVariantList searchBlocking(const QString &text, bool appsOnly);
+    struct SearchStreamCtx;
+    static void searchStreamTrampoline(void *userdata, const char *line);
+    static QVariantList searchStreamingBlocking(const QString &text, SearchStreamCtx *ctx);
+    quint64 currentSearchGeneration() const { return m_searchGeneration.load(std::memory_order_relaxed); }
+    quint64 bumpSearchGeneration() { return m_searchGeneration.fetch_add(1, std::memory_order_relaxed) + 1; }
     void runSearchStage(quint64 generation, const QString &text, bool preserveSelection, bool appsOnly,
                         bool chainFullAfterApps);
     void startSearchNow(const QString &text, bool preserveSelection);
@@ -70,7 +80,8 @@ private:
     QString m_lastSeed;
     qint64 m_lastVersion = -1;
     qint64 m_lastStateSeq = -1;
-    quint64 m_searchGeneration = 0;
+    // Atomic: read by streaming worker threads (T9) to drop stale chunks.
+    std::atomic<quint64> m_searchGeneration{0};
     QString m_armedCommandName;
     QString m_armedCommandToken;
     QTimer *m_searchDebounceTimer = nullptr;

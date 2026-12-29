@@ -355,6 +355,47 @@ pub extern "C" fn neoscope_gui_search(query: *const c_char) -> *mut c_char {
         .into_raw()
 }
 
+/// Streaming search (T9): invokes `callback(userdata, line)` for each
+/// reply line as it arrives (apps chunk, per-plugin chunks, final) and
+/// returns the final line as a `results` JSON array string.
+#[no_mangle]
+pub extern "C" fn neoscope_gui_search_stream(
+    query: *const c_char,
+    callback: Option<extern "C" fn(*mut std::ffi::c_void, *const c_char)>,
+    userdata: *mut std::ffi::c_void,
+) -> *mut c_char {
+    let query = unsafe {
+        if query.is_null() {
+            ""
+        } else {
+            CStr::from_ptr(query).to_str().unwrap_or("")
+        }
+    };
+    let mut on_line = |line: &str| {
+        if let Some(cb) = callback {
+            if let Ok(cs) = CString::new(line) {
+                cb(userdata, cs.as_ptr());
+            }
+        }
+    };
+    let resp = ipc::send_request_streaming(
+        &neoscope_core::paths::socket_path(),
+        &json!({"cmd":"search","query": query, "stream": true}),
+        &mut on_line,
+    );
+    let json = match resp {
+        Ok(last) => serde_json::from_str::<serde_json::Value>(&last)
+            .ok()
+            .and_then(|v| v.get("results").cloned())
+            .map(|r| r.to_string())
+            .unwrap_or_else(|| "[]".to_string()),
+        Err(_) => "[]".to_string(),
+    };
+    CString::new(json)
+        .unwrap_or_else(|_| CString::new("[]").unwrap())
+        .into_raw()
+}
+
 #[no_mangle]
 pub extern "C" fn neoscope_gui_search_apps_only(query: *const c_char) -> *mut c_char {
     let json = search_to_json(query, true);

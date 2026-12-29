@@ -65,3 +65,45 @@ pub fn send_request(socket: &Path, msg: &Value) -> Result<Value, String> {
     }
     serde_json::from_str(resp_line.trim()).map_err(|e| format!("invalid response: {e}"))
 }
+
+/// Send one request marked for streaming replies (`"stream":true`, T9)
+/// and invoke `on_line` for each response line as it arrives, until the
+/// daemon closes the connection after the final line. Returns the last
+/// line received. A legacy single-reply daemon yields exactly one line.
+pub fn send_request_streaming(
+    socket: &Path,
+    msg: &Value,
+    on_line: &mut dyn FnMut(&str),
+) -> Result<String, String> {
+    let mut stream = UnixStream::connect(socket)
+        .map_err(|e| format!("cannot connect to {}: {e}", socket.display()))?;
+    let timeout = Some(Duration::from_secs(10));
+    stream
+        .set_read_timeout(timeout)
+        .map_err(|e| format!("set read timeout failed: {e}"))?;
+    stream
+        .set_write_timeout(timeout)
+        .map_err(|e| format!("set write timeout failed: {e}"))?;
+    let line = serde_json::to_string(msg).map_err(|e| e.to_string())?;
+    stream
+        .write_all(line.as_bytes())
+        .and_then(|_| stream.write_all(b"\n"))
+        .and_then(|_| stream.flush())
+        .map_err(|e| format!("write failed: {e}"))?;
+    let mut reader = BufReader::new(stream);
+    let mut last = String::new();
+    loop {
+        let resp_line = read_line_bounded(&mut reader, MAX_IPC_REQUEST_BYTES)
+            .map_err(|e| format!("read failed: {e}"))?;
+        let trimmed = resp_line.trim();
+        if trimmed.is_empty() {
+            break;
+        }
+        last = trimmed.to_string();
+        on_line(trimmed);
+    }
+    if last.is_empty() {
+        return Err("empty response".to_string());
+    }
+    Ok(last)
+}

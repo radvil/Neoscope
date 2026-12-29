@@ -547,6 +547,40 @@ Window {
             if (root.timingEnabled)
                 console.info("[timing] gui results applied (full) ms=" + (Date.now() - startedMs).toFixed(2) + " results=" + nextResults.length)
         }
+        // Streaming search chunk (T9): a finished plugin's rows append
+        // without moving the selection; the initial apps chunk merges
+        // like the apps stage (T4). searchPending/pendingSubmit are
+        // untouched here — only the final results clear/fire them (T2).
+        function onSearchChunkReady(chunkResults, pluginId, preserveSelection) {
+            if (chunkResults.length === 0)
+                return
+            if (pluginId === "") {
+                const pluginRows = root.results.filter(r => r.kind !== "app")
+                const merged = chunkResults.concat(pluginRows)
+                if (merged.length === 0)
+                    return
+                if (preserveSelection) {
+                    root.results = merged
+                    if (root.selectedIndex >= merged.length)
+                        root.selectedIndex = merged.length - 1
+                    root.dropdownShown = true
+                    resultsPanel.snapOpen()
+                } else {
+                    root.syncResults(merged)
+                }
+                return
+            }
+            const wasEmpty = root.results.length === 0
+            root.results = root.results.concat(chunkResults)
+            if (root.selectedIndex >= root.results.length)
+                root.selectedIndex = root.results.length - 1
+            if (wasEmpty && !root.dropdownShown) {
+                root.dropdownShown = true
+                resultsPanel.reveal()
+            } else {
+                resultsPanel.snapOpen()
+            }
+        }
         // Async launch landed (T6): annotate only if the captured row
         // still belongs to the current results generation.
         function onLaunchFinished(res, rowIndex) {

@@ -84,254 +84,305 @@ fn command_prefix_matches(trimmed_lower: &str, prefixes: &[String]) -> bool {
     })
 }
 
-pub(super) fn handle_search_unlocked(
-    state: &Mutex<DaemonState>,
-    msg: &Value,
-) -> (Value, bool, u64) {
+struct PreparedSearch {
+    apps_results: Vec<Value>,
+    jobs: Vec<PluginSearchJob>,
+    reload_gen: u64,
+    commands_payload: Value,
+    plugins_start: std::time::Instant,
+    timing_start: std::time::Instant,
+    query: String,
+    command_mode: bool,
+}
+
+enum SearchPrep {
+    Immediate(Value, bool, u64),
+    Full(PreparedSearch),
+}
+
+fn prepare_search(state: &Mutex<DaemonState>, msg: &Value) -> SearchPrep {
     let timing_start = std::time::Instant::now();
     let query = msg.get("query").and_then(Value::as_str).unwrap_or("");
     let apps_only = msg.get("appsOnly").and_then(Value::as_bool) == Some(true);
     let trimmed_lower = query.trim_start().to_lowercase();
     let command_mode = trimmed_lower.starts_with('/');
 
-    let (mut results, jobs, reload_gen, commands_payload, plugins_start) = {
-        let mut st = lock_state(state);
-        st.flush_if_expired();
-        let limit = msg
-            .get("limit")
-            .and_then(Value::as_u64)
-            .map(|v| v as usize)
-            .unwrap_or(st.config.max_results as usize);
-        let results: Vec<Value> = if command_mode {
-            Vec::new()
-        } else {
-            apps::search_apps(&st.apps, query, limit)
-                .into_iter()
-                .map(|app| {
-                    json!({
-                        "kind": "app",
-                        "plugin": "",
-                        "title": app.name,
-                        "subtitle": app.exec,
-                        "icon": app.icon,
-                        "searchBarIcon": "",
-                        "uiSlot": "",
-                        "payload": {"exec": app.exec, "terminal": app.terminal}
-                    })
+    let mut st = lock_state(state);
+    st.flush_if_expired();
+    let limit = msg
+        .get("limit")
+        .and_then(Value::as_u64)
+        .map(|v| v as usize)
+        .unwrap_or(st.config.max_results as usize);
+    let results: Vec<Value> = if command_mode {
+        Vec::new()
+    } else {
+        apps::search_apps(&st.apps, query, limit)
+            .into_iter()
+            .map(|app| {
+                json!({
+                    "kind": "app",
+                    "plugin": "",
+                    "title": app.name,
+                    "subtitle": app.exec,
+                    "icon": app.icon,
+                    "searchBarIcon": "",
+                    "uiSlot": "",
+                    "payload": {"exec": app.exec, "terminal": app.terminal}
                 })
-                .collect()
-        };
+            })
+            .collect()
+    };
 
-        if query.trim().is_empty() {
-            crate::timing::log_line(format!(
-                "daemon search empty total={:.2}ms results={}",
-                timing_start.elapsed().as_secs_f64() * 1000.0,
-                results.len()
-            ));
-            return (
-                json!({"ok": true, "results": results}),
-                st.visible,
-                st.version,
-            );
-        }
+    if query.trim().is_empty() {
+        crate::timing::log_line(format!(
+            "daemon search empty total={:.2}ms results={}",
+            timing_start.elapsed().as_secs_f64() * 1000.0,
+            results.len()
+        ));
+        return SearchPrep::Immediate(
+            json!({"ok": true, "results": results}),
+            st.visible,
+            st.version,
+        );
+    }
 
-        if apps_only {
-            crate::timing::log_line(format!(
-                "daemon search apps-only total={:.2}ms results={}",
-                timing_start.elapsed().as_secs_f64() * 1000.0,
-                results.len()
-            ));
-            return (
-                json!({"ok": true, "results": results}),
-                st.visible,
-                st.version,
-            );
-        }
+    if apps_only {
+        crate::timing::log_line(format!(
+            "daemon search apps-only total={:.2}ms results={}",
+            timing_start.elapsed().as_secs_f64() * 1000.0,
+            results.len()
+        ));
+        return SearchPrep::Immediate(
+            json!({"ok": true, "results": results}),
+            st.visible,
+            st.version,
+        );
+    }
 
-        let plugins_start = std::time::Instant::now();
-        let app_count = results.len();
-        let plugin_order: Vec<usize> = if command_mode {
-            (0..st.plugins.len()).collect()
-        } else {
-            crate::plugins::order_for_normal_search(&st.plugins)
-        };
+    let plugins_start = std::time::Instant::now();
+    let app_count = results.len();
+    let plugin_order: Vec<usize> = if command_mode {
+        (0..st.plugins.len()).collect()
+    } else {
+        crate::plugins::order_for_normal_search(&st.plugins)
+    };
 
-        let mut jobs: Vec<PluginSearchJob> = Vec::new();
-        for idx in plugin_order {
-            let (plugin_id, plugin_dir, exec, options) = {
-                let plugin = &st.plugins[idx];
-                if command_mode
-                    && (plugin.manifest.command_prefixes.is_empty()
-                        || !command_prefix_matches(
-                            &trimmed_lower,
-                            &plugin.manifest.command_prefixes,
-                        ))
-                {
-                    continue;
-                }
-                if plugin.manifest.show_when == "no_results" && app_count > 0 {
-                    continue;
-                }
-                let Some(exec) = plugin.manifest.exec.clone() else {
-                    continue;
-                };
-                let options = plugin
-                    .manifest
-                    .raw
-                    .get("options")
-                    .cloned()
-                    .unwrap_or_else(|| Value::Object(Default::default()));
-                (
-                    plugin.manifest.id.clone(),
-                    plugin.dir.clone(),
-                    exec,
-                    options,
-                )
+    let mut jobs: Vec<PluginSearchJob> = Vec::new();
+    for idx in plugin_order {
+        let (plugin_id, plugin_dir, exec, options) = {
+            let plugin = &st.plugins[idx];
+            if command_mode
+                && (plugin.manifest.command_prefixes.is_empty()
+                    || !command_prefix_matches(&trimmed_lower, &plugin.manifest.command_prefixes))
+            {
+                continue;
+            }
+            if plugin.manifest.show_when == "no_results" && app_count > 0 {
+                continue;
+            }
+            let Some(exec) = plugin.manifest.exec.clone() else {
+                continue;
             };
-            let section = st
-                .config
-                .plugins
-                .get(&plugin_id)
+            let options = plugin
+                .manifest
+                .raw
+                .get("options")
                 .cloned()
                 .unwrap_or_else(|| Value::Object(Default::default()));
-
-            // Registering supersedes any earlier search still waiting for
-            // this plugin (T1). Apps-only/empty searches return above and
-            // never reach here, so they don't bump the token. No process
-            // is claimed or spawned under the global lock: the worker
-            // claims the gate first, then takes/spawns the process.
-            let gate = st
-                .plugin_sessions
-                .entry(plugin_id.clone())
-                .or_default()
-                .gate
-                .clone();
-            let search_token = gate.register_search();
-            jobs.push(PluginSearchJob {
-                plugin_id,
-                plugin_dir,
+            (
+                plugin.manifest.id.clone(),
+                plugin.dir.clone(),
                 exec,
-                section,
                 options,
-                gate,
-                search_token,
-            });
-        }
-        let commands_payload = Value::Array(st.command_list_values());
-        (
-            results,
-            jobs,
-            st.reload_generation,
-            commands_payload,
-            plugins_start,
-        )
-    };
+            )
+        };
+        let section = st
+            .config
+            .plugins
+            .get(&plugin_id)
+            .cloned()
+            .unwrap_or_else(|| Value::Object(Default::default()));
+
+        // Registering supersedes any earlier search still waiting for
+        // this plugin (T1). Apps-only/empty searches return above and
+        // never reach here, so they don't bump the token. No process
+        // is claimed or spawned under the global lock: the worker
+        // claims the gate first, then takes/spawns the process.
+        let gate = st
+            .plugin_sessions
+            .entry(plugin_id.clone())
+            .or_default()
+            .gate
+            .clone();
+        let search_token = gate.register_search();
+        jobs.push(PluginSearchJob {
+            plugin_id,
+            plugin_dir,
+            exec,
+            section,
+            options,
+            gate,
+            search_token,
+        });
+    }
+    let commands_payload = Value::Array(st.command_list_values());
+    SearchPrep::Full(PreparedSearch {
+        apps_results: results,
+        jobs,
+        reload_gen: st.reload_generation,
+        commands_payload,
+        plugins_start,
+        timing_start,
+        query: query.to_string(),
+        command_mode,
+    })
+}
+
+/// Run all prepared plugin jobs concurrently. As each job finishes, its
+/// session is updated and its gate released under/arm-around the global
+/// lock, and `on_items` is invoked (in finish order) with the plugin's
+/// items on success. Returns the full results in plugin order (apps
+/// first), exactly as the legacy single-reply search assembled them.
+type SearchItemsCallback<'a> = dyn FnMut(usize, &str, Option<&[Value]>) + 'a;
+
+fn execute_plugin_search(
+    state: &Mutex<DaemonState>,
+    plan: PreparedSearch,
+    on_items: &mut SearchItemsCallback<'_>,
+) -> (Vec<Value>, bool, u64) {
+    let PreparedSearch {
+        apps_results,
+        jobs,
+        reload_gen,
+        commands_payload,
+        plugins_start,
+        timing_start,
+        query,
+        command_mode,
+    } = plan;
+    let mut results = apps_results;
 
     let job_meta: Vec<(String, Arc<PluginGate>)> = jobs
         .iter()
         .map(|j| (j.plugin_id.clone(), j.gate.clone()))
         .collect();
-    let mut outcomes: Vec<Option<PluginSearchOutcome>> = (0..jobs.len()).map(|_| None).collect();
+    let job_count = jobs.len();
+    let mut received = vec![false; job_count];
+    let mut items_by_idx: Vec<Option<Vec<Value>>> = vec![None; job_count];
+    let mut procs_to_shutdown: Vec<PluginProcess> = Vec::new();
 
+    let (tx, rx) = std::sync::mpsc::channel::<(usize, PluginSearchOutcome)>();
     std::thread::scope(|scope| {
-        let mut handles = Vec::with_capacity(jobs.len());
         let commands_ref = &commands_payload;
-        for job in jobs {
-            handles.push(scope.spawn(move || {
+        let query_ref = query.as_str();
+        for (idx, job) in jobs.into_iter().enumerate() {
+            let tx = tx.clone();
+            scope.spawn(move || {
                 // Wait without holding the global lock. A superseded
                 // search abandons here instead of running a stale query.
-                if !job.gate.acquire_search(job.search_token) {
-                    return PluginSearchOutcome::Superseded;
-                }
-                let ready = {
-                    let mut st = lock_state(state);
-                    st.take_ready_plugin_proc(&job.plugin_id)
-                };
-                let mut proc = match ready {
-                    Ok(Some(proc)) => proc,
-                    Ok(None) => {
-                        match spawn_and_init(&job.plugin_dir, &job.exec, &job.section, &job.options)
-                        {
+                let outcome = if !job.gate.acquire_search(job.search_token) {
+                    PluginSearchOutcome::Superseded
+                } else {
+                    let ready = {
+                        let mut st = lock_state(state);
+                        st.take_ready_plugin_proc(&job.plugin_id)
+                    };
+                    let proc = match ready {
+                        Ok(Some(proc)) => proc,
+                        Ok(None) => match spawn_and_init(
+                            &job.plugin_dir,
+                            &job.exec,
+                            &job.section,
+                            &job.options,
+                        ) {
                             Ok(proc) => proc,
-                            Err(e) => return PluginSearchOutcome::SpawnFailed(e),
+                            Err(e) => {
+                                let _ = tx.send((idx, PluginSearchOutcome::SpawnFailed(e)));
+                                return;
+                            }
+                        },
+                        Err(e) => {
+                            let _ = tx.send((idx, PluginSearchOutcome::RestartLimit(e)));
+                            return;
+                        }
+                    };
+                    let mut proc = proc;
+                    let result = proc.search(
+                        query_ref,
+                        job.section,
+                        job.options,
+                        commands_ref.clone(),
+                        plugin_host::DEFAULT_TIMEOUT,
+                    );
+                    PluginSearchOutcome::Searched(proc, result)
+                };
+                let _ = tx.send((idx, outcome));
+            });
+        }
+        drop(tx);
+
+        // Coordinator (this thread): handle each outcome as it finishes.
+        while let Ok((idx, outcome)) = rx.recv() {
+            received[idx] = true;
+            let (plugin_id, gate) = job_meta[idx].clone();
+            let claimed = !matches!(outcome, PluginSearchOutcome::Superseded);
+            let mut chunk_items: Option<Vec<Value>> = None;
+            {
+                let mut st = lock_state(state);
+                let same_generation = st.reload_generation == reload_gen;
+                match outcome {
+                    PluginSearchOutcome::Superseded => {}
+                    PluginSearchOutcome::RestartLimit(e) | PluginSearchOutcome::SpawnFailed(e) => {
+                        eprintln!("warning: plugin {plugin_id} search failed: {e}");
+                        if same_generation {
+                            st.record_plugin_search_failure(&plugin_id);
                         }
                     }
-                    Err(e) => return PluginSearchOutcome::RestartLimit(e),
-                };
-                let result = proc.search(
-                    query,
-                    job.section,
-                    job.options,
-                    commands_ref.clone(),
-                    plugin_host::DEFAULT_TIMEOUT,
-                );
-                PluginSearchOutcome::Searched(proc, result)
-            }));
-        }
-        for (job_idx, handle) in handles.into_iter().enumerate() {
-            if let Ok(outcome) = handle.join() {
-                outcomes[job_idx] = Some(outcome);
+                    PluginSearchOutcome::Searched(proc, Ok(result)) => {
+                        let items = result
+                            .get("items")
+                            .and_then(Value::as_array)
+                            .cloned()
+                            .unwrap_or_default();
+                        if same_generation {
+                            if let Some(prev) = st.finish_plugin_search_success(&plugin_id, proc) {
+                                procs_to_shutdown.push(prev);
+                            }
+                        } else {
+                            procs_to_shutdown.push(proc);
+                        }
+                        chunk_items = Some(items.clone());
+                        items_by_idx[idx] = Some(items);
+                    }
+                    PluginSearchOutcome::Searched(proc, Err(e)) => {
+                        eprintln!("warning: plugin {plugin_id} search failed: {e}");
+                        if same_generation {
+                            st.record_plugin_search_failure(&plugin_id);
+                        }
+                        procs_to_shutdown.push(proc);
+                    }
+                }
             }
+            // Release only after this plugin's session state is consistent.
+            if claimed {
+                gate.release();
+            }
+            on_items(idx, &plugin_id, chunk_items.as_deref());
         }
     });
 
-    // Every outcome except `Superseded` claimed its gate (a missing
-    // outcome panicked, possibly after claiming); remember before taking.
-    let gate_claimed: Vec<bool> = outcomes
-        .iter()
-        .map(|o| !matches!(o, Some(PluginSearchOutcome::Superseded)))
-        .collect();
-
-    let mut procs_to_shutdown: Vec<PluginProcess> = Vec::new();
-    let (visible, version) = {
-        let mut st = lock_state(state);
-        let same_generation = st.reload_generation == reload_gen;
-        for (job_idx, (plugin_id, _gate)) in job_meta.iter().enumerate() {
-            match outcomes[job_idx].take() {
-                Some(PluginSearchOutcome::Superseded) => {}
-                Some(PluginSearchOutcome::RestartLimit(e))
-                | Some(PluginSearchOutcome::SpawnFailed(e)) => {
-                    eprintln!("warning: plugin {plugin_id} search failed: {e}");
-                    if same_generation {
-                        st.record_plugin_search_failure(plugin_id);
-                    }
-                }
-                Some(PluginSearchOutcome::Searched(proc, Ok(result))) => {
-                    let items = result
-                        .get("items")
-                        .and_then(Value::as_array)
-                        .cloned()
-                        .unwrap_or_default();
-                    if same_generation {
-                        if let Some(prev) = st.finish_plugin_search_success(plugin_id, proc) {
-                            procs_to_shutdown.push(prev);
-                        }
-                    } else {
-                        procs_to_shutdown.push(proc);
-                    }
-                    results.extend(items);
-                }
-                Some(PluginSearchOutcome::Searched(proc, Err(e))) => {
-                    eprintln!("warning: plugin {plugin_id} search failed: {e}");
-                    if same_generation {
-                        st.record_plugin_search_failure(plugin_id);
-                    }
-                    procs_to_shutdown.push(proc);
-                }
-                None => {
-                    eprintln!("warning: plugin {plugin_id} search failed: worker thread panicked");
-                    if same_generation {
-                        st.record_plugin_search_failure(plugin_id);
-                    }
+    // Workers that panicked never sent an outcome: record and release.
+    for idx in 0..job_count {
+        if !received[idx] {
+            let (plugin_id, gate) = &job_meta[idx];
+            eprintln!("warning: plugin {plugin_id} search failed: worker thread panicked");
+            {
+                let mut st = lock_state(state);
+                if st.reload_generation == reload_gen {
+                    st.record_plugin_search_failure(plugin_id);
                 }
             }
-        }
-        (st.visible, st.version)
-    };
-    // Release every gate actually claimed (all but superseded) only after
-    // session state above is consistent; releases wake the latest waiter.
-    for (claimed, (_plugin_id, gate)) in gate_claimed.iter().zip(job_meta.iter()) {
-        if *claimed {
             gate.release();
         }
     }
@@ -344,6 +395,14 @@ pub(super) fn handle_search_unlocked(
         });
     }
 
+    for items in items_by_idx.into_iter().flatten() {
+        results.extend(items);
+    }
+    let (visible, version) = {
+        let st = lock_state(state);
+        (st.visible, st.version)
+    };
+
     crate::timing::log_line(format!(
         "daemon search full total={:.2}ms plugins={:.2}ms results={} command_mode={}",
         timing_start.elapsed().as_secs_f64() * 1000.0,
@@ -351,7 +410,64 @@ pub(super) fn handle_search_unlocked(
         results.len(),
         command_mode
     ));
-    (json!({"ok": true, "results": results}), visible, version)
+    (results, visible, version)
+}
+
+/// Legacy single-reply search (CLI and non-streaming GUI stages).
+pub(super) fn handle_search_unlocked(
+    state: &Mutex<DaemonState>,
+    msg: &Value,
+) -> (Value, bool, u64) {
+    match prepare_search(state, msg) {
+        SearchPrep::Immediate(resp, visible, version) => (resp, visible, version),
+        SearchPrep::Full(plan) => {
+            let (results, visible, version) = execute_plugin_search(state, plan, &mut |_, _, _| {});
+            (json!({"ok": true, "results": results}), visible, version)
+        }
+    }
+}
+
+/// Streaming search (T9, `"stream":true` only): writes the apps chunk,
+/// one chunk per plugin as it finishes (tagged with the query), and a
+/// final chunk carrying the full ordered results. Empty/apps-only
+/// queries write a single legacy-shaped line.
+pub(super) fn handle_search_streaming(
+    state: &Mutex<DaemonState>,
+    msg: &Value,
+    write_line: &mut dyn FnMut(&Value),
+) {
+    match prepare_search(state, msg) {
+        SearchPrep::Immediate(resp, _, _) => write_line(&resp),
+        SearchPrep::Full(plan) => {
+            let query = plan.query.clone();
+            write_line(&json!({
+                "ok": true,
+                "query": query,
+                "final": false,
+                "results": plan.apps_results,
+            }));
+            let (results, _, _) =
+                execute_plugin_search(state, plan, &mut |_idx, plugin_id, items| {
+                    if let Some(items) = items {
+                        if !items.is_empty() {
+                            write_line(&json!({
+                                "ok": true,
+                                "query": query,
+                                "final": false,
+                                "plugin": plugin_id,
+                                "items": items,
+                            }));
+                        }
+                    }
+                });
+            write_line(&json!({
+                "ok": true,
+                "query": query,
+                "final": true,
+                "results": results,
+            }));
+        }
+    }
 }
 
 pub(super) fn handle_activate_unlocked(
@@ -750,5 +866,110 @@ for line in sys.stdin:
             Some(&json!(true)),
             "activate during search failed: {activate_resp}"
         );
+    }
+
+    /// T9 streaming: the fast plugin's chunk is emitted before the slow
+    /// (300 ms) plugin's chunk, and the final line carries the full
+    /// results in plugin order.
+    #[test]
+    fn streaming_search_emits_fast_plugin_chunk_before_slow() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let dir = std::env::temp_dir().join(format!("neoscope-t9-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let make_plugin = |id: &str, sleep: &str| {
+            let plugin_dir = dir.join(id);
+            std::fs::create_dir_all(&plugin_dir).unwrap();
+            let script = plugin_dir.join("fake.py");
+            std::fs::write(
+                &script,
+                SLOW_PLUGIN
+                    .replace("time.sleep(0.3)", &format!("time.sleep({sleep})"))
+                    .replace("\"slow\"", &format!("\"{id}\"")),
+            )
+            .unwrap();
+            std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+            DiscoveredPlugin {
+                manifest: PluginManifest {
+                    id: id.to_string(),
+                    name: id.to_string(),
+                    version: "1.0.0".to_string(),
+                    enabled: true,
+                    description: String::new(),
+                    icon: String::new(),
+                    search_bar_icon: String::new(),
+                    show_when: "always".to_string(),
+                    exec: Some("fake.py".to_string()),
+                    command_prefixes: Vec::new(),
+                    after: None,
+                    raw: serde_json::Map::new(),
+                },
+                dir: plugin_dir,
+                source: PluginSource::Bundled,
+            }
+        };
+        // Plugin order is [slow, fast]; finish order must be [fast, slow].
+        let state = Mutex::new(DaemonState {
+            plugins: vec![make_plugin("slow", "0.3"), make_plugin("fast", "0")],
+            ..Default::default()
+        });
+
+        let mut lines: Vec<Value> = Vec::new();
+        handle_search_streaming(
+            &state,
+            &json!({"cmd": "search", "query": "hello", "stream": true}),
+            &mut |line| lines.push(line.clone()),
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+
+        assert!(lines.len() >= 3, "expected apps+2 chunks+final: {lines:?}");
+        // Line 0: apps chunk tagged with the query, not final.
+        assert_eq!(lines[0].get("final"), Some(&json!(false)), "{lines:?}");
+        assert_eq!(lines[0].get("query"), Some(&json!("hello")), "{lines:?}");
+        let chunk_plugin = |v: &Value| v.get("plugin").and_then(Value::as_str).map(str::to_string);
+        let chunk_pos = |id: &str| {
+            lines
+                .iter()
+                .position(|l| {
+                    l.get("final") != Some(&json!(true)) && chunk_plugin(l).as_deref() == Some(id)
+                })
+                .unwrap_or_else(|| panic!("no chunk for {id}: {lines:?}"))
+        };
+        assert!(
+            chunk_pos("fast") < chunk_pos("slow"),
+            "fast plugin chunk must arrive before slow plugin chunk: {lines:?}"
+        );
+        let last = lines.last().unwrap();
+        assert_eq!(last.get("final"), Some(&json!(true)), "{lines:?}");
+        let titles: Vec<String> = last
+            .get("results")
+            .and_then(Value::as_array)
+            .unwrap()
+            .iter()
+            .filter_map(|item| {
+                item.get("title")
+                    .and_then(Value::as_str)
+                    .map(str::to_string)
+            })
+            .collect();
+        // SLOW_PLUGIN titles are "slow:<query>" regardless of plugin id;
+        // both plugins emit it, so assert count/order by plugin field.
+        let plugins: Vec<String> = last
+            .get("results")
+            .and_then(Value::as_array)
+            .unwrap()
+            .iter()
+            .filter_map(|item| {
+                item.get("plugin")
+                    .and_then(Value::as_str)
+                    .map(str::to_string)
+            })
+            .collect();
+        assert_eq!(
+            plugins,
+            vec!["slow".to_string(), "fast".to_string()],
+            "{last}"
+        );
+        assert_eq!(titles.len(), 2, "{last}");
     }
 }
