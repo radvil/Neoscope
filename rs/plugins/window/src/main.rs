@@ -13,6 +13,11 @@ struct State {
     last_query: String,
     last_at: Option<Instant>,
     last_matches: Vec<Value>,
+    // Plugin-local MRU: most-recently-blurred windows first (based on
+    // activations done through this plugin only). Not global Alt-Tab history;
+    // resets when plugin process restarts.
+    mru: Vec<String>,
+    last_activated: Option<String>,
 }
 
 fn main() {
@@ -51,6 +56,18 @@ fn handle(req: &Request, state: &mut State) -> Response {
                 return Response::ok(req.id, json!({"ok": false, "error": "missing id"}));
             }
             let ok = activate_window(&id);
+            if ok {
+                // The previously activated window becomes the most recently
+                // blurred one (top of list on next /w).
+                if let Some(prev) = state.last_activated.clone() {
+                    if prev != id {
+                        touch_mru(&mut state.mru, &prev);
+                    }
+                }
+                // Current window should not stay at top.
+                state.mru.retain(|x| x != &id);
+                state.last_activated = Some(id);
+            }
             Response::ok(req.id, json!({"ok": ok}))
         }
         "shutdown" => Response::ok(req.id, json!({"ok": true})),
@@ -86,7 +103,8 @@ fn search(query: &str, state: &mut State) -> Vec<Value> {
         .and_then(Value::as_u64)
         .unwrap_or(8)
         .max(1) as usize;
-    let matches = match_windows(&rest, state);
+    let mut matches = match_windows(&rest, state);
+    sort_by_mru(&mut matches, &state.mru, state.last_activated.as_deref());
     let mut out = Vec::new();
     for m in matches.into_iter().take(limit) {
         let match_id = m
@@ -122,6 +140,35 @@ fn search(query: &str, state: &mut State) -> Vec<Value> {
         }));
     }
     out
+}
+
+fn touch_mru(mru: &mut Vec<String>, id: &str) {
+    if id.is_empty() {
+        return;
+    }
+    mru.retain(|x| x != id);
+    mru.insert(0, id.to_string());
+    if mru.len() > 64 {
+        mru.truncate(64);
+    }
+}
+
+fn sort_by_mru(matches: &mut [Value], mru: &[String], last_activated: Option<&str>) {
+    use std::collections::HashMap;
+    let rank: HashMap<&str, usize> = mru
+        .iter()
+        .enumerate()
+        .map(|(i, id)| (id.as_str(), i))
+        .collect();
+    // Stable sort: most-recently-blurred MRU windows first, then unknowns in
+    // original WindowsRunner order, then currently-active window last.
+    matches.sort_by_key(|m| {
+        let id = m.get("id").and_then(Value::as_str).unwrap_or("");
+        if Some(id) == last_activated {
+            return usize::MAX;
+        }
+        rank.get(id).copied().unwrap_or(usize::MAX / 2)
+    });
 }
 
 fn split_title(text: &str) -> (String, String) {
@@ -208,7 +255,22 @@ fn match_windows(query: &str, state: &mut State) -> Vec<Value> {
             .unwrap_or("")
             .to_string();
         let text = arr.get(1).and_then(Value::as_str).unwrap_or("").to_string();
+        let subtext = arr
+            .get(5)
+            .and_then(Value::as_object)
+            .and_then(|p| p.get("subtext"))
+            .and_then(Value::as_object)
+            .and_then(|o| o.get("data"))
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string();
         if id.is_empty() || text.trim().is_empty() {
+            continue;
+        }
+        // WindowsRunner also returns virtual desktops ("Switch to desktop ...", ids like "8_*").
+        // This plugin is for active windows only.
+        let sub_l = subtext.to_lowercase();
+        if sub_l.starts_with("switch to desktop") || id.starts_with("8_") {
             continue;
         }
         let lower = text.to_lowercase();

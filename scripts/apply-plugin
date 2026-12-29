@@ -1,0 +1,77 @@
+#!/usr/bin/env bash
+# Build and install one plugin from this working tree into the local install.
+#
+# Usage:
+#   ./scripts/apply-plugin window
+#   NEOSCOPE_PREFIX=/custom/prefix ./scripts/apply-plugin window
+#
+# Notes:
+# - Installs to $PREFIX/share/neoscope/extras/<name>/<name>
+# - Restarts neoscope daemon so the updated plugin is picked up.
+
+set -euo pipefail
+
+if [ "${1:-}" = "" ] || [ "${1:-}" = "-h" ] || [ "${1:-}" = "--help" ]; then
+  echo "Usage: $0 <plugin-name>" >&2
+  echo "Example: $0 window" >&2
+  exit 2
+fi
+
+NAME="$1"
+SCRIPT_DIR=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
+REPO_ROOT=$(dirname -- "$SCRIPT_DIR")
+cd "$REPO_ROOT"
+
+PREFIX="${NEOSCOPE_PREFIX:-$HOME/.local}"
+PLUGIN_SRC_DIR="rs/plugins/$NAME"
+EXTRAS_DIR="$PREFIX/share/neoscope/extras/$NAME"
+PKG="neoscope-plugin-$NAME"
+
+if [ ! -d "$PLUGIN_SRC_DIR" ]; then
+  echo "Unknown plugin '$NAME' (missing $PLUGIN_SRC_DIR)" >&2
+  exit 1
+fi
+
+echo "==> Building $PKG (release)..."
+cargo build --manifest-path rs/Cargo.toml --release -p "$PKG"
+
+BIN="rs/target/release/$NAME"
+if [ ! -f "$BIN" ]; then
+  echo "Built binary not found: $BIN" >&2
+  exit 1
+fi
+
+echo "==> Installing to $EXTRAS_DIR/$NAME ..."
+install -d "$EXTRAS_DIR"
+install -m 0755 "$BIN" "$EXTRAS_DIR/$NAME"
+
+# Sync plugin.json too if present (keeps manifest/options in step with code).
+if [ -f "extras/$NAME/plugin.json" ]; then
+  install -m 0644 "extras/$NAME/plugin.json" "$EXTRAS_DIR/plugin.json"
+fi
+
+echo "==> Restarting neoscope daemon..."
+if command -v systemctl >/dev/null 2>&1 && systemctl --user cat neoscope.service >/dev/null 2>&1; then
+  systemctl --user restart neoscope.service
+else
+  pkill -x neoscope >/dev/null 2>&1 || true
+  sleep 0.2
+  nohup "$PREFIX/lib/neoscope/neoscope" daemon >/tmp/neoscope-daemon.log 2>&1 &
+  disown || true
+fi
+
+for _ in $(seq 1 30); do
+  if "$PREFIX/lib/neoscope/neoscope" ping >/dev/null 2>&1; then
+    break
+  fi
+  sleep 0.1
+done
+
+if "$PREFIX/lib/neoscope/neoscope" ping >/dev/null 2>&1; then
+  echo "==> Daemon is up."
+else
+  echo "==> Warning: daemon did not respond to ping yet." >&2
+  echo "    Check: systemctl --user status neoscope.service --no-pager" >&2
+fi
+
+echo "==> Done. Plugin '$NAME' updated."
