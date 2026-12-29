@@ -2,6 +2,9 @@
 
 #include <QColor>
 #include <QDebug>
+#include <QLockFile>
+#include <QStandardPaths>
+#include <atomic>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -45,6 +48,13 @@ static QString take_string(char *s)
     return out;
 }
 
+static std::atomic<bool> g_startupShow{true};
+
+static bool startupShowEnabled()
+{
+    return g_startupShow.load(std::memory_order_relaxed);
+}
+
 struct GuiBackend::SearchStreamCtx {
     GuiBackend *backend;
     quint64 generation;
@@ -54,8 +64,13 @@ struct GuiBackend::SearchStreamCtx {
 GuiBackend::GuiBackend(QObject *parent)
     : QObject(parent)
 {
-    // Startup: show once so owner can see window even without daemon.
+    // Startup: show once so owner can see window even without daemon,
+    // unless main() suppressed it after a successful daemon command
+    // (toggle/open/hide argv already drove visibility).
     QTimer::singleShot(0, this, [this]() {
+        if (!startupShowEnabled()) {
+            return;
+        }
         m_daemonVisible = true;
         Q_EMIT visibilityChanged(true);
     });
@@ -707,6 +722,25 @@ void GuiBackend::cycleColorscheme(int delta)
     if (neoscope_gui_cycle_colorscheme(delta)) {
         Q_EMIT paletteChanged();
     }
+}
+
+extern "C" bool try_single_instance_lock()
+{
+    // Leaked for the process lifetime: QLockFile holds an advisory lock
+    // released by the OS at exit (even SIGKILL), so no stale-lock cleanup.
+    static QLockFile *lock = nullptr;
+    if (lock != nullptr) {
+        return true;
+    }
+    const QString path = QStandardPaths::writableLocation(QStandardPaths::RuntimeLocation)
+        + QStringLiteral("/neoscope-gui.lock");
+    lock = new QLockFile(path);
+    return lock->tryLock(0);
+}
+
+extern "C" void set_startup_show(bool show)
+{
+    g_startupShow.store(show, std::memory_order_relaxed);
 }
 
 extern "C" GuiBackend *create_gui_backend()

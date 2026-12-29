@@ -49,6 +49,34 @@ fn resolve_qml_path() -> PathBuf {
 }
 
 fn main() {
+    // Single-instance + argv commands (`neoscope-gui toggle` from the
+    // desktop shortcut): a duplicate launch forwards toggle/open/hide to
+    // the daemon and exits instead of stacking another window whose
+    // focus-loss hide would reset the running instance.
+    let arg = std::env::args().nth(1);
+    let cmd = match arg.as_deref() {
+        Some("toggle") => "toggle",
+        Some("hide") => "hide",
+        _ => "open",
+    };
+    let has_cmd_arg = matches!(arg.as_deref(), Some("toggle" | "open" | "show" | "hide"));
+    let send_cmd = |cmd: &str| -> bool {
+        let Ok(c) = std::ffi::CString::new(cmd) else {
+            return false;
+        };
+        ipc_bridge::neoscope_gui_send_daemon_cmd(c.as_ptr())
+    };
+    if !unsafe { bridge::try_single_instance_lock() } {
+        let _ = send_cmd(cmd);
+        return;
+    }
+    if has_cmd_arg {
+        // The daemon now owns visibility; suppress the unconditional
+        // startup show unless the command could not reach the daemon.
+        let ok = send_cmd(cmd);
+        unsafe { bridge::set_startup_show(!ok) };
+    }
+
     let mut app = QGuiApplication::new();
     let mut engine = QQmlApplicationEngine::new();
 

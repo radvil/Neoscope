@@ -404,6 +404,24 @@ pub extern "C" fn neoscope_gui_search_apps_only(query: *const c_char) -> *mut c_
         .into_raw()
 }
 
+/// Send a visibility command (`toggle`/`open`/`hide`) to the daemon.
+/// Used by duplicate GUI launches (argv) instead of spawning a second
+/// window; the running instance follows daemon state as usual.
+#[no_mangle]
+pub extern "C" fn neoscope_gui_send_daemon_cmd(cmd: *const c_char) -> bool {
+    let cmd = unsafe {
+        if cmd.is_null() {
+            return false;
+        }
+        match CStr::from_ptr(cmd).to_str() {
+            Ok(s) => s,
+            Err(_) => return false,
+        }
+    };
+    let resp = ipc::send_request(&neoscope_core::paths::socket_path(), &json!({"cmd": cmd}));
+    matches!(resp, Ok(v) if v.get("ok").and_then(|x| x.as_bool()) == Some(true))
+}
+
 #[no_mangle]
 pub extern "C" fn neoscope_gui_hide() -> bool {
     let resp = ipc::send_request(&neoscope_core::paths::socket_path(), &json!({"cmd":"hide"}));
