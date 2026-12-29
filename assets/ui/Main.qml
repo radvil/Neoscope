@@ -82,6 +82,13 @@ Window {
     // Set by query injection with submit: launch result 0 as soon as the
     // (async) search for the injected text lands.
     property bool pendingSubmit: false
+    // Alt variant of a pending submit (remembered Enter or injection).
+    property bool pendingSecondary: false
+    // True from requestResults until that request's final (non-apps-stage)
+    // results arrive: whatever is on screen still belongs to the previous
+    // query, so Enter must be remembered for the final results rather
+    // than launching a stale row.
+    property bool searchPending: false
     // Debug timing logs (NEO_SCOPE_DEBUG_TIMING env, off by default).
     readonly property bool timingEnabled: backend.timingEnabled()
 
@@ -178,6 +185,8 @@ Window {
     function resetToEmpty() {
         backend.cancelSearches()
         root.pendingSubmit = false
+        root.pendingSecondary = false
+        root.searchPending = false
         resultsPanel.collapse()
         root.commandPrefix = ""
         root.commandIcon = ""
@@ -250,8 +259,13 @@ Window {
     // onQueryInjected), so a superseded submit search can never launch a
     // later, unrelated result. The backend generation guard drops the
     // superseded response itself; this clears the intent it may have armed.
+    // Typing also flows through here, so further typing cancels a
+    // remembered Enter. searchPending stays set until the final results
+    // land (apps-stage arrivals don't clear it).
     function requestResults(text, preserveSelection) {
         root.pendingSubmit = false
+        root.pendingSecondary = false
+        root.searchPending = true
         backend.searchAsync(text, preserveSelection)
     }
 
@@ -379,7 +393,12 @@ Window {
             backend.notifyHidden()
             event.accepted = true
         } else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
-            if (root.results.length > 0) {
+            if (root.searchPending) {
+                // On-screen results belong to the previous query: remember
+                // the Enter (and Alt) for the final results instead.
+                root.pendingSubmit = true
+                root.pendingSecondary = (event.modifiers & Qt.AltModifier) !== 0
+            } else if (root.results.length > 0) {
                 const res = backend.launchResult(root.results[root.selectedIndex], (event.modifiers & Qt.AltModifier) !== 0)
                 root.handleLaunchStatus(res)
             }
@@ -433,6 +452,7 @@ Window {
             // delivered in between, and any later superseding request
             // clears this again via requestResults.
             root.pendingSubmit = submit
+            root.pendingSecondary = false
         }
         // Async search landed (backend already dropped stale generations).
         // Apps stage (progressive): apply app results now, keep waiting
@@ -463,6 +483,9 @@ Window {
                     console.info("[timing] gui results applied (apps) ms=" + (Date.now() - startedMs).toFixed(2) + " results=" + nextResults.length)
                 return
             }
+            // Final results for the latest request: on-screen results now
+            // match the typed text, so a remembered Enter may fire below.
+            root.searchPending = false
             if (preserveSelection) {
                 const idx = root.selectedIndex
                 root.results = nextResults
@@ -479,10 +502,18 @@ Window {
                 root.syncResults(nextResults)
             }
             if (root.pendingSubmit) {
+                const secondary = root.pendingSecondary
                 root.pendingSubmit = false
+                root.pendingSecondary = false
                 if (nextResults.length > 0) {
-                    backend.launchResult(nextResults[0], false)
+                    root.selectedIndex = 0
+                    // handleLaunchStatus so failure/dangerous-arm feedback
+                    // lands on the launched row (two-press confirmation).
+                    const res = backend.launchResult(nextResults[0], secondary)
+                    root.handleLaunchStatus(res)
                 }
+            } else {
+                root.pendingSecondary = false
             }
             if (root.timingEnabled)
                 console.info("[timing] gui results applied (full) ms=" + (Date.now() - startedMs).toFixed(2) + " results=" + nextResults.length)
