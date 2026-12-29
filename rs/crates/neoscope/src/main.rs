@@ -703,6 +703,7 @@ fn restart_daemon(prefix: &std::path::Path) -> bool {
     false
 }
 
+// clippy: allow too_many_arguments
 fn upgrade_self_inner(
     #[allow(clippy::too_many_arguments)] json_out: bool,
     yes: bool,
