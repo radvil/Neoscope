@@ -14,8 +14,6 @@
   },
   "commandPrefixes": [
     "/yt ",
-    "/youtube ",
-    "/yt:",
-    "/youtube:"
+    "/youtube "
   ]
 }

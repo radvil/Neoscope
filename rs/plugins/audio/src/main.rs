@@ -87,9 +87,7 @@ fn extract(query: &str) -> Option<String> {
     if matches!(lowered.as_str(), "sink" | "audio" | "/sink" | "/audio") {
         return Some(String::new());
     }
-    for prefix in [
-        "/sink ", "/audio ", "/sink:", "/audio:", "sink ", "audio ", "sink:", "audio:",
-    ] {
+    for prefix in ["/sink ", "/audio ", "sink ", "audio "] {
         if lowered.starts_with(prefix) {
             return Some(q[prefix.len()..].trim().to_string());
         }

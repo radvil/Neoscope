@@ -70,7 +70,7 @@ fn handle(req: &Request, state: &mut State) -> Response {
     }
 }
 
-const PREFIXES: &[&str] = &["/yt ", "/youtube ", "/yt:", "/youtube:"];
+const PREFIXES: &[&str] = &["/yt ", "/youtube "];
 
 fn strip_prefix(query: &str) -> Option<String> {
     let q = query.trim();

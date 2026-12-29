@@ -123,12 +123,6 @@ fn extract(query: &str) -> Option<String> {
             return Some(q[prefix.len()..].trim().to_string());
         }
     }
-    // also accept /emoji: /emo: for convenience
-    for prefix in ["/emoji:", "/emo:"] {
-        if lowered.starts_with(prefix) {
-            return Some(q[prefix.len()..].trim().to_string());
-        }
-    }
     if lowered.starts_with(':') {
         let rest = &q[1..];
         let rest = rest.trim_end_matches(':').trim();

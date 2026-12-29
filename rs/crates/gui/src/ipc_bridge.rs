@@ -277,12 +277,11 @@ pub extern "C" fn neoscope_gui_command_mode_json(query: *const c_char) -> *mut c
         for prefix in &p.manifest.command_prefixes {
             let lp = prefix.to_lowercase();
             let is_exact = lower == lp;
-            let is_delim_prefix = lp.ends_with(' ') || lp.ends_with(':');
+            let is_delim_prefix = lp.ends_with(' ');
             let is_arg_prefix = if is_delim_prefix {
                 lower.starts_with(&lp)
             } else {
-                lower.starts_with(&lp)
-                    && matches!(lower.as_bytes().get(lp.len()), Some(b' ' | b':'))
+                lower.starts_with(&lp) && matches!(lower.as_bytes().get(lp.len()), Some(b' '))
             };
             if is_exact || is_arg_prefix {
                 let (stored_prefix, remainder) = if is_exact {

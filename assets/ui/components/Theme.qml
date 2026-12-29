@@ -36,12 +36,12 @@ QtObject {
 
     // Active/hovered item: lighter on dark themes, darker on light themes
     readonly property color itemActiveBg: isDarkTheme
-        ? Qt.tint(panelBg, Qt.rgba(1, 1, 1, 0.13))
-        : Qt.tint(panelBg, Qt.rgba(0, 0, 0, 0.09))
+        ? Qt.tint(panelBg, Qt.rgba(1, 1, 1, 0.08))
+        : Qt.tint(panelBg, Qt.rgba(0, 0, 0, 0.06))
 
     readonly property color itemHoverBg: isDarkTheme
-        ? Qt.tint(panelBg, Qt.rgba(1, 1, 1, 0.07))
-        : Qt.tint(panelBg, Qt.rgba(0, 0, 0, 0.045))
+        ? Qt.tint(panelBg, Qt.rgba(1, 1, 1, 0.05))
+        : Qt.tint(panelBg, Qt.rgba(0, 0, 0, 0.035))
 
     function withAlpha(c, a) {
         return Qt.rgba(c.r, c.g, c.b, a)

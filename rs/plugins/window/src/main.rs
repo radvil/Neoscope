@@ -1,3 +1,4 @@
+use std::collections::HashSet;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
@@ -67,7 +68,7 @@ fn extract(query: &str) -> Option<String> {
     if matches!(lowered.as_str(), "/w" | "/win" | "/window") {
         return Some(String::new());
     }
-    for prefix in ["/w ", "/win ", "/window ", "/win:", "/window:", "/w:"] {
+    for prefix in ["/w ", "/win ", "/window "] {
         if lowered.starts_with(prefix) {
             return Some(q[prefix.len()..].trim().to_string());
         }
@@ -192,6 +193,8 @@ fn match_windows(query: &str, state: &mut State) -> Vec<Value> {
         .cloned()
         .unwrap_or_default();
     let mut matches = Vec::new();
+    let mut seen_ids: HashSet<String> = HashSet::new();
+    let mut seen_titles: HashSet<String> = HashSet::new();
     for e in entries {
         let Some(arr) = e.as_array() else {
             continue;
@@ -206,6 +209,17 @@ fn match_windows(query: &str, state: &mut State) -> Vec<Value> {
             .to_string();
         let text = arr.get(1).and_then(Value::as_str).unwrap_or("").to_string();
         if id.is_empty() || text.trim().is_empty() {
+            continue;
+        }
+        let lower = text.to_lowercase();
+        let (_, app) = split_title(&text);
+        if lower.contains("neoscope-gui")
+            || app.eq_ignore_ascii_case("neoscope")
+            || app.eq_ignore_ascii_case("neoscope-gui")
+        {
+            continue;
+        }
+        if !seen_ids.insert(id.clone()) || !seen_titles.insert(text.clone()) {
             continue;
         }
         matches.push(json!({"id": id, "text": text}));

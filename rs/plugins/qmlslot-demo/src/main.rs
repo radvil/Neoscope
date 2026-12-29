@@ -31,7 +31,7 @@ fn search(query: &str) -> Vec<Value> {
     let lowered = q.to_lowercase();
     let rest = if lowered == "/slotdemo" {
         ""
-    } else if lowered.starts_with("/slotdemo ") || lowered.starts_with("/slotdemo:") {
+    } else if lowered.starts_with("/slotdemo ") {
         q["/slotdemo".len() + 1..].trim()
     } else {
         return vec![];

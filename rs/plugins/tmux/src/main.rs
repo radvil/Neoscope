@@ -84,9 +84,7 @@ fn extract(query: &str) -> Option<String> {
     if matches!(lowered.as_str(), "/tmux" | "/mx" | "tmux" | "mx") {
         return Some(String::new());
     }
-    for prefix in [
-        "/tmux ", "/mx ", "/tmux:", "/mx:", "tmux ", "mx ", "tmux:", "mx:",
-    ] {
+    for prefix in ["/tmux ", "/mx ", "tmux ", "mx "] {
         if lowered.starts_with(prefix) {
             return Some(q[prefix.len()..].trim().to_string());
         }
