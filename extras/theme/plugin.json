@@ -10,8 +10,6 @@
   "showWhen": "always",
   "exec": "theme",
   "commandPrefixes": [
-    "/theme ",
-    "/themes ",
     "/theme",
     "/themes"
   ],

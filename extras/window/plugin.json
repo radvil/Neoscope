@@ -10,9 +10,6 @@
   "showWhen": "always",
   "exec": "window",
   "commandPrefixes": [
-    "/w ",
-    "/win ",
-    "/window ",
     "/w",
     "/win",
     "/window"

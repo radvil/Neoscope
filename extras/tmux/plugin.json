@@ -10,8 +10,6 @@
   "showWhen": "always",
   "exec": "tmux",
   "commandPrefixes": [
-    "/tmux ",
-    "/mx ",
     "/tmux",
     "/mx"
   ],

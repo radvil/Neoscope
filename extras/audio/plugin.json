@@ -10,8 +10,6 @@
   "showWhen": "always",
   "exec": "audio",
   "commandPrefixes": [
-    "/sink ",
-    "/audio ",
     "/sink",
     "/audio"
   ],

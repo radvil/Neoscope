@@ -1,0 +1,69 @@
+#!/usr/bin/env bash
+# Build local neoscope + neoscope-gui from this working tree and install them
+# into the local prefix (~/.local by default), then restart the daemon so you
+# can test immediately with: neoscope-gui toggle
+#
+# Safe to run while the installed daemon/GUI are active: it stops them first,
+# replaces the binaries + UI, then starts the daemon again.
+#
+# Usage:
+#   ./scripts/apply-local
+#   NEOSCOPE_PREFIX=/custom/prefix ./scripts/apply-local
+
+set -euo pipefail
+
+SCRIPT_DIR=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
+REPO_ROOT=$(dirname -- "$SCRIPT_DIR")
+cd "$REPO_ROOT"
+
+PREFIX="${NEOSCOPE_PREFIX:-$HOME/.local}"
+LIB_DIR="$PREFIX/lib/neoscope"
+UI_DIR="$PREFIX/share/neoscope/ui"
+
+echo "==> Building local neoscope + neoscope-gui (release)..."
+cargo build --manifest-path rs/Cargo.toml --release -p neoscope -p neoscope-gui
+
+echo "==> Stopping running neoscope GUI/daemon..."
+# Stop GUI first so it doesn't fight over visibility/focus.
+pkill -x neoscope-gui >/dev/null 2>&1 || true
+
+# Stop daemon cleanly when managed by systemd; fall back to pkill.
+HAS_SYSTEMD_UNIT=0
+if command -v systemctl >/dev/null 2>&1 && systemctl --user cat neoscope.service >/dev/null 2>&1; then
+  HAS_SYSTEMD_UNIT=1
+  systemctl --user stop neoscope.service >/dev/null 2>&1 || true
+fi
+pkill -x neoscope >/dev/null 2>&1 || true
+# Give the old process a moment to release socket/files.
+sleep 0.2
+
+echo "==> Installing to $PREFIX ..."
+install -d "$LIB_DIR" "$UI_DIR"
+install -m 0755 rs/target/release/neoscope "$LIB_DIR/neoscope"
+install -m 0755 rs/target/release/neoscope-gui "$LIB_DIR/neoscope-gui"
+cp -R assets/ui/. "$UI_DIR/"
+
+echo "==> Starting neoscope daemon..."
+if [ "$HAS_SYSTEMD_UNIT" -eq 1 ]; then
+  systemctl --user start neoscope.service
+else
+  nohup "$LIB_DIR/neoscope" daemon >/tmp/neoscope-daemon.log 2>&1 &
+  disown || true
+fi
+
+# Wait briefly for the daemon to respond.
+for _ in $(seq 1 30); do
+  if "$LIB_DIR/neoscope" ping >/dev/null 2>&1; then
+    break
+  fi
+  sleep 0.1
+done
+
+if "$LIB_DIR/neoscope" ping >/dev/null 2>&1; then
+  echo "==> Daemon is up."
+else
+  echo "==> Warning: daemon did not respond to ping yet." >&2
+  echo "    Check: systemctl --user status neoscope.service --no-pager" >&2
+fi
+
+echo "==> Done. Test with: neoscope-gui toggle"

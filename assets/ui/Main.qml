@@ -310,7 +310,8 @@ Window {
         if (root.suppressTextEdit)
             return
         if (root.commandMode) {
-            if (text.trimStart().startsWith("/")) {
+            // trimStart() is unavailable in some Qt QML JS engines; use regex.
+            if (String(text).replace(/^\s+/, "").startsWith("/")) {
                 const switched = backend.commandModeForQuery(text)
                 if (switched && switched.active) {
                     root.commandPrefix = switched.prefix || ""

@@ -10,8 +10,6 @@
   "showWhen": "always",
   "exec": "clipboard",
   "commandPrefixes": [
-    "/clip ",
-    "/cp ",
     "/clip",
     "/cp"
   ],

@@ -10,7 +10,6 @@
   "showWhen": "always",
   "exec": "commandline",
   "commandPrefixes": [
-    "/cmd ",
     "/cmd"
   ],
   "keybindings": {
