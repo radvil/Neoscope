@@ -17,7 +17,7 @@
 
 set -euo pipefail
 
-VERSION="${NEOSCOPE_VERSION:-1.2.1}"
+VERSION="${NEOSCOPE_VERSION:-1.2.2}"
 REPO="${NEOSCOPE_REPO:-radvil/Neoscope}"
 PREFIX="${NEOSCOPE_PREFIX:-$HOME/.local}"
 MODE="${NEOSCOPE_MODE:-auto}"

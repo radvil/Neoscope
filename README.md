@@ -46,7 +46,7 @@ curl -fsSL https://raw.githubusercontent.com/radvil/Neoscope/v1.2.2/install.sh |
 You can also point to a specific tarball URL:
 
 ```bash
-NEOSCOPE_TARBALL_URL="https://github.com/radvil/Neoscope/releases/download/v1.0.0/neoscope-v1.2.2-linux-x86_64.tar.gz" \
+NEOSCOPE_TARBALL_URL="https://github.com/radvil/Neoscope/releases/download/v1.2.2/neoscope-v1.2.2-linux-x86_64.tar.gz" \
   bash ./install.sh
 ```
 
