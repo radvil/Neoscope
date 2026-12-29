@@ -99,7 +99,7 @@ fn extract(query: &str) -> Option<String> {
     if matches!(lowered.as_str(), "/theme" | "/themes") {
         return Some(String::new());
     }
-    for prefix in ["/theme ", "/themes ", "/theme:", "/themes:"] {
+    for prefix in ["/theme ", "/themes "] {
         if lowered.starts_with(prefix) {
             return Some(q[prefix.len()..].trim().to_string());
         }

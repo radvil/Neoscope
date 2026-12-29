@@ -90,21 +90,11 @@ fn extract(query: &str) -> Option<String> {
     if lowered == "/clip" || lowered == "/cp" {
         return Some(String::new());
     }
-    if lowered.starts_with("/clip ") || lowered.starts_with("/clip:") {
-        return Some(
-            q["/clip".len()..]
-                .trim_start_matches([' ', ':'])
-                .trim()
-                .to_string(),
-        );
+    if lowered.starts_with("/clip ") {
+        return Some(q["/clip".len()..].trim_start().trim().to_string());
     }
-    if lowered.starts_with("/cp ") || lowered.starts_with("/cp:") {
-        return Some(
-            q["/cp".len()..]
-                .trim_start_matches([' ', ':'])
-                .trim()
-                .to_string(),
-        );
+    if lowered.starts_with("/cp ") {
+        return Some(q["/cp".len()..].trim_start().trim().to_string());
     }
     None
 }

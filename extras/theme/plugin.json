@@ -9,7 +9,12 @@
   "searchBarIcon": "preferences-desktop-color",
   "showWhen": "always",
   "exec": "theme",
-  "commandPrefixes": ["/theme ", "/themes ", "/theme:", "/themes:", "/theme", "/themes"],
+  "commandPrefixes": [
+    "/theme ",
+    "/themes ",
+    "/theme",
+    "/themes"
+  ],
   "options": {
     "limit": 12
   }

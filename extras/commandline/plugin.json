@@ -9,7 +9,12 @@
   "searchBarIcon": "commandline.svg",
   "showWhen": "always",
   "exec": "commandline",
-  "commandPrefixes": ["/cmd ", "/cmd:", "/cmd"],
-  "keybindings": { "confirm": "Return" },
+  "commandPrefixes": [
+    "/cmd ",
+    "/cmd"
+  ],
+  "keybindings": {
+    "confirm": "Return"
+  },
   "options": {}
 }

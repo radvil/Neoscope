@@ -74,12 +74,12 @@ fn command_prefix_matches(trimmed_lower: &str, prefixes: &[String]) -> bool {
         if lp.starts_with(trimmed_lower) {
             return true;
         }
-        if lp.ends_with(' ') || lp.ends_with(':') {
+        if lp.ends_with(' ') {
             trimmed_lower.starts_with(&lp)
         } else {
             trimmed_lower == lp
                 || (trimmed_lower.starts_with(&lp)
-                    && matches!(trimmed_lower.as_bytes().get(lp.len()), Some(b' ' | b':')))
+                    && matches!(trimmed_lower.as_bytes().get(lp.len()), Some(b' ')))
         }
     })
 }
