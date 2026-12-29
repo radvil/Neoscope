@@ -123,6 +123,16 @@ pub extern "C" fn neoscope_gui_max_visible_rows() -> i32 {
 }
 
 #[no_mangle]
+pub extern "C" fn neoscope_gui_animate_search() -> bool {
+    let mut st = match state().lock() {
+        Ok(s) => s,
+        Err(_) => return false,
+    };
+    st.refresh_config_if_changed();
+    st.config.animate_search
+}
+
+#[no_mangle]
 pub extern "C" fn neoscope_gui_search_debounce_ms() -> i32 {
     let mut st = match state().lock() {
         Ok(s) => s,

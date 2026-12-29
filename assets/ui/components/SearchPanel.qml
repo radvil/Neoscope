@@ -21,6 +21,7 @@ Item {
     // When a plugin QML searchbar slot is loaded, suppress the
     // declarative frame so the slot provides the decoration (task C3).
     property bool decorationSuppressed: false
+    property bool animateDecor: false
 
     readonly property bool solidActive: decorationBorder === "solid"
     readonly property int frameMargin: Math.round((decorationWidth > 0 ? decorationWidth : 3) * Theme.uiScale)
@@ -58,6 +59,11 @@ Item {
             : (queryInput.activeFocus ? Theme.accentColor : Theme.borderColor)
         opacity: (root.decorationBorder === "none" || root.decorationSuppressed) ? 0 : 1
         visible: opacity > 0
+
+        Behavior on color {
+            enabled: root.animateDecor
+            ColorAnimation { duration: 240; easing.type: Easing.OutCubic }
+        }
     }
 
     Rectangle {
@@ -86,6 +92,14 @@ Item {
                     font.pixelSize: Math.round(56 * Theme.uiScale)
                     opacity: root.searchBarIcon === "" ? 1 : 0
                     visible: opacity > 0
+
+                    Behavior on opacity {
+                        enabled: root.animateDecor
+                        NumberAnimation {
+                            duration: 150
+                            easing.type: Easing.OutCubic
+                        }
+                    }
                 }
 
                 Image {
@@ -99,6 +113,7 @@ Item {
                     visible: opacity > 0
 
                     Behavior on opacity {
+                        enabled: root.animateDecor
                         NumberAnimation {
                             duration: 150
                             easing.type: Easing.OutCubic

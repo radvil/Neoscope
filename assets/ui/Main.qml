@@ -18,6 +18,7 @@ Window {
     // "top" | "center" (default) | "bottom", from config.json,
     // refreshed on reload_config (paletteChanged).
     property string searchPosition: backend.searchPosition()
+    property bool animateSearch: backend.animateSearch()
     // "top"/"center" sit a little above their nominal anchor points.
     readonly property int searchY: searchPosition === "top"
         ? Math.max(Math.round(80 * uiScale), Math.round(screenH * 0.20))
@@ -189,6 +190,7 @@ Window {
         root.pal = backend.currentPalette()
         root.searchPosition = backend.searchPosition()
         root.maxVisibleRows = backend.maxVisibleRows()
+        root.animateSearch = backend.animateSearch()
         root.syncDetailItem()
         root.syncSearchbarItem()
     }
@@ -269,8 +271,9 @@ Window {
         root.selectedIndex = 0
 
         if (nextResults.length === 0) {
-            resultsPanel.collapse()
-        } else if (!hadResults && !root.dropdownShown) {
+            root.dropdownShown = false
+            resultsPanel.collapseAnimated()
+        } else if (!hadResults) {
             root.dropdownShown = true
             resultsPanel.reveal()
         } else {
@@ -523,7 +526,7 @@ Window {
                 if (nextResults.length === 0) {
                     root.selectedIndex = 0
                     root.dropdownShown = false
-                    resultsPanel.collapse()
+                    resultsPanel.collapseAnimated()
                 } else {
                     root.selectedIndex = Math.min(idx, nextResults.length - 1)
                     root.dropdownShown = true
@@ -575,7 +578,7 @@ Window {
             root.results = root.results.concat(chunkResults)
             if (root.selectedIndex >= root.results.length)
                 root.selectedIndex = root.results.length - 1
-            if (wasEmpty && !root.dropdownShown) {
+            if (wasEmpty) {
                 root.dropdownShown = true
                 resultsPanel.reveal()
             } else {
@@ -646,6 +649,7 @@ Window {
             decorationColor: root.searchBarDecoration.borderColor || ""
             decorationWidth: root.searchBarDecoration.borderWidth || 0
             decorationSuppressed: searchbarLoader.status === Loader.Ready
+            animateDecor: root.animateSearch
 
             onTextEdited: (text) => root.handleSearchTextEdited(text)
             onClearRequested: {
@@ -685,6 +689,7 @@ Window {
             rowSpacing: root.rowSpacing
             rowRadius: root.searchRadius
             slotGeneration: root.detailGeneration
+            animateReveal: root.animateSearch
             results: root.results
             selectedIndex: root.selectedIndex
 

@@ -4,6 +4,7 @@
   "bufferTimeoutMs": 2000,
   "maxResults": 12,
   "searchPosition": "center",
+  "animateSearch": false,
   "plugins": {
     "google": {
       "enabled": true,

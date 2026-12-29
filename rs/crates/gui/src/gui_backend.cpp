@@ -18,6 +18,7 @@ extern "C" {
 char *neoscope_gui_palette_json();
 char *neoscope_gui_search_position();
 int neoscope_gui_max_visible_rows();
+bool neoscope_gui_animate_search();
 int neoscope_gui_search_debounce_ms();
 bool neoscope_gui_cycle_colorscheme(int delta);
 bool neoscope_gui_poll_kdeglobals();
@@ -219,6 +220,11 @@ int GuiBackend::maxVisibleRows() const
 {
     const int rows = neoscope_gui_max_visible_rows();
     return rows > 0 ? rows : 6;
+}
+
+bool GuiBackend::animateSearch() const
+{
+    return neoscope_gui_animate_search();
 }
 
 QVariantMap GuiBackend::currentPalette() const

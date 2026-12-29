@@ -22,6 +22,7 @@ public:
 
     Q_INVOKABLE QString searchPosition() const;
     Q_INVOKABLE int maxVisibleRows() const;
+    Q_INVOKABLE bool animateSearch() const;
     Q_INVOKABLE QVariantMap currentPalette() const;
     Q_INVOKABLE QVariantMap uiSlotForResult(const QVariantMap &result, const QString &slot) const;
     Q_INVOKABLE QVariantList search(const QString &text) const;
