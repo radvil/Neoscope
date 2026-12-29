@@ -19,6 +19,49 @@ use serde_json::{json, Value};
 pub const DEFAULT_TIMEOUT: Duration = Duration::from_secs(3);
 const MAX_PLUGIN_LINE_BYTES: usize = 4 * 1024 * 1024;
 
+/// How long the reader thread waits in `poll` for plugin output before
+/// re-checking `reader_stop` (T3). Bounds shutdown latency when a
+/// plugin's child keeps stdout open after being killed.
+#[cfg(unix)]
+const READER_POLL_TIMEOUT_MS: i32 = 250;
+
+/// Wait until `fd` is readable (or hangs up / errors), up to
+/// `timeout_ms`. Returns `false` on timeout. Retries on EINTR.
+#[cfg(unix)]
+fn poll_readable(fd: i32, timeout_ms: i32) -> std::io::Result<bool> {
+    #[repr(C)]
+    struct PollFd {
+        fd: i32,
+        events: i16,
+        revents: i16,
+    }
+    extern "C" {
+        fn poll(fds: *mut PollFd, nfds: u64, timeout: i32) -> i32;
+    }
+    const POLLIN: i16 = 0x001;
+    const POLLERR: i16 = 0x008;
+    const POLLHUP: i16 = 0x010;
+    loop {
+        let mut pfd = PollFd {
+            fd,
+            events: POLLIN,
+            revents: 0,
+        };
+        // SAFETY: `pfd` is a valid, initialized struct for the call.
+        let rc = unsafe { poll(&mut pfd, 1, timeout_ms) };
+        if rc > 0 {
+            return Ok(pfd.revents & (POLLIN | POLLERR | POLLHUP) != 0);
+        }
+        if rc == 0 {
+            return Ok(false);
+        }
+        let err = std::io::Error::last_os_error();
+        if err.kind() != std::io::ErrorKind::Interrupted {
+            return Err(err);
+        }
+    }
+}
+
 #[cfg(unix)]
 fn set_nonblocking(fd: &impl std::os::unix::io::AsRawFd) -> std::io::Result<()> {
     extern "C" {
@@ -75,6 +118,7 @@ impl PluginProcess {
         let reader_stop = Arc::new(AtomicBool::new(false));
         let stop = Arc::clone(&reader_stop);
         set_nonblocking(&stdout).map_err(|e| format!("plugin stdout nonblocking: {e}"))?;
+        let raw_fd = std::os::unix::io::AsRawFd::as_raw_fd(&stdout);
         std::thread::spawn(move || {
             let mut reader = BufReader::new(stdout);
             let mut line: Vec<u8> = Vec::new();
@@ -125,6 +169,19 @@ impl PluginProcess {
                         }
                     }
                     Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                        // Idle: block in poll until output/hangup or the
+                        // timeout, then re-check reader_stop at loop top
+                        // (T3). Buffered data never reaches here because
+                        // fill_buf above returns it without a syscall.
+                        #[cfg(unix)]
+                        match poll_readable(raw_fd, READER_POLL_TIMEOUT_MS) {
+                            Ok(_) => {}
+                            Err(err) => {
+                                let _ = tx.send(Err(err));
+                                break;
+                            }
+                        }
+                        #[cfg(not(unix))]
                         std::thread::sleep(Duration::from_millis(2));
                     }
                     Err(err) => {
@@ -336,5 +393,114 @@ impl Drop for PluginProcess {
         self.reader_stop.store(true, Ordering::Relaxed);
         let _ = self.child.kill();
         let _ = self.child.wait();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::Write;
+    use std::os::unix::io::AsRawFd;
+    use std::os::unix::net::UnixStream;
+
+    #[test]
+    fn poll_readable_times_out_then_reports_data() {
+        let (reader, mut writer) = UnixStream::pair().unwrap();
+        let start = std::time::Instant::now();
+        assert!(!poll_readable(reader.as_raw_fd(), 50).unwrap());
+        assert!(start.elapsed() >= Duration::from_millis(40));
+
+        writer.write_all(b"x").unwrap();
+        assert!(poll_readable(reader.as_raw_fd(), 1_000).unwrap());
+    }
+
+    const FAKE_PLUGIN: &str = r#"#!/usr/bin/env python3
+import sys, json, time
+for line in sys.stdin:
+    if not line.strip():
+        continue
+    req = json.loads(line)
+    method, rid, params = req.get("method"), req.get("id"), req.get("params") or {}
+    if method == "search" and params.get("query") == "hang":
+        time.sleep(10)
+    elif method == "search":
+        time.sleep(0.3)
+    elif method == "shutdown":
+        time.sleep(10)
+    sys.stdout.write(json.dumps({"id": rid, "result": {"items": []}}) + "\n")
+    sys.stdout.flush()
+    if method == "shutdown":
+        break
+"#;
+
+    fn spawn_fake(name: &str) -> (std::path::PathBuf, PluginProcess) {
+        use std::os::unix::fs::PermissionsExt;
+        let dir =
+            std::env::temp_dir().join(format!("neoscope-t3-test-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let script = dir.join("fake.py");
+        std::fs::write(&script, FAKE_PLUGIN).unwrap();
+        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let mut proc = PluginProcess::spawn(&dir, "fake.py").unwrap();
+        proc.init(&dir, json!({}), json!({}), Duration::from_secs(3))
+            .unwrap();
+        (dir, proc)
+    }
+
+    #[test]
+    fn delayed_search_response_is_delivered() {
+        let (dir, mut proc) = spawn_fake("delayed");
+        let result = proc
+            .search(
+                "hello",
+                json!({}),
+                json!({}),
+                json!([]),
+                Duration::from_secs(3),
+            )
+            .unwrap();
+        assert_eq!(
+            result
+                .get("items")
+                .and_then(Value::as_array)
+                .map(|a| a.len()),
+            Some(0)
+        );
+        drop(proc);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn search_timeout_kills_hung_plugin() {
+        let (dir, mut proc) = spawn_fake("timeout");
+        let err = proc
+            .search(
+                "hang",
+                json!({}),
+                json!({}),
+                json!([]),
+                Duration::from_millis(300),
+            )
+            .unwrap_err();
+        assert!(err.contains("timeout"), "{err}");
+        assert!(!proc.is_running());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn shutdown_returns_even_when_child_keeps_stdout_open() {
+        let (dir, mut proc) = spawn_fake("shutdown");
+        // Fake plugin sleeps 10 s instead of answering `shutdown`, keeping
+        // stdout open; the bounded call must time out, kill it, and return.
+        let start = std::time::Instant::now();
+        let _ = proc.shutdown(Duration::from_millis(300));
+        assert!(
+            start.elapsed() < Duration::from_secs(3),
+            "shutdown blocked on hung child: {:?}",
+            start.elapsed()
+        );
+        assert!(!proc.is_running());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
