@@ -194,6 +194,7 @@ Window {
     }
 
     function resetToEmpty() {
+        hideDebounce.stop()
         backend.cancelSearches()
         root.pendingSubmit = false
         root.pendingSecondary = false
@@ -570,12 +571,28 @@ Window {
         }
     }
 
-    // Auto-hide immediately when the overlay loses focus (no hide debounce).
+    // Auto-hide when the overlay loses focus, debounced (T8): a transient
+    // focus flicker (compositor panel grabs, activation races) that
+    // returns within the interval cancels the hide instead of closing;
+    // sustained focus loss hides as before, just 40 ms later.
+    Timer {
+        id: hideDebounce
+        interval: 40
+        repeat: false
+        onTriggered: {
+            if (!root.active && root.visible) {
+                root.visible = false
+                root.resetToEmpty()
+                backend.notifyHidden()
+            }
+        }
+    }
+
     onActiveChanged: {
         if (!active && visible) {
-            root.visible = false
-            root.resetToEmpty()
-            backend.notifyHidden()
+            hideDebounce.restart()
+        } else if (active) {
+            hideDebounce.stop()
         }
     }
 
