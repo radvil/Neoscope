@@ -504,7 +504,8 @@ fn focus_window_for_session(name: &str) -> bool {
             continue;
         }
         let text_l = text.to_lowercase();
-        if text_l.contains("neoscope") {
+        // Avoid focusing the Neoscope launcher window itself.
+        if text_l.contains("neoscope-gui") {
             continue;
         }
         if !text_l.contains(&needle) {
