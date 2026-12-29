@@ -97,6 +97,10 @@ Window {
     property bool launchInFlight: false
     property bool actionInFlight: false
     property int resultsGeneration: 0
+    // Generation of the request that produced the currently displayed results.
+    // Used to avoid merging stale plugin rows from a previous query into a new
+    // apps-stage result (T4).
+    property int resultsSourceGeneration: -1
     property int pendingLaunchRow: -1
     property int pendingLaunchGeneration: -1
     property int pendingActionRow: -1
@@ -202,6 +206,7 @@ Window {
         root.pendingSecondary = false
         root.searchPending = false
         root.resultsGeneration += 1
+        root.resultsSourceGeneration = -1
         root.pendingLaunchRow = -1
         root.pendingLaunchGeneration = -1
         root.pendingActionRow = -1
@@ -269,6 +274,7 @@ Window {
         const hadResults = root.results.length > 0
         root.results = nextResults
         root.selectedIndex = 0
+        root.resultsSourceGeneration = root.resultsGeneration
 
         if (nextResults.length === 0) {
             root.dropdownShown = false
@@ -501,11 +507,11 @@ Window {
             if (appsStage) {
                 // Progressive apps stage (T4): runs per keystroke while the
                 // full search is debounced. Show the new app rows merged
-                // ahead of the previous plugin rows so the list neither
-                // flickers nor loses plugin rows abruptly; the final full
-                // results replace everything. searchPending stays set, so
-                // a remembered Enter cannot act on these rows (T2).
-                const pluginRows = root.results.filter(r => r.kind !== "app")
+                // ahead of previous plugin rows only when those rows belong to
+                // the same request generation; stale plugin rows from a previous
+                // query must not leak into this query (backspace/clear case).
+                const canCarryPluginRows = root.resultsSourceGeneration === root.resultsGeneration
+                const pluginRows = canCarryPluginRows ? root.results.filter(r => r.kind !== "app") : []
                 const merged = nextResults.concat(pluginRows)
                 if (merged.length === 0) {
                     if (root.timingEnabled)
@@ -523,6 +529,7 @@ Window {
             if (preserveSelection) {
                 const idx = root.selectedIndex
                 root.results = nextResults
+                root.resultsSourceGeneration = root.resultsGeneration
                 if (nextResults.length === 0) {
                     root.selectedIndex = 0
                     root.dropdownShown = false
@@ -559,12 +566,14 @@ Window {
             if (chunkResults.length === 0)
                 return
             if (pluginId === "") {
-                const pluginRows = root.results.filter(r => r.kind !== "app")
+                const canCarryPluginRows = root.resultsSourceGeneration === root.resultsGeneration
+                const pluginRows = canCarryPluginRows ? root.results.filter(r => r.kind !== "app") : []
                 const merged = chunkResults.concat(pluginRows)
                 if (merged.length === 0)
                     return
                 if (preserveSelection) {
                     root.results = merged
+                    root.resultsSourceGeneration = root.resultsGeneration
                     if (root.selectedIndex >= merged.length)
                         root.selectedIndex = merged.length - 1
                     root.dropdownShown = true
@@ -576,6 +585,7 @@ Window {
             }
             const wasEmpty = root.results.length === 0
             root.results = root.results.concat(chunkResults)
+            root.resultsSourceGeneration = root.resultsGeneration
             if (root.selectedIndex >= root.results.length)
                 root.selectedIndex = root.results.length - 1
             if (wasEmpty) {
