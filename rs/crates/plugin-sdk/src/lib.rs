@@ -276,7 +276,8 @@ mod tests {
 
     #[test]
     fn activate_reply_confirm_serializes_expected_shape() {
-        let reply = ActivateReply::confirm("Press Enter again to confirm", json!({"id": "example"}));
+        let reply =
+            ActivateReply::confirm("Press Enter again to confirm", json!({"id": "example"}));
         let val = reply.into_value();
         assert_eq!(
             val,

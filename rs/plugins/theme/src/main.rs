@@ -3,9 +3,7 @@ use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::time::SystemTime;
 
-use neoscope_palette::{
-    discover_theme_packs_in_dir, load_builtin_themes, Palette,
-};
+use neoscope_palette::{discover_theme_packs_in_dir, load_builtin_themes, Palette};
 use neoscope_plugin_sdk::{run_plugin, Effect, Request, Response};
 use serde_json::{json, Value};
 
@@ -44,7 +42,10 @@ impl Config {
             }
         }
         if let Some(Value::Object(plugins)) = map.get("plugins") {
-            cfg.plugins = plugins.iter().map(|(k, v)| (k.clone(), v.clone())).collect();
+            cfg.plugins = plugins
+                .iter()
+                .map(|(k, v)| (k.clone(), v.clone()))
+                .collect();
         }
         cfg
     }
@@ -336,11 +337,7 @@ struct PlannedAction {
     detail: String,
 }
 
-fn plan_side_effects(
-    theme_name: &str,
-    theme: &Palette,
-    cfg: &Config,
-) -> Vec<Value> {
+fn plan_side_effects(theme_name: &str, theme: &Palette, cfg: &Config) -> Vec<Value> {
     let mut actions: Vec<PlannedAction> = Vec::new();
     let source_plugin = theme
         .extra

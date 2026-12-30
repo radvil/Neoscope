@@ -53,8 +53,9 @@ impl Default for State {
 }
 
 fn default_commands() -> Vec<CmdDef> {
-    let raw: Value = serde_json::from_str(include_str!("../../../../extras/commandline/plugin.json"))
-        .unwrap_or_else(|_| json!({}));
+    let raw: Value =
+        serde_json::from_str(include_str!("../../../../extras/commandline/plugin.json"))
+            .unwrap_or_else(|_| json!({}));
     raw.get("options")
         .and_then(|o| o.get("commands"))
         .and_then(Value::as_array)
@@ -327,7 +328,9 @@ mod tests {
                 "switch-light-mode",
             ]
         );
-        assert!(items.iter().all(|i| i.get("kind") == Some(&json!("plugin"))));
+        assert!(items
+            .iter()
+            .all(|i| i.get("kind") == Some(&json!("plugin"))));
     }
 
     #[test]

@@ -615,7 +615,10 @@ mod tests {
         };
         let resp = handle(&init_req, &mut state);
         assert_eq!(resp.result, Some(json!({"ready": true})));
-        assert_eq!(state.options.get("mru").and_then(Value::as_bool), Some(false));
+        assert_eq!(
+            state.options.get("mru").and_then(Value::as_bool),
+            Some(false)
+        );
 
         let search_req = Request {
             id: 2,
@@ -626,6 +629,9 @@ mod tests {
             }),
         };
         let _ = handle(&search_req, &mut state);
-        assert_eq!(state.options.get("mru").and_then(Value::as_bool), Some(true));
+        assert_eq!(
+            state.options.get("mru").and_then(Value::as_bool),
+            Some(true)
+        );
     }
 }

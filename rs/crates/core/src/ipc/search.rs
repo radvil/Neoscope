@@ -499,28 +499,33 @@ pub(super) fn handle_activate_unlocked(
             // `clear_cache` can acquire plugins without deadlocking.
             let (mut visible, mut version) = finish_plugin_run(state, plugin_id, &gate, proc);
             if let Some(raw_effects) = result.get("effects") {
-                let effects: Vec<neoscope_plugin_sdk::Effect> =
-                    match serde_json::from_value(raw_effects.clone()) {
-                        Ok(v) => v,
-                        Err(e) => {
-                            return (
-                                json!({"ok": false, "error": format!("invalid plugin effects: {e}")}),
-                                visible,
-                                version,
-                            );
-                        }
-                    };
+                let effects: Vec<neoscope_plugin_sdk::Effect> = match serde_json::from_value(
+                    raw_effects.clone(),
+                ) {
+                    Ok(v) => v,
+                    Err(e) => {
+                        return (
+                            json!({"ok": false, "error": format!("invalid plugin effects: {e}")}),
+                            visible,
+                            version,
+                        );
+                    }
+                };
                 for effect in effects {
                     match effect {
                         neoscope_plugin_sdk::Effect::ClearCache => {
-                            let (resp, v, ver) = super::lifecycle::handle_clear_cache_unlocked(state);
+                            let (resp, v, ver) =
+                                super::lifecycle::handle_clear_cache_unlocked(state);
                             visible = v;
                             version = ver;
                             if resp.get("ok").and_then(Value::as_bool) != Some(true) {
                                 return (resp, visible, version);
                             }
                         }
-                        neoscope_plugin_sdk::Effect::SetTheme { name, follow_system } => {
+                        neoscope_plugin_sdk::Effect::SetTheme {
+                            name,
+                            follow_system,
+                        } => {
                             match super::lifecycle::apply_set_theme_effect(
                                 state,
                                 name.as_deref(),
@@ -531,11 +536,7 @@ pub(super) fn handle_activate_unlocked(
                                     version = ver;
                                 }
                                 Err(e) => {
-                                    return (
-                                        json!({"ok": false, "error": e}),
-                                        visible,
-                                        version,
-                                    );
+                                    return (json!({"ok": false, "error": e}), visible, version);
                                 }
                             }
                         }
