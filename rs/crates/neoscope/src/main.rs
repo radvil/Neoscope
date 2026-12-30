@@ -49,12 +49,13 @@ fn print_info(msg: &str) {
     eprintln!("{}: {msg}", info_label(enabled));
 }
 
-fn main() {
+fn main() -> std::process::ExitCode {
     if let Err(err) = run() {
         let enabled = color_enabled_stderr();
         eprintln!("{}: {err}", error_label(enabled));
-        std::process::exit(1);
+        return std::process::ExitCode::from(1);
     }
+    std::process::ExitCode::SUCCESS
 }
 
 fn run() -> Result<(), String> {
@@ -1830,11 +1831,15 @@ fn send(req: &Value) -> Result<Value, String> {
 }
 
 fn print_response(resp: &Value, _json_out: bool) {
+    use std::io::Write as _;
     // IPC responses are JSON already; --json keeps machine output stable.
-    println!(
-        "{}",
-        serde_json::to_string(resp).unwrap_or_else(|_| "{}".to_string())
-    );
+    let line = serde_json::to_string(resp).unwrap_or_else(|_| "{}".to_string());
+    let mut out = std::io::stdout().lock();
+    if let Err(e) = writeln!(out, "{line}").and_then(|()| out.flush()) {
+        if e.kind() != std::io::ErrorKind::BrokenPipe {
+            eprintln!("error: failed to write stdout: {e}");
+        }
+    }
 }
 
 fn ensure_ok_response(resp: &Value) -> Result<(), String> {
