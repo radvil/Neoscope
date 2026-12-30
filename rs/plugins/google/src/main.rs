@@ -24,6 +24,9 @@ fn handle(req: &Request, state: &mut State) -> Response {
             Response::ok(req.id, json!({"ready": true}))
         }
         "search" => {
+            if let Some(opts) = req.params.get("options") {
+                state.options = opts.clone();
+            }
             let query = req
                 .params
                 .get("query")
@@ -333,4 +336,43 @@ fn split_command(s: &str) -> Option<Vec<String>> {
         out.push(cur);
     }
     Some(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn merged_options_override_search_url_template() {
+        let mut state = State { options: json!({}) };
+        let init_req = Request {
+            id: 1,
+            method: "init".to_string(),
+            params: json!({
+                "options": {"url": "https://search.example/?q={query}"},
+                "config": {"url": "https://search.example/?q={query}"}
+            }),
+        };
+        let resp = handle(&init_req, &mut state);
+        assert_eq!(resp.result, Some(json!({"ready": true})));
+        assert_eq!(
+            state.options.get("url").and_then(Value::as_str),
+            Some("https://search.example/?q={query}")
+        );
+
+        let search_req = Request {
+            id: 2,
+            method: "search".to_string(),
+            params: json!({
+                "query": "rust",
+                "options": {"url": "https://override.example/?q={query}"}
+            }),
+        };
+        let sresp = handle(&search_req, &mut state);
+        assert!(sresp.result.is_some());
+        assert_eq!(
+            state.options.get("url").and_then(Value::as_str),
+            Some("https://override.example/?q={query}")
+        );
+    }
 }

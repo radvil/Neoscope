@@ -56,22 +56,23 @@ pub(super) fn handle_clear_cache_unlocked(state: &Mutex<DaemonState>) -> (Value,
             .filter(|p| p.manifest.enabled && p.manifest.exec.is_some())
             .filter_map(|p| {
                 let exec = p.manifest.exec.clone()?;
+                let section = st
+                    .config
+                    .plugins
+                    .get(&p.manifest.id)
+                    .cloned()
+                    .unwrap_or_else(|| Value::Object(Default::default()));
+                let options = plugins::effective_plugin_options(
+                    &p.manifest.id,
+                    p.manifest.raw.get("options"),
+                    Some(&section),
+                );
                 Some(ClearCachePluginSpec {
                     plugin_id: p.manifest.id.clone(),
                     plugin_dir: p.dir.clone(),
                     exec,
-                    section: st
-                        .config
-                        .plugins
-                        .get(&p.manifest.id)
-                        .cloned()
-                        .unwrap_or_else(|| Value::Object(Default::default())),
-                    options: p
-                        .manifest
-                        .raw
-                        .get("options")
-                        .cloned()
-                        .unwrap_or_else(|| Value::Object(Default::default())),
+                    section,
+                    options,
                 })
             })
             .collect()

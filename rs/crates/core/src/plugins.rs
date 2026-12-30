@@ -407,3 +407,105 @@ pub fn order_for_normal_search(plugins: &[DiscoveredPlugin]) -> Vec<usize> {
     }
     order
 }
+
+fn same_json_type(a: &Value, b: &Value) -> bool {
+    matches!(
+        (a, b),
+        (Value::Null, _)
+            | (Value::Bool(_), Value::Bool(_))
+            | (Value::Number(_), Value::Number(_))
+            | (Value::String(_), Value::String(_))
+            | (Value::Array(_), Value::Array(_))
+            | (Value::Object(_), Value::Object(_))
+    )
+}
+
+fn warn_option_once(plugin_id: &str, key: &str, reason: &str) {
+    use std::collections::HashSet;
+    use std::sync::{Mutex, OnceLock};
+    type WarnedSet = Mutex<HashSet<(String, String)>>;
+    static WARNED: OnceLock<WarnedSet> = OnceLock::new();
+    let set = WARNED.get_or_init(|| Mutex::new(HashSet::new()));
+    if let Ok(mut guard) = set.lock() {
+        if guard.insert((plugin_id.to_string(), key.to_string())) {
+            eprintln!("warning: plugin '{plugin_id}' option '{key}': {reason}");
+        }
+    }
+}
+
+/// Build the single effective `options` object for a plugin by shallow-merging
+/// `config.plugins.<id>` (`user_section`) over `manifest.options`.
+///
+/// - User values override manifest defaults for matching keys.
+/// - `enabled` is ignored (core-controlled metadata).
+/// - Type mismatches against a declared default warn once and fall back to the
+///   manifest default.
+/// - Unknown keys warn once (non-fatal) and are preserved.
+pub fn effective_plugin_options(
+    plugin_id: &str,
+    manifest_options: Option<&Value>,
+    user_section: Option<&Value>,
+) -> Value {
+    let mut merged = match manifest_options {
+        Some(Value::Object(m)) => m.clone(),
+        _ => serde_json::Map::new(),
+    };
+
+    if let Some(Value::Object(user)) = user_section {
+        for (key, user_val) in user {
+            if key == "enabled" {
+                continue;
+            }
+            if let Some(default_val) = merged.get(key) {
+                if !same_json_type(default_val, user_val) {
+                    warn_option_once(
+                        plugin_id,
+                        key,
+                        "invalid type in user config, falling back to manifest default",
+                    );
+                    continue;
+                }
+            } else {
+                warn_option_once(plugin_id, key, "unknown option key in user config");
+            }
+            merged.insert(key.clone(), user_val.clone());
+        }
+    }
+
+    Value::Object(merged)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn effective_plugin_options_uses_manifest_defaults() {
+        let manifest = json!({"mru": true, "limit": 8});
+        let eff = effective_plugin_options("sample-plugin", Some(&manifest), None);
+        assert_eq!(eff, json!({"mru": true, "limit": 8}));
+    }
+
+    #[test]
+    fn effective_plugin_options_overrides_and_ignores_enabled() {
+        let manifest = json!({"mru": true, "limit": 8});
+        let user = json!({"enabled": true, "mru": false});
+        let eff = effective_plugin_options("sample-plugin", Some(&manifest), Some(&user));
+        assert_eq!(eff, json!({"mru": false, "limit": 8}));
+    }
+
+    #[test]
+    fn effective_plugin_options_falls_back_on_type_mismatch() {
+        let manifest = json!({"mru": true, "limit": 8});
+        let user = json!({"mru": "not-a-bool", "limit": 12});
+        let eff = effective_plugin_options("sample-plugin", Some(&manifest), Some(&user));
+        assert_eq!(eff, json!({"mru": true, "limit": 12}));
+    }
+
+    #[test]
+    fn effective_plugin_options_handles_missing_and_unknown_keys() {
+        let eff = effective_plugin_options("custom", None, Some(&json!({"foo": "bar"})));
+        assert_eq!(eff, json!({"foo": "bar"}));
+    }
+}

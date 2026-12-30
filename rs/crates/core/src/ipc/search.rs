@@ -56,12 +56,11 @@ fn prepare_plugin_exec(
         .get(&plugin.manifest.id)
         .cloned()
         .unwrap_or_else(|| Value::Object(Default::default()));
-    let options = plugin
-        .manifest
-        .raw
-        .get("options")
-        .cloned()
-        .unwrap_or_else(|| Value::Object(Default::default()));
+    let options = crate::plugins::effective_plugin_options(
+        &plugin.manifest.id,
+        plugin.manifest.raw.get("options"),
+        Some(&section),
+    );
     Ok((plugin.dir.clone(), exec, section, options))
 }
 
@@ -169,7 +168,7 @@ fn prepare_search(state: &Mutex<DaemonState>, msg: &Value) -> SearchPrep {
 
     let mut jobs: Vec<PluginSearchJob> = Vec::new();
     for idx in plugin_order {
-        let (plugin_id, plugin_dir, exec, options) = {
+        let (plugin_id, plugin_dir, exec, section, options) = {
             let plugin = &st.plugins[idx];
             if command_mode
                 && (plugin.manifest.command_prefixes.is_empty()
@@ -183,25 +182,25 @@ fn prepare_search(state: &Mutex<DaemonState>, msg: &Value) -> SearchPrep {
             let Some(exec) = plugin.manifest.exec.clone() else {
                 continue;
             };
-            let options = plugin
-                .manifest
-                .raw
-                .get("options")
+            let section = st
+                .config
+                .plugins
+                .get(&plugin.manifest.id)
                 .cloned()
                 .unwrap_or_else(|| Value::Object(Default::default()));
+            let options = crate::plugins::effective_plugin_options(
+                &plugin.manifest.id,
+                plugin.manifest.raw.get("options"),
+                Some(&section),
+            );
             (
                 plugin.manifest.id.clone(),
                 plugin.dir.clone(),
                 exec,
+                section,
                 options,
             )
         };
-        let section = st
-            .config
-            .plugins
-            .get(&plugin_id)
-            .cloned()
-            .unwrap_or_else(|| Value::Object(Default::default()));
 
         // Registering supersedes any earlier search still waiting for
         // this plugin (T1). Apps-only/empty searches return above and

@@ -597,3 +597,35 @@ fn delete_session(payload: &Value) -> bool {
     };
     out.status.success()
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn merged_options_control_mru_behavior() {
+        let mut state = State::default();
+        let init_req = Request {
+            id: 1,
+            method: "init".to_string(),
+            params: json!({
+                "options": {"mru": false, "limit": 5},
+                "config": {"mru": false}
+            }),
+        };
+        let resp = handle(&init_req, &mut state);
+        assert_eq!(resp.result, Some(json!({"ready": true})));
+        assert_eq!(state.options.get("mru").and_then(Value::as_bool), Some(false));
+
+        let search_req = Request {
+            id: 2,
+            method: "search".to_string(),
+            params: json!({
+                "query": "/tmux",
+                "options": {"mru": true, "limit": 5}
+            }),
+        };
+        let _ = handle(&search_req, &mut state);
+        assert_eq!(state.options.get("mru").and_then(Value::as_bool), Some(true));
+    }
+}

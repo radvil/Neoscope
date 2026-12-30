@@ -90,3 +90,18 @@ Supported effect variants:
 > Core executes `effects` **after** releasing the plugin's execution gate.
 > Plugins must never call back into the daemon socket during `activate`, as that
 > will deadlock.
+
+## Options & User Config Overrides
+
+Core computes a single effective `options` object for every plugin before
+`init`, `search`, and `clear_cache`:
+
+1. Start with `manifest.options` from `plugin.json` (defaults to `{}`).
+2. Shallow-merge `config.plugins.<id>` from `~/.config/neoscope/config.json` over
+   the defaults (user keys win).
+3. `enabled` is core-controlled metadata and is not merged into `options`.
+4. Type mismatches against a declared manifest default warn once and fall back to
+   the manifest default; unknown keys warn once (non-fatal).
+
+Plugins should read `params.options` for runtime behavior. `params.config` is
+still sent alongside `params.options` for backward compatibility.
