@@ -1,3 +1,5 @@
+mod ui;
+
 use neoscope_core::config::{load_user_map, save_user_map, Config};
 use neoscope_core::ipc;
 use neoscope_core::palette::{
@@ -5,60 +7,23 @@ use neoscope_core::palette::{
     read_kde_palette,
 };
 use serde_json::{json, Map, Value};
-use std::io::IsTerminal;
-
-fn color_enabled_stdout() -> bool {
-    std::io::stdout().is_terminal() && std::env::var_os("NO_COLOR").is_none()
-}
-
-fn color_enabled_stderr() -> bool {
-    std::io::stderr().is_terminal() && std::env::var_os("NO_COLOR").is_none()
-}
-
-fn style(text: &str, code: &str, enabled: bool) -> String {
-    if enabled {
-        format!("\x1b[{code}m{text}\x1b[0m")
-    } else {
-        text.to_string()
-    }
-}
-
-fn dim(text: &str, enabled: bool) -> String {
-    style(text, "2", enabled)
-}
-
-fn warn_label(enabled: bool) -> String {
-    style("WARN", "1;33", enabled)
-}
-
-fn info_label(enabled: bool) -> String {
-    style("INFO", "1;36", enabled)
-}
-
-fn error_label(enabled: bool) -> String {
-    style("error", "1;31", enabled)
-}
-
-fn print_warn(msg: &str) {
-    let enabled = color_enabled_stderr();
-    eprintln!("{}: {msg}", warn_label(enabled));
-}
-
-fn print_info(msg: &str) {
-    let enabled = color_enabled_stderr();
-    eprintln!("{}: {msg}", info_label(enabled));
-}
+use ui::{
+    badge_danger, badge_success, bold, confirm_prompt, cyan, dim, new_table, print_daemon_help,
+    print_gui_help, print_help, print_info, print_plugin_help, print_success, print_warn,
+    stderr_styled, stdout_styled, term_width, truncate, write_stdout_line, CliError, Loader,
+    Stepper,
+};
 
 fn main() -> std::process::ExitCode {
     if let Err(err) = run() {
-        let enabled = color_enabled_stderr();
-        eprintln!("{}: {err}", error_label(enabled));
-        return std::process::ExitCode::from(1);
+        let styled = stderr_styled();
+        eprintln!("  {}: {}", badge_danger(styled), err.message());
+        return std::process::ExitCode::from(err.exit_code());
     }
     std::process::ExitCode::SUCCESS
 }
 
-fn run() -> Result<(), String> {
+fn run() -> Result<(), CliError> {
     let mut args: Vec<String> = std::env::args().skip(1).collect();
     let json_out = take_flag(&mut args, "--json");
     let help = take_flag(&mut args, "--help") || take_flag(&mut args, "-h");
@@ -111,19 +76,7 @@ fn run() -> Result<(), String> {
             print_warn(
                 "clear-cache will wipe plugin caches (including clipboard history) and rebuild the app index.",
             );
-            let confirmed = if yes {
-                true
-            } else {
-                eprint!("Proceed? [y/N]: ");
-                use std::io::Write as _;
-                let _ = std::io::stderr().flush();
-                let mut line = String::new();
-                std::io::stdin()
-                    .read_line(&mut line)
-                    .map_err(|e| format!("failed to read confirmation: {e}"))?;
-                let answer = line.trim();
-                answer == "y" || answer == "Y" || answer == "yes" || answer == "YES"
-            };
+            let confirmed = confirm_prompt("Proceed?", yes)?;
             if !confirmed {
                 print_info("clear-cache cancelled.");
                 let resp = json!({"ok": false, "cancelled": true});
@@ -160,19 +113,7 @@ fn run() -> Result<(), String> {
                         .get("payload")
                         .cloned()
                         .unwrap_or_else(|| json!({"id": id}));
-                    let confirmed = if yes {
-                        true
-                    } else {
-                        eprint!("{message} [y/N]: ");
-                        use std::io::Write as _;
-                        let _ = std::io::stderr().flush();
-                        let mut line = String::new();
-                        std::io::stdin()
-                            .read_line(&mut line)
-                            .map_err(|e| format!("failed to read confirmation: {e}"))?;
-                        let answer = line.trim();
-                        answer == "y" || answer == "Y" || answer == "yes" || answer == "YES"
-                    };
+                    let confirmed = confirm_prompt(message, yes)?;
                     if !confirmed {
                         print_info("run cancelled.");
                         print_response(&json!({"ok": false, "cancelled": true}), json_out);
@@ -192,10 +133,14 @@ fn run() -> Result<(), String> {
             ensure_ok_response(&resp)?;
         }
         [grp, sub, ..] if grp == "daemon" && sub == "run" => {
-            return Err("Usage: neoscope daemon run <plugin> <id>".to_string());
+            return Err(CliError::Usage(
+                "Usage: neoscope daemon run <plugin> <id>".to_string(),
+            ));
         }
         [grp, sub] if grp == "daemon" && sub == "run" => {
-            return Err("Usage: neoscope daemon run <plugin> <id>".to_string());
+            return Err(CliError::Usage(
+                "Usage: neoscope daemon run <plugin> <id>".to_string(),
+            ));
         }
         [grp] if grp == "daemon" => {
             print_daemon_help();
@@ -204,9 +149,9 @@ fn run() -> Result<(), String> {
             print_daemon_help();
         }
         [grp, sub, ..] if grp == "daemon" => {
-            return Err(format!(
+            return Err(CliError::Usage(format!(
                 "unknown daemon subcommand '{sub}'. Run `neoscope daemon --help` for usage."
-            ));
+            )));
         }
 
         // GUI commands (`neoscope gui <subcommand>`)
@@ -235,16 +180,37 @@ fn run() -> Result<(), String> {
             let schemes = load_theme_registry(&cfg);
             let names: Vec<String> = schemes.keys().cloned().collect();
             if json_out {
-                println!(
-                    "{}",
-                    serde_json::to_string(&json!({"ok": true, "colorschemes": names}))
-                        .unwrap_or_else(|_| "{}".to_string())
+                write_stdout_line(
+                    &serde_json::to_string(&json!({"ok": true, "colorschemes": names}))
+                        .unwrap_or_else(|_| "{}".to_string()),
                 );
             } else {
-                println!("colorschemes={}", names.len());
+                let styled = stdout_styled();
+                let mut table = new_table(&["Colorscheme", "Status"]);
+                let is_auto = cfg.is_auto_colorscheme();
+                table.add_row(vec![
+                    cyan("auto", styled),
+                    if is_auto {
+                        badge_success(styled)
+                    } else {
+                        dim("system/kdeglobals", styled)
+                    },
+                ]);
+                let active = cfg.active_colorscheme.to_lowercase();
                 for name in &names {
-                    println!("{name}");
+                    let status = if !is_auto && name == &active {
+                        badge_success(styled)
+                    } else {
+                        dim("-", styled)
+                    };
+                    table.add_row(vec![name.clone(), status]);
                 }
+                write_stdout_line(&format!(
+                    "\n  {} {}\n\n{}",
+                    bold("Colorschemes", styled),
+                    dim(&format!("({} available)", names.len()), styled),
+                    table
+                ));
             }
         }
         [grp, sub, name] if grp == "gui" && sub == "set-colorscheme" => {
@@ -257,10 +223,10 @@ fn run() -> Result<(), String> {
                 let key = trimmed.to_lowercase();
                 if !schemes.contains_key(&key) {
                     let names: Vec<String> = schemes.keys().cloned().collect();
-                    return Err(format!(
+                    return Err(CliError::Usage(format!(
                         "unknown colorscheme '{name}' (available: auto, {})",
                         names.join(", ")
-                    ));
+                    )));
                 }
                 key
             };
@@ -284,13 +250,13 @@ fn run() -> Result<(), String> {
             let cfg = Config::load();
             let schemes = load_theme_registry(&cfg);
             let names: Vec<String> = schemes.keys().cloned().collect();
-            let delta: i64 = delta
-                .parse()
-                .map_err(|_| format!("invalid cycle delta '{delta}' (expected integer)"))?;
+            let delta: i64 = delta.parse().map_err(|_| {
+                CliError::Usage(format!("invalid cycle delta '{delta}' (expected integer)"))
+            })?;
             cycle_and_print(&names, &schemes, delta, json_out)?;
         }
         [grp, sub, value] if grp == "gui" && sub == "exit-on-idle" => {
-            let enabled = parse_on_off(value, "exit-on-idle")?;
+            let enabled = parse_on_off(value, "exit-on-idle").map_err(CliError::Usage)?;
             save_user_change(|map| {
                 map.insert("exitGuiOnIdle".to_string(), Value::Bool(enabled));
             })?;
@@ -309,9 +275,9 @@ fn run() -> Result<(), String> {
             print_gui_help();
         }
         [grp, sub, ..] if grp == "gui" => {
-            return Err(format!(
+            return Err(CliError::Usage(format!(
                 "unknown gui subcommand '{sub}'. Run `neoscope gui --help` for usage."
-            ));
+            )));
         }
 
         // Plugin commands (`neoscope plugin <list|install>`)
@@ -339,31 +305,47 @@ fn run() -> Result<(), String> {
                     .iter()
                     .map(|t| json!({"name": t.name, "plugin": t.plugin_id}))
                     .collect();
-                println!(
-                    "{}",
-                    serde_json::to_string(
-                        &json!({"ok": true, "plugins": items, "theme_packs": themes})
+                write_stdout_line(
+                    &serde_json::to_string(
+                        &json!({"ok": true, "plugins": items, "theme_packs": themes}),
                     )
-                    .unwrap_or_else(|_| "{}".to_string())
+                    .unwrap_or_else(|_| "{}".to_string()),
                 );
             } else {
-                println!("plugins={}", plugins.len());
+                let styled = stdout_styled();
+                let max_dir = term_width().saturating_sub(62).max(16);
+                let mut table = new_table(&["ID", "Version", "Source", "Enabled", "Directory"]);
                 for p in &plugins {
-                    println!(
-                        "plugin: {} name={:?} version={} api={} source={} manifest_enabled={} exec={} dir={}",
-                        p.manifest.id,
-                        p.manifest.name,
-                        p.manifest.version,
-                        neoscope_core::plugins::PLUGIN_API,
-                        p.source.as_str(),
-                        p.manifest.enabled,
-                        p.manifest.exec.as_deref().unwrap_or("-"),
-                        p.dir.display()
-                    );
+                    let enabled_cell = if p.manifest.enabled {
+                        badge_success(styled)
+                    } else {
+                        dim("disabled", styled)
+                    };
+                    table.add_row(vec![
+                        cyan(&p.manifest.id, styled),
+                        p.manifest.version.clone(),
+                        dim(p.source.as_str(), styled),
+                        enabled_cell,
+                        dim(&truncate(&p.dir.display().to_string(), max_dir), styled),
+                    ]);
                 }
-                println!("theme_packs={}", theme_packs.len());
-                for t in &theme_packs {
-                    println!("theme: {} (plugin={})", t.name, t.plugin_id);
+                write_stdout_line(&format!(
+                    "\n  {} {}\n\n{}",
+                    bold("Plugins", styled),
+                    dim(&format!("({} discovered)", plugins.len()), styled),
+                    table
+                ));
+                if !theme_packs.is_empty() {
+                    let mut theme_table = new_table(&["Theme Pack", "Plugin"]);
+                    for t in &theme_packs {
+                        theme_table.add_row(vec![cyan(&t.name, styled), dim(&t.plugin_id, styled)]);
+                    }
+                    write_stdout_line(&format!(
+                        "\n  {} {}\n\n{}",
+                        bold("Theme Packs", styled),
+                        dim(&format!("({})", theme_packs.len()), styled),
+                        theme_table
+                    ));
                 }
             }
         }
@@ -371,9 +353,9 @@ fn run() -> Result<(), String> {
             plugin_install(src, yes, json_out)?;
         }
         [grp, sub] if grp == "plugin" && sub == "install" => {
-            return Err(
+            return Err(CliError::Usage(
                 "missing plugin source. Usage: neoscope plugin install <url-or-path>".to_string(),
-            );
+            ));
         }
         [grp] if grp == "plugin" => {
             print_plugin_help();
@@ -382,9 +364,9 @@ fn run() -> Result<(), String> {
             print_plugin_help();
         }
         [grp, sub, ..] if grp == "plugin" => {
-            return Err(format!(
+            return Err(CliError::Usage(format!(
                 "unknown plugin subcommand '{sub}'. Run `neoscope plugin --help` for usage."
-            ));
+            )));
         }
 
         // Maintenance
@@ -537,57 +519,10 @@ fn run() -> Result<(), String> {
             print_help();
         }
         _ => {
-            return Err(usage_error(&args));
+            return Err(CliError::Usage(usage_error(&args)));
         }
     }
     Ok(())
-}
-
-struct Spinner {
-    stop: std::sync::Arc<std::sync::atomic::AtomicBool>,
-    handle: Option<std::thread::JoinHandle<()>>,
-}
-
-impl Spinner {
-    fn start(message: &str, enabled: bool) -> Self {
-        let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
-        let handle = if enabled {
-            let stop2 = stop.clone();
-            let msg = message.to_string();
-            Some(std::thread::spawn(move || {
-                let frames = ["|", "/", "-", "\\"];
-                let mut i = 0usize;
-                while !stop2.load(std::sync::atomic::Ordering::Relaxed) {
-                    eprint!("\r{} {msg}", frames[i % frames.len()]);
-                    let _ = std::io::Write::flush(&mut std::io::stderr());
-                    std::thread::sleep(std::time::Duration::from_millis(120));
-                    i += 1;
-                }
-                eprint!("\r\x1b[2K");
-                let _ = std::io::Write::flush(&mut std::io::stderr());
-            }))
-        } else {
-            None
-        };
-        Self { stop, handle }
-    }
-
-    fn finish(&mut self) {
-        self.stop.store(true, std::sync::atomic::Ordering::Relaxed);
-        if let Some(h) = self.handle.take() {
-            let _ = h.join();
-        }
-    }
-}
-
-impl Drop for Spinner {
-    fn drop(&mut self) {
-        self.finish();
-    }
-}
-
-fn progress_enabled(json_out: bool) -> bool {
-    !json_out && std::io::stderr().is_terminal() && std::env::var_os("NO_COLOR").is_none()
 }
 
 fn upgrade_self(
@@ -596,9 +531,9 @@ fn upgrade_self(
     force: bool,
     check: bool,
     restart: bool,
-) -> Result<(), String> {
+) -> Result<(), CliError> {
     if check {
-        return report_daemon_status(json_out);
+        return report_daemon_status(json_out).map_err(Into::into);
     }
     let exe =
         std::env::current_exe().map_err(|e| format!("cannot determine current executable: {e}"))?;
@@ -783,12 +718,20 @@ fn upgrade_self_inner(
     repo: &str,
     api: &str,
     temp: &std::path::Path,
-) -> Result<(), String> {
-    let show_progress = progress_enabled(json_out);
+) -> Result<(), CliError> {
+    let mut stepper = Stepper::new(5, !json_out);
 
-    let mut sp = Spinner::start("Checking latest release...", show_progress);
-    let release_json = curl_get_to_string(api)?;
-    sp.finish();
+    let mut sp = stepper.next_step("Checking latest release...");
+    let release_json = match curl_get_to_string(api) {
+        Ok(s) => {
+            sp.finish_ok(Some("Checked latest release"));
+            s
+        }
+        Err(e) => {
+            sp.finish_err(Some("Failed to check latest release"));
+            return Err(e.into());
+        }
+    };
 
     let release: Value = serde_json::from_str(&release_json)
         .map_err(|e| format!("failed to parse release metadata: {e}"))?;
@@ -809,23 +752,27 @@ fn upgrade_self_inner(
         .or_else(|_| select_release_asset(&assets, &version, ".tar.gz.sha256"))?;
 
     if !json_out {
+        let styled = stderr_styled();
         eprintln!(
-            "Latest release: {}",
-            if tag.is_empty() { "(unknown)" } else { &tag }
+            "  {} {}",
+            dim("Latest release:", styled),
+            cyan(if tag.is_empty() { "(unknown)" } else { &tag }, styled)
         );
-        eprintln!("Asset: {tar_name}");
-        eprintln!("Install prefix: {}", prefix.display());
+        eprintln!("  {} {}", dim("Asset:", styled), tar_name);
+        eprintln!("  {} {}", dim("Install prefix:", styled), prefix.display());
         print_warn("This will replace Neoscope binaries and bundled data in the install prefix. User config/plugins are kept.");
     }
 
     if !yes {
         if json_out {
-            return Err("upgrade requires --yes when --json is set".to_string());
+            return Err(CliError::Usage(
+                "upgrade requires --yes when --json is set".to_string(),
+            ));
         }
         let confirmed = prompt_yes_no("Proceed with upgrade?", false)?;
         if !confirmed {
             print_info("upgrade cancelled.");
-            println!("cancelled");
+            write_stdout_line("cancelled");
             return Ok(());
         }
     }
@@ -833,19 +780,34 @@ fn upgrade_self_inner(
     let tar_path = temp.join(&tar_name);
     let sha_path = temp.join(format!("{tar_name}.sha256"));
 
-    let mut sp = Spinner::start("Downloading release asset...", show_progress);
-    curl_download(&tar_url, &tar_path)?;
-    curl_download(&sha_url, &sha_path)?;
-    sp.finish();
+    let mut sp = stepper.next_step("Downloading release asset...");
+    if let Err(e) =
+        curl_download(&tar_url, &tar_path).and_then(|()| curl_download(&sha_url, &sha_path))
+    {
+        sp.finish_err(Some("Download failed"));
+        return Err(e.into());
+    }
+    sp.finish_ok(Some("Downloaded release asset"));
 
-    let mut sp = Spinner::start("Verifying SHA-256 checksum...", show_progress);
-    verify_sha256(&tar_path, &sha_path)?;
-    sp.finish();
+    let mut sp = stepper.next_step("Verifying SHA-256 checksum...");
+    if let Err(e) = verify_sha256(&tar_path, &sha_path) {
+        sp.finish_err(Some("SHA-256 verification failed"));
+        return Err(e.into());
+    }
+    sp.finish_ok(Some("Verified SHA-256 checksum"));
 
-    let mut sp = Spinner::start("Extracting bundle...", show_progress);
-    extract_tar_gz(&tar_path, temp)?;
-    let root = find_extracted_bundle_root(temp)?;
-    sp.finish();
+    let mut sp = stepper.next_step("Extracting bundle...");
+    let root = match extract_tar_gz(&tar_path, temp).and_then(|()| find_extracted_bundle_root(temp))
+    {
+        Ok(r) => {
+            sp.finish_ok(Some("Extracted bundle"));
+            r
+        }
+        Err(e) => {
+            sp.finish_err(Some("Extraction failed"));
+            return Err(e.into());
+        }
+    };
 
     let daemon_was_running = daemon_running() || !find_daemon_pids().is_empty();
     if daemon_was_running {
@@ -856,20 +818,27 @@ fn upgrade_self_inner(
             prompt_yes_no("Stop the running daemon before upgrading?", true)?
         };
         if !stop_ok {
-            return Err(
+            return Err(CliError::Operational(
                 "upgrade needs to stop the running daemon; re-run and confirm, or stop it manually"
                     .to_string(),
-            );
+            ));
         }
-        let mut sp = Spinner::start("Stopping daemon...", show_progress);
+        let mut sp = Loader::start("Stopping daemon...", !json_out);
         let stop_res = stop_daemon(force);
-        sp.finish();
+        if stop_res.is_ok() {
+            sp.finish_ok(Some("Stopped daemon"));
+        } else {
+            sp.finish_err(Some("Failed to stop daemon"));
+        }
         stop_res?;
     }
 
-    let mut sp = Spinner::start("Installing bundle...", show_progress);
-    install_bundle_from_dir(&root, prefix)?;
-    sp.finish();
+    let mut sp = stepper.next_step("Installing bundle...");
+    if let Err(e) = install_bundle_from_dir(&root, prefix) {
+        sp.finish_err(Some("Install failed"));
+        return Err(e.into());
+    }
+    sp.finish_ok(Some("Installed bundle"));
 
     let restarted = if daemon_was_running || restart {
         restart_daemon(prefix)
@@ -878,9 +847,8 @@ fn upgrade_self_inner(
     };
 
     if json_out {
-        println!(
-            "{}",
-            serde_json::to_string(&json!({
+        write_stdout_line(
+            &serde_json::to_string(&json!({
                 "ok": true,
                 "repo": repo,
                 "tag": tag,
@@ -892,13 +860,17 @@ fn upgrade_self_inner(
                 "daemon_stopped": daemon_was_running,
                 "daemon_restarted": restarted,
             }))
-            .unwrap_or_else(|_| "{}".to_string())
+            .unwrap_or_else(|_| "{}".to_string()),
         );
     } else {
-        println!("Upgraded Neoscope {} in {}", tag, prefix.display());
-        println!("Kept user config/plugins in ~/.config/neoscope/.");
+        print_success(&format!(
+            "Upgraded Neoscope {} in {}",
+            tag,
+            prefix.display()
+        ));
+        print_info("Kept user config/plugins in ~/.config/neoscope/.");
         if restarted {
-            println!("Daemon restarted.");
+            print_success("Daemon restarted.");
         } else if daemon_was_running || restart {
             print_warn("daemon could not be restarted; start it manually");
         }
@@ -1223,7 +1195,7 @@ fn self_uninstall(
     remove_config: bool,
     remove_plugins: bool,
     remove_cache: bool,
-) -> Result<(), String> {
+) -> Result<(), CliError> {
     let exe =
         std::env::current_exe().map_err(|e| format!("cannot determine current executable: {e}"))?;
     let exe = std::fs::canonicalize(&exe).unwrap_or(exe);
@@ -1474,15 +1446,20 @@ fn remove_path(path: &std::path::Path) -> Result<(), String> {
     }
 }
 
-fn prompt_yes_no(question: &str, default_yes: bool) -> Result<bool, String> {
+fn prompt_yes_no(question: &str, default_yes: bool) -> Result<bool, CliError> {
+    if !std::io::stdin().is_terminal() {
+        return Err(CliError::Usage(format!(
+            "{question} requires interactive confirmation; pass --yes to confirm non-interactively"
+        )));
+    }
+    use std::io::{IsTerminal, Write as _};
     let suffix = if default_yes { "[Y/n]" } else { "[y/N]" };
-    eprint!("{question} {suffix}: ");
-    use std::io::Write as _;
+    eprint!("  {question} {suffix}: ");
     let _ = std::io::stderr().flush();
     let mut line = String::new();
     std::io::stdin()
         .read_line(&mut line)
-        .map_err(|e| format!("failed to read confirmation: {e}"))?;
+        .map_err(|e| CliError::Operational(format!("failed to read confirmation: {e}")))?;
     let answer = line.trim().to_lowercase();
     if answer.is_empty() {
         return Ok(default_yes);
@@ -1490,7 +1467,7 @@ fn prompt_yes_no(question: &str, default_yes: bool) -> Result<bool, String> {
     Ok(answer == "y" || answer == "yes")
 }
 
-fn plugin_install(src: &str, yes: bool, json_out: bool) -> Result<(), String> {
+fn plugin_install(src: &str, yes: bool, json_out: bool) -> Result<(), CliError> {
     let temp = tempfile_dir("neoscope-plugin-install")?;
     let result = plugin_install_inner(src, yes, json_out, &temp);
     let _ = std::fs::remove_dir_all(&temp);
@@ -1502,15 +1479,15 @@ fn plugin_install_inner(
     yes: bool,
     json_out: bool,
     temp: &std::path::Path,
-) -> Result<(), String> {
+) -> Result<(), CliError> {
     let (source_dir, source_label, _temp_guard) = resolve_plugin_source(src, temp)?;
 
     let manifest_path = source_dir.join("plugin.json");
     if !manifest_path.is_file() {
-        return Err(format!(
+        return Err(CliError::Operational(format!(
             "plugin source has no plugin.json: {}",
             source_dir.display()
-        ));
+        )));
     }
     let (id, name, version) = read_plugin_manifest_meta(&manifest_path)?;
     let target = neoscope_core::paths::user_plugins_dir().join(&id);
@@ -1519,23 +1496,11 @@ fn plugin_install_inner(
         "Plugins run with your full user rights. Only install plugins you trust (source: {}).",
         source_label
     ));
-    eprintln!("Plugin: {name} (id={id}, version={version})");
-    eprintln!("Source: {}", source_dir.display());
-    eprintln!("Target: {}", target.display());
+    eprintln!("  Plugin: {name} (id={id}, version={version})");
+    eprintln!("  Source: {}", source_dir.display());
+    eprintln!("  Target: {}", target.display());
 
-    let confirmed = if yes {
-        true
-    } else {
-        eprint!("Install this plugin? [y/N]: ");
-        use std::io::Write as _;
-        let _ = std::io::stderr().flush();
-        let mut line = String::new();
-        std::io::stdin()
-            .read_line(&mut line)
-            .map_err(|e| format!("failed to read confirmation: {e}"))?;
-        let answer = line.trim();
-        answer == "y" || answer == "Y" || answer == "yes" || answer == "YES"
-    };
+    let confirmed = confirm_prompt("Install this plugin?", yes)?;
 
     if !confirmed {
         print_info("plugin install cancelled.");
@@ -1574,7 +1539,9 @@ fn plugin_install_inner(
     // Basic sanity check after copy.
     if !staging.join("plugin.json").is_file() {
         let _ = std::fs::remove_dir_all(&staging);
-        return Err("installed copy is missing plugin.json".to_string());
+        return Err(CliError::Operational(
+            "installed copy is missing plugin.json".to_string(),
+        ));
     }
 
     let backup = target.with_extension("bak");
@@ -1593,10 +1560,10 @@ fn plugin_install_inner(
             let _ = std::fs::rename(&backup, &target);
         }
         let _ = std::fs::remove_dir_all(&staging);
-        return Err(format!(
+        return Err(CliError::Operational(format!(
             "cannot install plugin to {}: {e}",
             target.display()
-        ));
+        )));
     }
     if backup.exists() {
         let _ = std::fs::remove_dir_all(&backup);
@@ -1858,16 +1825,81 @@ fn send(req: &Value) -> Result<Value, String> {
     ipc::send_request(&neoscope_core::paths::socket_path(), req)
 }
 
-fn print_response(resp: &Value, _json_out: bool) {
-    use std::io::Write as _;
-    // IPC responses are JSON already; --json keeps machine output stable.
-    let line = serde_json::to_string(resp).unwrap_or_else(|_| "{}".to_string());
-    let mut out = std::io::stdout().lock();
-    if let Err(e) = writeln!(out, "{line}").and_then(|()| out.flush()) {
-        if e.kind() != std::io::ErrorKind::BrokenPipe {
-            eprintln!("error: failed to write stdout: {e}");
-        }
+fn print_response(resp: &Value, json_out: bool) {
+    if json_out {
+        let line = serde_json::to_string(resp).unwrap_or_else(|_| "{}".to_string());
+        write_stdout_line(&line);
+        return;
     }
+
+    let styled = stdout_styled();
+    if resp.get("ok").and_then(Value::as_bool) != Some(true) {
+        let err = resp
+            .get("error")
+            .and_then(Value::as_str)
+            .unwrap_or("request failed");
+        write_stdout_line(&format!("  {}: {err}", badge_danger(styled)));
+        return;
+    }
+
+    if let Some(results) = resp.get("results").and_then(Value::as_array) {
+        let max_sub = term_width().saturating_sub(54).max(16);
+        let mut table = new_table(&["Plugin", "Title", "Subtitle"]);
+        for item in results {
+            let plugin = item
+                .get("plugin")
+                .or_else(|| item.get("kind"))
+                .and_then(Value::as_str)
+                .unwrap_or("-");
+            let title = item.get("title").and_then(Value::as_str).unwrap_or("");
+            let subtitle = item.get("subtitle").and_then(Value::as_str).unwrap_or("");
+            table.add_row(vec![
+                cyan(plugin, styled),
+                truncate(title, 32),
+                dim(&truncate(subtitle, max_sub), styled),
+            ]);
+        }
+        write_stdout_line(&format!(
+            "\n  {} {}\n\n{}",
+            bold("Search Results", styled),
+            dim(&format!("({})", results.len()), styled),
+            table
+        ));
+        return;
+    }
+
+    if let Some(cleared) = resp.get("cleared").and_then(Value::as_array) {
+        let mut table = new_table(&["Plugin", "Status"]);
+        for entry in cleared {
+            let plugin = entry.get("plugin").and_then(Value::as_str).unwrap_or("-");
+            let ok = entry.get("ok").and_then(Value::as_bool) == Some(true);
+            let status = if ok {
+                badge_success(styled)
+            } else {
+                badge_danger(styled)
+            };
+            table.add_row(vec![cyan(plugin, styled), status]);
+        }
+        write_stdout_line(&format!("\n  {}\n\n{}", badge_success(styled), table));
+        return;
+    }
+
+    if let (Some(apps), Some(plugins)) = (
+        resp.get("apps").and_then(Value::as_u64),
+        resp.get("plugins").and_then(Value::as_u64),
+    ) {
+        let mut table = new_table(&["Key", "Value"]);
+        table.add_row(vec![dim("status", styled), badge_success(styled)]);
+        table.add_row(vec![dim("apps", styled), apps.to_string()]);
+        table.add_row(vec![dim("plugins", styled), plugins.to_string()]);
+        if let Some(visible) = resp.get("visible").and_then(Value::as_bool) {
+            table.add_row(vec![dim("visible", styled), visible.to_string()]);
+        }
+        write_stdout_line(&format!("\n{table}"));
+        return;
+    }
+
+    write_stdout_line(&format!("  {}", badge_success(styled)));
 }
 
 fn ensure_ok_response(resp: &Value) -> Result<(), String> {
@@ -1896,7 +1928,7 @@ fn ensure_ok_response(resp: &Value) -> Result<(), String> {
 
 fn usage_error(args: &[String]) -> String {
     let cmd = args.first().map(String::as_str).unwrap_or("");
-    let hint = dim("Run `neoscope --help` for usage.", color_enabled_stderr());
+    let hint = dim("Run `neoscope --help` for usage.", stderr_styled());
     if cmd.is_empty() {
         format!("missing command. {hint}")
     } else {
@@ -1907,100 +1939,22 @@ fn usage_error(args: &[String]) -> String {
 fn print_version(json_out: bool) {
     let version = env!("CARGO_PKG_VERSION");
     if json_out {
-        println!(
-            "{}",
-            serde_json::to_string(&json!({
+        write_stdout_line(
+            &serde_json::to_string(&json!({
                 "ok": true,
                 "name": neoscope_core::PROGRAM_NAME,
                 "version": version,
             }))
-            .unwrap_or_else(|_| "{}".to_string())
+            .unwrap_or_else(|_| "{}".to_string()),
         );
     } else {
-        println!("{} {version}", neoscope_core::PROGRAM_NAME);
+        let styled = stdout_styled();
+        write_stdout_line(&format!(
+            "  {} {}",
+            cyan(neoscope_core::PROGRAM_NAME, styled),
+            dim(version, styled)
+        ));
     }
-}
-
-fn print_help() {
-    println!(
-        "{} - keyboard-driven launcher/command palette",
-        neoscope_core::PROGRAM_NAME
-    );
-    println!();
-    println!("Usage:");
-    println!("  neoscope [--json] <command> [args]");
-    println!("  neoscope --help");
-    println!();
-    println!("Commands:");
-    println!("  daemon <subcommand>            Manage daemon (start, status, reload, clear-cache, search, run, launch-exec)");
-    println!("  gui <subcommand>               Control GUI & appearance (open, toggle, hide, flush, buffer-key,");
-    println!("                                   list-colorschemes, set-colorscheme, cycle-colorscheme, exit-on-idle)");
-    println!("  plugin <subcommand>            Manage plugins (list, install)");
-    println!("  upgrade                        Check latest release, verify SHA-256, install prebuilt bundle");
-    println!("  self-uninstall                 Remove installer-managed install (default: keep config/plugins)");
-    println!();
-    println!("Debug / manual:");
-    println!("  --list-apps                    List launchable desktop apps");
-    println!("  --search-apps <query> [limit]  Search desktop apps");
-    println!("  --launch-argv <file.desktop>   Show launch argv for desktop entry");
-    println!("  --launch <file.desktop>        Launch desktop entry");
-    println!("  --plugin-search <id> <query>   Run a plugin search manually");
-    println!();
-    println!("Options:");
-    println!("  --json                         Emit machine-readable JSON output");
-    println!("  --yes                          Auto-confirm prompts (e.g. clear-cache)");
-    println!(
-        "  --remove-config                self-uninstall: remove ~/.config/neoscope/config.json"
-    );
-    println!("  --remove-plugins               self-uninstall: remove ~/.config/neoscope/plugins/");
-    println!("  --remove-cache                 self-uninstall: remove ~/.cache/neoscope/");
-    println!("  --force                        upgrade: force-stop a running daemon");
-    println!("  --check                        upgrade: report daemon status only");
-    println!("  --restart                      upgrade: restart daemon after upgrade");
-    println!("  -V, --version                  Show version");
-    println!("  -h, --help                     Show this help");
-}
-
-fn print_daemon_help() {
-    println!("Usage: neoscope [--json] daemon <subcommand>");
-    println!();
-    println!("Subcommands:");
-    println!("  start                          Run the daemon (foreground)");
-    println!("  status                         Check daemon status");
-    println!("  reload                         Reload daemon config/plugins");
-    println!("  clear-cache [--yes]            Clear plugin caches (prompts unless --yes)");
-    println!("  search <query>                 Search via daemon");
-    println!("  run <plugin> <id> [--yes]      Run a plugin action by id (prompts if dangerous)");
-    println!("  launch-exec <exec>             Launch desktop exec string");
-}
-
-fn print_gui_help() {
-    println!("Usage: neoscope [--json] gui <subcommand>");
-    println!();
-    println!("Subcommands:");
-    println!("  open [text]                    Open launcher (optional seed text)");
-    println!("  toggle [text]                  Toggle launcher (optional seed text)");
-    println!("  hide                           Hide launcher");
-    println!("  flush                          Flush pending input buffer");
-    println!("  buffer-key <key>               Send one buffered key");
-    println!("  list-colorschemes              List available colorschemes");
-    println!(
-        "  set-colorscheme <name|auto>    Set active colorscheme (or 'auto' to follow system)"
-    );
-    println!("  cycle-colorscheme [delta]      Cycle colorscheme");
-    println!(
-        "  exit-on-idle on|off            Enable/disable exiting hidden GUI after idle timeout"
-    );
-}
-
-fn print_plugin_help() {
-    println!("Usage: neoscope [--json] plugin <subcommand>");
-    println!();
-    println!("Subcommands:");
-    println!("  list                           List discovered plugins and theme packs");
-    println!(
-        "  install <url-or-path>          Install plugin into ~/.config/neoscope/plugins/<id>/"
-    );
 }
 
 fn print_app_search(query: &str, limit: usize, json_out: bool) -> Result<(), String> {
@@ -2109,59 +2063,55 @@ fn print_summary(
     schemes: &std::collections::BTreeMap<String, neoscope_core::palette::Palette>,
 ) {
     let s = summary_json(cfg, schemes);
-    let color = color_enabled_stdout();
-    println!("{} (Rust rewrite)", neoscope_core::PROGRAM_NAME);
-    println!(
-        "config: activeColorscheme={} exitGuiOnIdle={} guiIdleTimeoutMs={} bufferTimeoutMs={} searchDebounceMs={} maxResults={} maxVisibleRows={} searchPosition={} plugins={} extraKeys={}",
-        cfg.active_colorscheme,
-        cfg.exit_gui_on_idle,
-        cfg.gui_idle_timeout_ms,
-        cfg.buffer_timeout_ms,
-        cfg.search_debounce_ms,
-        cfg.max_results,
-        cfg.max_visible_rows
-            .map_or_else(|| "none".to_string(), |n| n.to_string()),
-        cfg.search_position.as_str(),
-        cfg.plugins.len(),
-        cfg.extra.len(),
-    );
-    println!(
-        "{}",
-        dim(
-            &format!("plugin api {}", neoscope_plugin_sdk::API_VERSION),
-            color
-        )
-    );
+    let styled = stdout_styled();
+    let mut table = new_table(&["Setting", "Value"]);
+    table.add_row(vec![
+        dim("activeColorscheme", styled),
+        cyan(&cfg.active_colorscheme, styled),
+    ]);
+    table.add_row(vec![
+        dim("exitGuiOnIdle", styled),
+        format!("{} ({}ms)", cfg.exit_gui_on_idle, cfg.gui_idle_timeout_ms),
+    ]);
+    table.add_row(vec![
+        dim("searchPosition", styled),
+        cfg.search_position.as_str().to_string(),
+    ]);
+    table.add_row(vec![dim("maxResults", styled), cfg.max_results.to_string()]);
+    table.add_row(vec![dim("plugins", styled), cfg.plugins.len().to_string()]);
+    table.add_row(vec![
+        dim("apps", styled),
+        s["apps"].as_u64().unwrap_or(0).to_string(),
+    ]);
+
     let names = s["colorschemes"].as_array().cloned().unwrap_or_default();
     let names: Vec<String> = names
         .into_iter()
         .filter_map(|v| v.as_str().map(ToOwned::to_owned))
         .collect();
-    println!(
-        "{}",
-        dim(&format!("colorschemes=[{}]", names.join(",")), color)
-    );
     let p = &s["palette"];
-    println!(
-        "{}",
+    let pal_line = format!(
+        "palette={} bg={} surface={} fg={} accent={}",
+        p["name"].as_str().unwrap_or(""),
+        p["bg"].as_str().unwrap_or(""),
+        p["surface"].as_str().unwrap_or(""),
+        p["fg"].as_str().unwrap_or(""),
+        p["accent"].as_str().unwrap_or(""),
+    );
+    write_stdout_line(&format!(
+        "\n  {} {}\n\n{}\n\n  {}\n  {}\n",
+        cyan(neoscope_core::PROGRAM_NAME, styled),
+        dim(&format!("v{}", env!("CARGO_PKG_VERSION")), styled),
+        table,
         dim(
-            &format!(
-                "palette: name={} bg={} surface={} fg={} muted={} accent={} border={}",
-                p["name"].as_str().unwrap_or(""),
-                p["bg"].as_str().unwrap_or(""),
-                p["surface"].as_str().unwrap_or(""),
-                p["fg"].as_str().unwrap_or(""),
-                p["muted"].as_str().unwrap_or(""),
-                p["accent"].as_str().unwrap_or(""),
-                p["border"].as_str().unwrap_or(""),
+            &truncate(
+                &format!("colorschemes: {}", names.join(", ")),
+                term_width().saturating_sub(4)
             ),
-            color
-        )
-    );
-    println!(
-        "{}",
-        dim(&format!("apps={}", s["apps"].as_u64().unwrap_or(0)), color)
-    );
+            styled
+        ),
+        dim(&truncate(&pal_line, term_width().saturating_sub(4)), styled),
+    ));
 }
 
 fn parse_on_off(value: &str, command_name: &str) -> Result<bool, String> {
