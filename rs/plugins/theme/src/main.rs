@@ -9,7 +9,6 @@ use serde_json::{json, Value};
 
 #[derive(Clone, Debug)]
 struct Config {
-    follow_system: bool,
     active_colorscheme: String,
     plugins: BTreeMap<String, Value>,
 }
@@ -17,14 +16,17 @@ struct Config {
 impl Default for Config {
     fn default() -> Self {
         Self {
-            follow_system: true,
-            active_colorscheme: "tokyonight".to_string(),
+            active_colorscheme: "auto".to_string(),
             plugins: BTreeMap::new(),
         }
     }
 }
 
 impl Config {
+    fn is_auto(&self) -> bool {
+        self.active_colorscheme.eq_ignore_ascii_case("auto")
+    }
+
     fn load() -> Self {
         let mut cfg = Self::default();
         let Ok(text) = std::fs::read_to_string(config_path()) else {
@@ -33,9 +35,6 @@ impl Config {
         let Ok(Value::Object(map)) = serde_json::from_str::<Value>(&text) else {
             return cfg;
         };
-        if let Some(v) = map.get("followSystem").and_then(Value::as_bool) {
-            cfg.follow_system = v;
-        }
         if let Some(s) = map.get("activeColorscheme").and_then(Value::as_str) {
             if !s.trim().is_empty() {
                 cfg.active_colorscheme = s.trim().to_string();
@@ -214,7 +213,7 @@ fn search(query: &str, options: &Value, state: &mut State) -> Vec<Value> {
 
     let cache = state.refresh();
     let active = cache.config.active_colorscheme.to_lowercase();
-    let follow = cache.config.follow_system;
+    let follow = cache.config.is_auto();
 
     let mut results: Vec<Value> = Vec::new();
 
@@ -299,7 +298,7 @@ fn activate(payload: &Value, options: &Value, state: &mut State) -> Value {
         "follow-system" => json!({
             "ok": true,
             "action": "follow-system",
-            "effects": [Effect::follow_system()],
+            "effects": [Effect::auto_theme()],
         }),
         "set-colorscheme" => {
             let name = payload

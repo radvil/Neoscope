@@ -71,7 +71,7 @@ fn run() -> Result<(), String> {
     let upgrade_check = take_flag(&mut args, "--check");
     let upgrade_restart = take_flag(&mut args, "--restart");
 
-    if help {
+    if help && args.is_empty() {
         print_help();
         return Ok(());
     }
@@ -81,47 +81,33 @@ fn run() -> Result<(), String> {
     }
 
     match args.as_slice() {
-        // Daemon / IPC
-        [cmd] if cmd == "daemon" => {
+        // Group help
+        [grp] if help && grp == "daemon" => {
+            print_daemon_help();
+        }
+        [grp] if help && grp == "gui" => {
+            print_gui_help();
+        }
+        [grp] if help && grp == "plugin" => {
+            print_plugin_help();
+        }
+        _ if help => {
+            print_help();
+        }
+
+        // Daemon commands (`neoscope daemon <subcommand>`)
+        [grp, sub] if grp == "daemon" && sub == "start" => {
             ipc::serve(&neoscope_core::paths::socket_path())?;
         }
-        [cmd] if cmd == "ping" => {
+        [grp, sub] if grp == "daemon" && sub == "status" => {
             let resp = send(&json!({"cmd":"ping"}))?;
             print_response(&resp, json_out);
         }
-        [cmd] if cmd == "hide" => {
-            let resp = send(&json!({"cmd":"hide"}))?;
-            print_response(&resp, json_out);
-        }
-        [cmd] if cmd == "open" || cmd == "toggle" => {
-            let resp = send(&json!({"cmd": cmd}))?;
-            print_response(&resp, json_out);
-        }
-        [cmd, seed] if cmd == "open" || cmd == "toggle" => {
-            let resp = send(&json!({"cmd": cmd, "seed": seed}))?;
-            print_response(&resp, json_out);
-        }
-        [cmd] if cmd == "flush" => {
-            let resp = send(&json!({"cmd":"flush"}))?;
-            print_response(&resp, json_out);
-        }
-        [cmd, key] if cmd == "buffer-key" => {
-            let resp = send(&json!({"cmd":"buffer_key","key": key}))?;
-            print_response(&resp, json_out);
-        }
-        [cmd, query] if cmd == "search" => {
-            let resp = send(&json!({"cmd":"search","query": query}))?;
-            print_response(&resp, json_out);
-        }
-        [cmd, exec] if cmd == "launch-exec" => {
-            let resp = send(&json!({"cmd":"launch","exec": exec}))?;
-            print_response(&resp, json_out);
-        }
-        [cmd] if cmd == "reload" => {
+        [grp, sub] if grp == "daemon" && sub == "reload" => {
             let resp = send(&json!({"cmd":"reload_config"}))?;
             print_response(&resp, json_out);
         }
-        [cmd] if cmd == "clear-cache" => {
+        [grp, sub] if grp == "daemon" && sub == "clear-cache" => {
             print_warn(
                 "clear-cache will wipe plugin caches (including clipboard history) and rebuild the app index.",
             );
@@ -150,7 +136,15 @@ fn run() -> Result<(), String> {
             };
             print_response(&resp, json_out);
         }
-        [cmd, plugin, id] if cmd == "run" => {
+        [grp, sub, query] if grp == "daemon" && sub == "search" => {
+            let resp = send(&json!({"cmd":"search","query": query}))?;
+            print_response(&resp, json_out);
+        }
+        [grp, sub, exec] if grp == "daemon" && sub == "launch-exec" => {
+            let resp = send(&json!({"cmd":"launch","exec": exec}))?;
+            print_response(&resp, json_out);
+        }
+        [grp, sub, plugin, id] if grp == "daemon" && sub == "run" => {
             let resp = send(&json!({
                 "cmd": "activate",
                 "plugin": plugin,
@@ -197,44 +191,46 @@ fn run() -> Result<(), String> {
             print_response(&resp, json_out);
             ensure_ok_response(&resp)?;
         }
-        [cmd, ..] if cmd == "run" => {
-            return Err("Usage: neoscope run <plugin> <id>".to_string());
+        [grp, sub, ..] if grp == "daemon" && sub == "run" => {
+            return Err("Usage: neoscope daemon run <plugin> <id>".to_string());
         }
-        [cmd] if cmd == "run" => {
-            return Err("Usage: neoscope run <plugin> <id>".to_string());
+        [grp, sub] if grp == "daemon" && sub == "run" => {
+            return Err("Usage: neoscope daemon run <plugin> <id>".to_string());
         }
-
-        [cmd, sub, src] if cmd == "plugin" && sub == "install" => {
-            plugin_install(src, yes, json_out)?;
+        [grp] if grp == "daemon" => {
+            print_daemon_help();
         }
-        [cmd, sub] if cmd == "plugin" => {
-            if sub == "install" {
-                return Err(
-                    "missing plugin source. Usage: neoscope plugin install <url-or-path>"
-                        .to_string(),
-                );
-            }
+        [grp, sub] if grp == "daemon" && sub == "help" => {
+            print_daemon_help();
+        }
+        [grp, sub, ..] if grp == "daemon" => {
             return Err(format!(
-                "unknown plugin subcommand '{sub}'. Run `neoscope --help` for usage."
+                "unknown daemon subcommand '{sub}'. Run `neoscope daemon --help` for usage."
             ));
         }
-        [cmd] if cmd == "plugin" => {
-            return Err(
-                "missing plugin subcommand. Usage: neoscope plugin install <url-or-path>"
-                    .to_string(),
-            );
-        }
 
-        [cmd] if cmd == "self-uninstall" => {
-            self_uninstall(json_out, yes, remove_config, remove_plugins, remove_cache)?;
+        // GUI commands (`neoscope gui <subcommand>`)
+        [grp, sub] if grp == "gui" && (sub == "open" || sub == "toggle") => {
+            let resp = send(&json!({"cmd": sub}))?;
+            print_response(&resp, json_out);
         }
-
-        [cmd] if cmd == "upgrade" => {
-            upgrade_self(json_out, yes, upgrade_force, upgrade_check, upgrade_restart)?;
+        [grp, sub, seed] if grp == "gui" && (sub == "open" || sub == "toggle") => {
+            let resp = send(&json!({"cmd": sub, "seed": seed}))?;
+            print_response(&resp, json_out);
         }
-
-        // Colorschemes / plugins
-        [cmd] if cmd == "list-colorschemes" => {
+        [grp, sub] if grp == "gui" && sub == "hide" => {
+            let resp = send(&json!({"cmd":"hide"}))?;
+            print_response(&resp, json_out);
+        }
+        [grp, sub] if grp == "gui" && sub == "flush" => {
+            let resp = send(&json!({"cmd":"flush"}))?;
+            print_response(&resp, json_out);
+        }
+        [grp, sub, key] if grp == "gui" && sub == "buffer-key" => {
+            let resp = send(&json!({"cmd":"buffer_key","key": key}))?;
+            print_response(&resp, json_out);
+        }
+        [grp, sub] if grp == "gui" && sub == "list-colorschemes" => {
             let cfg = Config::load();
             let schemes = load_theme_registry(&cfg);
             let names: Vec<String> = schemes.keys().cloned().collect();
@@ -251,20 +247,25 @@ fn run() -> Result<(), String> {
                 }
             }
         }
-        [cmd, name] if cmd == "set-colorscheme" || cmd == "--set-colorscheme" => {
+        [grp, sub, name] if grp == "gui" && sub == "set-colorscheme" => {
             let cfg = Config::load();
             let schemes = load_theme_registry(&cfg);
-            let key = name.to_lowercase();
-            if !schemes.contains_key(&key) {
-                let names: Vec<String> = schemes.keys().cloned().collect();
-                return Err(format!(
-                    "unknown colorscheme '{name}' (available: {})",
-                    names.join(", ")
-                ));
-            }
+            let trimmed = name.trim();
+            let value = if trimmed.eq_ignore_ascii_case("auto") {
+                "auto".to_string()
+            } else {
+                let key = trimmed.to_lowercase();
+                if !schemes.contains_key(&key) {
+                    let names: Vec<String> = schemes.keys().cloned().collect();
+                    return Err(format!(
+                        "unknown colorscheme '{name}' (available: auto, {})",
+                        names.join(", ")
+                    ));
+                }
+                key
+            };
             save_user_change(|map| {
-                map.insert("followSystem".to_string(), Value::Bool(false));
-                map.insert("activeColorscheme".to_string(), Value::String(key.clone()));
+                map.insert("activeColorscheme".to_string(), Value::String(value));
             })?;
             let cfg = Config::load();
             if json_out {
@@ -273,20 +274,22 @@ fn run() -> Result<(), String> {
                 print_summary(&cfg, &schemes);
             }
         }
-        [cmd, value] if cmd == "follow-system" => {
-            let enabled = parse_on_off(value, "follow-system")?;
-            save_user_change(|map| {
-                map.insert("followSystem".to_string(), Value::Bool(enabled));
-            })?;
+        [grp, sub] if grp == "gui" && sub == "cycle-colorscheme" => {
             let cfg = Config::load();
             let schemes = load_theme_registry(&cfg);
-            if json_out {
-                print_summary_json(&cfg, &schemes);
-            } else {
-                print_summary(&cfg, &schemes);
-            }
+            let names: Vec<String> = schemes.keys().cloned().collect();
+            cycle_and_print(&names, &schemes, 1, json_out)?;
         }
-        [cmd, value] if cmd == "exit-on-idle" => {
+        [grp, sub, delta] if grp == "gui" && sub == "cycle-colorscheme" => {
+            let cfg = Config::load();
+            let schemes = load_theme_registry(&cfg);
+            let names: Vec<String> = schemes.keys().cloned().collect();
+            let delta: i64 = delta
+                .parse()
+                .map_err(|_| format!("invalid cycle delta '{delta}' (expected integer)"))?;
+            cycle_and_print(&names, &schemes, delta, json_out)?;
+        }
+        [grp, sub, value] if grp == "gui" && sub == "exit-on-idle" => {
             let enabled = parse_on_off(value, "exit-on-idle")?;
             save_user_change(|map| {
                 map.insert("exitGuiOnIdle".to_string(), Value::Bool(enabled));
@@ -299,7 +302,20 @@ fn run() -> Result<(), String> {
                 print_summary(&cfg, &schemes);
             }
         }
-        [cmd] if cmd == "plugins" || cmd == "--list-plugins" => {
+        [grp] if grp == "gui" => {
+            print_gui_help();
+        }
+        [grp, sub] if grp == "gui" && sub == "help" => {
+            print_gui_help();
+        }
+        [grp, sub, ..] if grp == "gui" => {
+            return Err(format!(
+                "unknown gui subcommand '{sub}'. Run `neoscope gui --help` for usage."
+            ));
+        }
+
+        // Plugin commands (`neoscope plugin <list|install>`)
+        [grp, sub] if grp == "plugin" && sub == "list" => {
             let cfg = Config::load();
             let plugins = neoscope_core::plugins::discover_plugins(&cfg);
             let theme_packs = neoscope_core::plugins::discover_theme_packs_from_plugins(&plugins);
@@ -350,6 +366,33 @@ fn run() -> Result<(), String> {
                     println!("theme: {} (plugin={})", t.name, t.plugin_id);
                 }
             }
+        }
+        [grp, sub, src] if grp == "plugin" && sub == "install" => {
+            plugin_install(src, yes, json_out)?;
+        }
+        [grp, sub] if grp == "plugin" && sub == "install" => {
+            return Err(
+                "missing plugin source. Usage: neoscope plugin install <url-or-path>".to_string(),
+            );
+        }
+        [grp] if grp == "plugin" => {
+            print_plugin_help();
+        }
+        [grp, sub] if grp == "plugin" && sub == "help" => {
+            print_plugin_help();
+        }
+        [grp, sub, ..] if grp == "plugin" => {
+            return Err(format!(
+                "unknown plugin subcommand '{sub}'. Run `neoscope plugin --help` for usage."
+            ));
+        }
+
+        // Maintenance
+        [cmd] if cmd == "self-uninstall" => {
+            self_uninstall(json_out, yes, remove_config, remove_plugins, remove_cache)?;
+        }
+        [cmd] if cmd == "upgrade" => {
+            upgrade_self(json_out, yes, upgrade_force, upgrade_check, upgrade_restart)?;
         }
 
         // Manual/debug commands
@@ -479,7 +522,7 @@ fn run() -> Result<(), String> {
             }
         }
 
-        // Summary / cycle
+        // Summary
         [] => {
             let cfg = Config::load();
             let schemes = load_builtin_themes(&neoscope_core::paths::schemes_dir());
@@ -488,21 +531,6 @@ fn run() -> Result<(), String> {
             } else {
                 print_summary(&cfg, &schemes);
             }
-        }
-        [cmd] if cmd == "--cycle-colorscheme" || cmd == "cycle-colorscheme" => {
-            let cfg = Config::load();
-            let schemes = load_theme_registry(&cfg);
-            let names: Vec<String> = schemes.keys().cloned().collect();
-            cycle_and_print(&names, &schemes, 1, json_out)?;
-        }
-        [cmd, delta] if cmd == "--cycle-colorscheme" || cmd == "cycle-colorscheme" => {
-            let cfg = Config::load();
-            let schemes = load_theme_registry(&cfg);
-            let names: Vec<String> = schemes.keys().cloned().collect();
-            let delta: i64 = delta
-                .parse()
-                .map_err(|_| format!("invalid cycle delta '{delta}' (expected integer)"))?;
-            cycle_and_print(&names, &schemes, delta, json_out)?;
         }
 
         [cmd] if cmd == "help" => {
@@ -1904,31 +1932,12 @@ fn print_help() {
     println!("  neoscope --help");
     println!();
     println!("Commands:");
-    println!("  daemon                         Run the daemon (foreground)");
-    println!("  ping                           Check daemon status");
-    println!("  open [text]                    Open launcher (optional seed text)");
-    println!("  toggle [text]                  Toggle launcher (optional seed text)");
-    println!("  hide                           Hide launcher");
-    println!("  flush                          Flush pending input buffer");
-    println!("  buffer-key <key>               Send one buffered key");
-    println!("  search <query>                 Search via daemon");
-    println!("  launch-exec <exec>             Launch desktop exec string");
-    println!("  reload                         Reload daemon config/plugins");
-    println!("  clear-cache [--yes]            Clear plugin caches (prompts unless --yes)");
-    println!("  run <plugin> <id> [--yes]      Run a plugin action by id (prompts if dangerous)");
-    println!("  list-colorschemes              List available colorschemes");
-    println!("  set-colorscheme <name>         Set active colorscheme");
-    println!("  follow-system on|off           Enable/disable system colorscheme follow");
-    println!(
-        "  exit-on-idle on|off            Enable/disable exiting hidden GUI after idle timeout"
-    );
-    println!("  cycle-colorscheme [delta]      Cycle colorscheme");
-    println!("  plugins                        List discovered plugins and theme packs");
-    println!(
-        "  plugin install <url-or-path>   Install plugin into ~/.config/neoscope/plugins/<id>/"
-    );
-    println!("  self-uninstall                 Remove installer-managed install (default: keep config/plugins)");
+    println!("  daemon <subcommand>            Manage daemon (start, status, reload, clear-cache, search, run, launch-exec)");
+    println!("  gui <subcommand>               Control GUI & appearance (open, toggle, hide, flush, buffer-key,");
+    println!("                                   list-colorschemes, set-colorscheme, cycle-colorscheme, exit-on-idle)");
+    println!("  plugin <subcommand>            Manage plugins (list, install)");
     println!("  upgrade                        Check latest release, verify SHA-256, install prebuilt bundle");
+    println!("  self-uninstall                 Remove installer-managed install (default: keep config/plugins)");
     println!();
     println!("Debug / manual:");
     println!("  --list-apps                    List launchable desktop apps");
@@ -1950,6 +1959,48 @@ fn print_help() {
     println!("  --restart                      upgrade: restart daemon after upgrade");
     println!("  -V, --version                  Show version");
     println!("  -h, --help                     Show this help");
+}
+
+fn print_daemon_help() {
+    println!("Usage: neoscope [--json] daemon <subcommand>");
+    println!();
+    println!("Subcommands:");
+    println!("  start                          Run the daemon (foreground)");
+    println!("  status                         Check daemon status");
+    println!("  reload                         Reload daemon config/plugins");
+    println!("  clear-cache [--yes]            Clear plugin caches (prompts unless --yes)");
+    println!("  search <query>                 Search via daemon");
+    println!("  run <plugin> <id> [--yes]      Run a plugin action by id (prompts if dangerous)");
+    println!("  launch-exec <exec>             Launch desktop exec string");
+}
+
+fn print_gui_help() {
+    println!("Usage: neoscope [--json] gui <subcommand>");
+    println!();
+    println!("Subcommands:");
+    println!("  open [text]                    Open launcher (optional seed text)");
+    println!("  toggle [text]                  Toggle launcher (optional seed text)");
+    println!("  hide                           Hide launcher");
+    println!("  flush                          Flush pending input buffer");
+    println!("  buffer-key <key>               Send one buffered key");
+    println!("  list-colorschemes              List available colorschemes");
+    println!(
+        "  set-colorscheme <name|auto>    Set active colorscheme (or 'auto' to follow system)"
+    );
+    println!("  cycle-colorscheme [delta]      Cycle colorscheme");
+    println!(
+        "  exit-on-idle on|off            Enable/disable exiting hidden GUI after idle timeout"
+    );
+}
+
+fn print_plugin_help() {
+    println!("Usage: neoscope [--json] plugin <subcommand>");
+    println!();
+    println!("Subcommands:");
+    println!("  list                           List discovered plugins and theme packs");
+    println!(
+        "  install <url-or-path>          Install plugin into ~/.config/neoscope/plugins/<id>/"
+    );
 }
 
 fn print_app_search(query: &str, limit: usize, json_out: bool) -> Result<(), String> {
@@ -1984,7 +2035,6 @@ fn cycle_and_print(
     let next = cycle_colorscheme(names, &cfg.active_colorscheme, delta)
         .ok_or_else(|| "no colorschemes available to cycle".to_string())?;
     save_user_change(|map| {
-        map.insert("followSystem".to_string(), Value::Bool(false));
         map.insert("activeColorscheme".to_string(), Value::String(next));
     })?;
     let cfg = Config::load();
@@ -2018,8 +2068,9 @@ fn summary_json(
         "ok": true,
         "name": neoscope_core::PROGRAM_NAME,
         "config": {
-            "followSystem": cfg.follow_system,
             "activeColorscheme": cfg.active_colorscheme,
+            "exitGuiOnIdle": cfg.exit_gui_on_idle,
+            "guiIdleTimeoutMs": cfg.gui_idle_timeout_ms,
             "bufferTimeoutMs": cfg.buffer_timeout_ms,
             "searchDebounceMs": cfg.search_debounce_ms,
             "maxResults": cfg.max_results,
@@ -2061,9 +2112,10 @@ fn print_summary(
     let color = color_enabled_stdout();
     println!("{} (Rust rewrite)", neoscope_core::PROGRAM_NAME);
     println!(
-        "config: followSystem={} activeColorscheme={} bufferTimeoutMs={} searchDebounceMs={} maxResults={} maxVisibleRows={} searchPosition={} plugins={} extraKeys={}",
-        cfg.follow_system,
+        "config: activeColorscheme={} exitGuiOnIdle={} guiIdleTimeoutMs={} bufferTimeoutMs={} searchDebounceMs={} maxResults={} maxVisibleRows={} searchPosition={} plugins={} extraKeys={}",
         cfg.active_colorscheme,
+        cfg.exit_gui_on_idle,
+        cfg.gui_idle_timeout_ms,
         cfg.buffer_timeout_ms,
         cfg.search_debounce_ms,
         cfg.max_results,
@@ -2126,7 +2178,7 @@ const SYSTEMD_SERVICE_TEMPLATE: &str =
     include_str!("../../../../assets/systemd/user/neoscope.service");
 
 fn render_systemd_user_service(bin_dir: &std::path::Path) -> String {
-    let exec_line = format!("ExecStart={}/neoscope daemon", bin_dir.display());
+    let exec_line = format!("ExecStart={}/neoscope daemon start", bin_dir.display());
     let mut out = String::new();
     for line in SYSTEMD_SERVICE_TEMPLATE.lines() {
         if line.starts_with("ExecStart=") {
@@ -2159,7 +2211,7 @@ mod tests {
         assert!(!SYSTEMD_SERVICE_TEMPLATE.contains("WantedBy=default.target"));
 
         let rendered = render_systemd_user_service(std::path::Path::new("/usr/bin"));
-        assert!(rendered.contains("ExecStart=/usr/bin/neoscope daemon\n"));
+        assert!(rendered.contains("ExecStart=/usr/bin/neoscope daemon start\n"));
         assert_eq!(
             normalize_unit_without_exec_start(&rendered),
             normalize_unit_without_exec_start(SYSTEMD_SERVICE_TEMPLATE)

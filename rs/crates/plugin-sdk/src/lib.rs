@@ -90,32 +90,24 @@ pub struct ConfirmPrompt {
 pub enum Effect {
     /// Clear plugin caches and reload desktop applications.
     ClearCache,
-    /// Persist and apply the named colorscheme (`followSystem = false`),
-    /// or re-enable `followSystem = true`.
+    /// Persist and apply the named colorscheme (or `"auto"` to follow the
+    /// system/KDE palette).
     SetTheme {
-        /// Colorscheme identifier (e.g. `"lovi-sophia"`).
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        name: Option<String>,
-        /// When `Some(true)`, enable `followSystem = true` instead of setting a scheme.
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        follow_system: Option<bool>,
+        /// Colorscheme identifier (e.g. `"lovi-sophia"`, or `"auto"`).
+        name: String,
     },
 }
 
 impl Effect {
     /// Construct a `set_theme` effect for a named colorscheme.
     pub fn set_theme(name: impl Into<String>) -> Self {
-        Self::SetTheme {
-            name: Some(name.into()),
-            follow_system: None,
-        }
+        Self::SetTheme { name: name.into() }
     }
 
-    /// Construct a `set_theme` effect that enables `followSystem = true`.
-    pub fn follow_system() -> Self {
+    /// Construct a `set_theme` effect that sets `activeColorscheme = "auto"`.
+    pub fn auto_theme() -> Self {
         Self::SetTheme {
-            name: None,
-            follow_system: Some(true),
+            name: "auto".to_string(),
         }
     }
 }
@@ -295,7 +287,7 @@ mod tests {
         let reply = ActivateReply::effects(vec![
             Effect::ClearCache,
             Effect::set_theme("lovi-sophia"),
-            Effect::follow_system(),
+            Effect::auto_theme(),
         ]);
         let val = reply.clone().into_value();
         assert_eq!(
@@ -304,7 +296,7 @@ mod tests {
                 "effects": [
                     {"type": "clear_cache"},
                     {"type": "set_theme", "name": "lovi-sophia"},
-                    {"type": "set_theme", "follow_system": true}
+                    {"type": "set_theme", "name": "auto"}
                 ]
             })
         );

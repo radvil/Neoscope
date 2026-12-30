@@ -35,7 +35,7 @@ override_dh_auto_install:
 
 	# systemd user service (packaged path)
 	install -Dpm 0644 assets/systemd/user/neoscope.service debian/neoscope/usr/lib/systemd/user/neoscope.service
-	sed -i 's|ExecStart=%h/.local/bin/neoscope daemon|ExecStart=/usr/bin/neoscope daemon|' debian/neoscope/usr/lib/systemd/user/neoscope.service
+	sed -i 's|^ExecStart=.*|ExecStart=/usr/bin/neoscope daemon start|' debian/neoscope/usr/lib/systemd/user/neoscope.service
 
 override_dh_auto_test:
 	# no tests in package build (project policy)

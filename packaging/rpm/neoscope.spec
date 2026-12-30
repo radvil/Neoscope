@@ -62,7 +62,7 @@ done
 
 # systemd user service (packaged path)
 install -Dpm 0644 assets/systemd/user/neoscope.service %{buildroot}%{_userunitdir}/neoscope.service
-sed -i 's|^ExecStart=.*|ExecStart=/usr/bin/neoscope daemon|' %{buildroot}%{_userunitdir}/neoscope.service
+sed -i 's|^ExecStart=.*|ExecStart=/usr/bin/neoscope daemon start|' %{buildroot}%{_userunitdir}/neoscope.service
 
 %post
 %systemd_user_post neoscope.service

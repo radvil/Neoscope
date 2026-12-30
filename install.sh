@@ -109,7 +109,7 @@ exec "$PREFIX/lib/neoscope/neoscope-gui" "$@"
 WRAP
   chmod +x "$BIN_DIR/neoscope-gui"
 
-  sed "s|^ExecStart=.*|ExecStart=$BIN_DIR/neoscope daemon|" \
+  sed "s|^ExecStart=.*|ExecStart=$BIN_DIR/neoscope daemon start|" \
     "$SRC/share/neoscope/systemd/user/neoscope.service" \
     > "$SYSTEMD_USER_DIR/neoscope.service"
   chmod 0644 "$SYSTEMD_USER_DIR/neoscope.service"
@@ -202,11 +202,11 @@ if command -v systemctl >/dev/null 2>&1 && systemctl --user is-enabled --quiet n
   echo "    systemd user service is enabled; starting via systemctl"
   systemctl --user start neoscope.service >/dev/null 2>&1 || true
 else
-  if "$BIN_DIR/neoscope" daemon >/dev/null 2>&1 & then
+  if "$BIN_DIR/neoscope" daemon start >/dev/null 2>&1 & then
     disown || true
     echo "    daemon started"
   else
-    echo "    could not auto-start daemon (you can run: neoscope daemon)"
+    echo "    could not auto-start daemon (you can run: neoscope daemon start)"
   fi
 fi
 
