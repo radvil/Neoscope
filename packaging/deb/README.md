@@ -51,6 +51,13 @@ systemctl --user enable --now neoscope.service
 neoscope-gui
 ```
 
+When upgrading an existing installation where `neoscope.service` is already enabled:
+
+```bash
+systemctl --user daemon-reload
+systemctl --user reenable neoscope.service
+```
+
 ## Notes
 
 - Packaging is source-first/minimal (no vendored crate tarball). Build machine needs network access for Cargo dependencies unless crates are vendored/configured.

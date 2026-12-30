@@ -1,5 +1,5 @@
 import QtQuick
-import QtQuick.Controls
+import QtQuick.Controls.Basic
 import QtQuick.Layouts
 
 // The search pill: leading icon (default glyph or plugin search-bar icon),
@@ -82,8 +82,8 @@ Item {
             spacing: Math.round(20 * Theme.uiScale)
 
             Item {
-                width: Math.round(56 * Theme.uiScale)
-                height: Math.round(56 * Theme.uiScale)
+                Layout.preferredWidth: Math.round(56 * Theme.uiScale)
+                Layout.preferredHeight: Math.round(56 * Theme.uiScale)
 
                 Text {
                     anchors.centerIn: parent
@@ -106,6 +106,8 @@ Item {
                     anchors.centerIn: parent
                     width: Math.round(44 * Theme.uiScale)
                     height: Math.round(44 * Theme.uiScale)
+                    sourceSize.width: Math.round(44 * Theme.uiScale)
+                    sourceSize.height: Math.round(44 * Theme.uiScale)
                     source: root.searchBarIcon !== ""
                         ? "image://theme/" + encodeURIComponent(root.searchBarIcon) : ""
                     asynchronous: true
@@ -140,8 +142,8 @@ Item {
             Rectangle {
                 opacity: queryInput.text.length > 0 ? 1 : 0
                 visible: opacity > 0
-                width: Math.round(48 * Theme.uiScale)
-                height: Math.round(48 * Theme.uiScale)
+                Layout.preferredWidth: Math.round(48 * Theme.uiScale)
+                Layout.preferredHeight: Math.round(48 * Theme.uiScale)
                 radius: Math.round(24 * Theme.uiScale)
                 color: clearArea.containsMouse ? Theme.itemHoverBg : "transparent"
 

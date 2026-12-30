@@ -463,6 +463,53 @@ pub(super) fn handle_search_streaming(
     }
 }
 
+fn apply_plugin_effects(
+    state: &Mutex<DaemonState>,
+    result: &Value,
+    visible: &mut bool,
+    version: &mut u64,
+) -> Option<Value> {
+    let raw_effects = result.get("effects")?;
+    let effects: Vec<neoscope_plugin_sdk::Effect> =
+        match serde_json::from_value(raw_effects.clone()) {
+            Ok(v) => v,
+            Err(e) => {
+                return Some(json!({"ok": false, "error": format!("invalid plugin effects: {e}")}));
+            }
+        };
+    for effect in effects {
+        match effect {
+            neoscope_plugin_sdk::Effect::ClearCache => {
+                let (resp, v, ver) = super::lifecycle::handle_clear_cache_unlocked(state);
+                *visible = v;
+                *version = ver;
+                if resp.get("ok").and_then(Value::as_bool) != Some(true) {
+                    return Some(resp);
+                }
+            }
+            neoscope_plugin_sdk::Effect::SetTheme {
+                name,
+                follow_system,
+            } => {
+                match super::lifecycle::apply_set_theme_effect(
+                    state,
+                    name.as_deref(),
+                    follow_system.unwrap_or(false),
+                ) {
+                    Ok((v, ver)) => {
+                        *visible = v;
+                        *version = ver;
+                    }
+                    Err(e) => {
+                        return Some(json!({"ok": false, "error": e}));
+                    }
+                }
+            }
+        }
+    }
+    None
+}
+
 pub(super) fn handle_activate_unlocked(
     state: &Mutex<DaemonState>,
     msg: &Value,
@@ -498,50 +545,22 @@ pub(super) fn handle_activate_unlocked(
             // Release the plugin gate before running effects so effects like
             // `clear_cache` can acquire plugins without deadlocking.
             let (mut visible, mut version) = finish_plugin_run(state, plugin_id, &gate, proc);
-            if let Some(raw_effects) = result.get("effects") {
-                let effects: Vec<neoscope_plugin_sdk::Effect> = match serde_json::from_value(
-                    raw_effects.clone(),
-                ) {
-                    Ok(v) => v,
-                    Err(e) => {
-                        return (
-                            json!({"ok": false, "error": format!("invalid plugin effects: {e}")}),
-                            visible,
-                            version,
-                        );
-                    }
-                };
-                for effect in effects {
-                    match effect {
-                        neoscope_plugin_sdk::Effect::ClearCache => {
-                            let (resp, v, ver) =
-                                super::lifecycle::handle_clear_cache_unlocked(state);
-                            visible = v;
-                            version = ver;
-                            if resp.get("ok").and_then(Value::as_bool) != Some(true) {
-                                return (resp, visible, version);
-                            }
-                        }
-                        neoscope_plugin_sdk::Effect::SetTheme {
-                            name,
-                            follow_system,
-                        } => {
-                            match super::lifecycle::apply_set_theme_effect(
-                                state,
-                                name.as_deref(),
-                                follow_system.unwrap_or(false),
-                            ) {
-                                Ok((v, ver)) => {
-                                    visible = v;
-                                    version = ver;
-                                }
-                                Err(e) => {
-                                    return (json!({"ok": false, "error": e}), visible, version);
-                                }
-                            }
-                        }
-                    }
-                }
+            if result.get("ok").and_then(Value::as_bool) == Some(false) {
+                let err = result
+                    .get("error")
+                    .and_then(Value::as_str)
+                    .filter(|s| !s.is_empty())
+                    .unwrap_or("plugin activation failed")
+                    .to_string();
+                return (
+                    json!({"ok": false, "error": err, "result": result}),
+                    visible,
+                    version,
+                );
+            }
+            if let Some(err_resp) = apply_plugin_effects(state, &result, &mut visible, &mut version)
+            {
+                return (err_resp, visible, version);
             }
             (json!({"ok": true, "result": result}), visible, version)
         }
@@ -589,7 +608,11 @@ pub(super) fn handle_action_unlocked(
                 .get("handled")
                 .and_then(Value::as_bool)
                 .unwrap_or(false);
-            let (visible, version) = finish_plugin_run(state, plugin_id, &gate, proc);
+            let (mut visible, mut version) = finish_plugin_run(state, plugin_id, &gate, proc);
+            if let Some(err_resp) = apply_plugin_effects(state, &result, &mut visible, &mut version)
+            {
+                return (err_resp, visible, version);
+            }
             (
                 json!({"ok": true, "handled": handled, "result": result}),
                 visible,
@@ -1113,6 +1136,80 @@ for line in sys.stdin:
         assert_eq!(second.get("ok"), Some(&json!(true)), "{second}");
         let log_contents = std::fs::read_to_string(&log).unwrap();
         assert_eq!(log_contents.trim(), "clear_cache");
+
+        state.lock().unwrap().stop_all_plugins();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn activate_turns_inner_ok_false_into_outer_error() {
+        let dir = std::env::temp_dir().join(format!(
+            "neoscope-f3-test-{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let script = dir.join("fail.py");
+        std::fs::write(
+            &script,
+            r#"#!/usr/bin/env python3
+import json, sys
+for line in sys.stdin:
+    req = json.loads(line)
+    m = req.get("method")
+    if m == "init":
+        res = {"ready": True}
+    elif m == "activate":
+        res = {"ok": False, "error": "inner failure", "effects": [{"type": "clear_cache"}]}
+    elif m == "shutdown":
+        res = {"ok": True}
+    else:
+        res = {}
+    sys.stdout.write(json.dumps({"id": req["id"], "result": res}) + "\n")
+    sys.stdout.flush()
+    if m == "shutdown":
+        break
+"#,
+        )
+        .unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mut perms = std::fs::metadata(&script).unwrap().permissions();
+            perms.set_mode(0o755);
+            std::fs::set_permissions(&script, perms).unwrap();
+        }
+
+        let state = Mutex::new(DaemonState {
+            plugins: vec![crate::plugins::DiscoveredPlugin {
+                dir: dir.clone(),
+                source: PluginSource::User,
+                manifest: crate::plugins::PluginManifest {
+                    id: "fail-test".to_string(),
+                    name: "Fail Test".to_string(),
+                    version: "1.0.0".to_string(),
+                    enabled: true,
+                    description: String::new(),
+                    icon: String::new(),
+                    search_bar_icon: String::new(),
+                    show_when: "always".to_string(),
+                    exec: Some(script.to_string_lossy().into_owned()),
+                    command_prefixes: Vec::new(),
+                    after: None,
+                    raw: serde_json::Map::new(),
+                },
+            }],
+            ..DaemonState::default()
+        });
+
+        let (resp, _, _) = handle_activate_unlocked(
+            &state,
+            &json!({"cmd": "activate", "plugin": "fail-test", "payload": {"id": "x"}}),
+        );
+        assert_eq!(resp.get("ok"), Some(&json!(false)), "{resp}");
+        assert_eq!(resp.get("error"), Some(&json!("inner failure")));
 
         state.lock().unwrap().stop_all_plugins();
         let _ = std::fs::remove_dir_all(&dir);

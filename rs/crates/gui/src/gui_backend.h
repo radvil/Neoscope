@@ -67,6 +67,7 @@ private:
     void startSearchNow(const QString &text, bool preserveSelection);
     void startFullSearch(const QString &text, bool preserveSelection);
     void clearArmedCommand();
+    void updateIdleExitTimer();
     void startDaemonStateWatch();
     void handleDaemonStateJson(const QString &json);
     // Worker-thread bodies (T6): pure functions of value copies (result,
@@ -75,6 +76,7 @@ private:
     // handler to apply on the UI thread.
     static QVariantMap launchBlocking(const QVariantMap &result, bool secondary, int rowIndex,
                                       const QString &confirmPlugin, int confirmRowIndex,
+                                      const QByteArray &confirmOriginalPayloadJson,
                                       const QByteArray &confirmPayloadJson);
 
     bool m_daemonVisible = false;
@@ -86,8 +88,10 @@ private:
     std::atomic<quint64> m_searchGeneration{0};
     QString m_confirmPlugin;
     int m_confirmRowIndex = -1;
+    QByteArray m_confirmOriginalPayloadJson;
     QByteArray m_confirmPayloadJson;
     QTimer *m_searchDebounceTimer = nullptr;
+    QTimer *m_idleExitTimer = nullptr;
     QFutureWatcher<QString> *m_daemonPollWatcher = nullptr;
     QFutureWatcher<bool> *m_paletteWatcher = nullptr;
     QThreadPool *m_searchPool = nullptr;

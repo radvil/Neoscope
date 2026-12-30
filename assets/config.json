@@ -6,6 +6,8 @@
   "searchPosition": "center",
   "animateSearch": false,
   "hideCursorOnShow": false,
+  "exitGuiOnIdle": false,
+  "guiIdleTimeoutMs": 30000,
   "plugins": {
     "google": {
       "enabled": true,

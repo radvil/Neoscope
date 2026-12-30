@@ -22,6 +22,8 @@ char *neoscope_gui_search_position();
 int neoscope_gui_max_visible_rows();
 bool neoscope_gui_animate_search();
 bool neoscope_gui_hide_cursor_on_show();
+bool neoscope_gui_exit_on_idle();
+int neoscope_gui_idle_timeout_ms();
 int neoscope_gui_search_debounce_ms();
 bool neoscope_gui_cycle_colorscheme(int delta);
 bool neoscope_gui_poll_kdeglobals();
@@ -74,7 +76,17 @@ GuiBackend::GuiBackend(QObject *parent)
             return;
         }
         m_daemonVisible = true;
+        updateIdleExitTimer();
         Q_EMIT visibilityChanged(true);
+    });
+
+    m_idleExitTimer = new QTimer(this);
+    m_idleExitTimer->setSingleShot(true);
+    connect(m_idleExitTimer, &QTimer::timeout, this, [this]() {
+        if (!m_daemonVisible && !m_shuttingDown && neoscope_gui_exit_on_idle()) {
+            m_shuttingDown = true;
+            QCoreApplication::quit();
+        }
     });
 
     m_searchDebounceTimer = new QTimer(this);
@@ -183,6 +195,7 @@ void GuiBackend::handleDaemonStateJson(const QString &json)
         m_daemonVisible = true;
         m_lastSeed = seed;
         m_lastVersion = version;
+        updateIdleExitTimer();
         Q_EMIT visibilityChanged(true);
         // Prefer live buffer text when buffer-key updated version; keep seed on first
         // open when no buffered text exists (initial version is 0).
@@ -200,6 +213,7 @@ void GuiBackend::handleDaemonStateJson(const QString &json)
         m_daemonVisible = false;
         m_lastSeed.clear();
         m_lastVersion = version;
+        updateIdleExitTimer();
         Q_EMIT visibilityChanged(false);
     }
     if (hasInjection) {
@@ -594,14 +608,28 @@ void GuiBackend::notifyHidden()
 {
     clearArmedCommand();
     m_daemonVisible = false;
+    updateIdleExitTimer();
     Q_UNUSED(QtConcurrent::run([]() { neoscope_gui_hide(); }));
     qInfo() << "neoscope-gui: notifyHidden";
+}
+
+void GuiBackend::updateIdleExitTimer()
+{
+    if (m_idleExitTimer == nullptr) {
+        return;
+    }
+    if (m_daemonVisible || m_shuttingDown || !neoscope_gui_exit_on_idle()) {
+        m_idleExitTimer->stop();
+        return;
+    }
+    m_idleExitTimer->start(neoscope_gui_idle_timeout_ms());
 }
 
 void GuiBackend::clearArmedCommand()
 {
     m_confirmPlugin.clear();
     m_confirmRowIndex = -1;
+    m_confirmOriginalPayloadJson.clear();
     m_confirmPayloadJson.clear();
 }
 
@@ -621,8 +649,16 @@ static QByteArray jsonValueToCompactUtf8(const QJsonValue &val)
     return QByteArrayLiteral("{}");
 }
 
+static QByteArray canonicalRowPayloadJson(const QVariantMap &payload)
+{
+    QJsonObject obj = QJsonObject::fromVariantMap(payload);
+    obj.remove(QStringLiteral("armed"));
+    return QJsonDocument(obj).toJson(QJsonDocument::Compact);
+}
+
 QVariantMap GuiBackend::launchBlocking(const QVariantMap &result, bool secondary, int rowIndex,
                                         const QString &confirmPlugin, int confirmRowIndex,
+                                        const QByteArray &confirmOriginalPayloadJson,
                                         const QByteArray &confirmPayloadJson)
 {
     const QVariantMap payload = result.value(QStringLiteral("payload")).toMap();
@@ -641,8 +677,11 @@ QVariantMap GuiBackend::launchBlocking(const QVariantMap &result, bool secondary
 
     const QString plugin = result.value(QStringLiteral("plugin")).toString().trimmed();
     if (!plugin.isEmpty()) {
-        const bool isConfirming =
-            !confirmPlugin.isEmpty() && confirmPlugin == plugin && confirmRowIndex == rowIndex;
+        const QByteArray originalPayloadJson = canonicalRowPayloadJson(payload);
+        const bool isConfirming = !confirmPlugin.isEmpty()
+            && confirmPlugin == plugin
+            && confirmRowIndex == rowIndex
+            && confirmOriginalPayloadJson == originalPayloadJson;
         const QByteArray payloadJson = isConfirming
             ? confirmPayloadJson
             : QJsonDocument(QJsonObject::fromVariantMap(payload)).toJson(QJsonDocument::Compact);
@@ -671,6 +710,7 @@ QVariantMap GuiBackend::launchBlocking(const QVariantMap &result, bool secondary
                 {"message", message},
                 {"_confirmPlugin", plugin},
                 {"_confirmRowIndex", rowIndex},
+                {"_confirmOriginalPayloadJson", originalPayloadJson},
                 {"_confirmPayloadJson", nextPayloadJson},
             };
         }
@@ -701,6 +741,7 @@ void GuiBackend::launchResultAsync(const QVariantMap &result, bool secondary, in
     // (typing already cleared pending confirmations via searchAsync).
     const QString confirmPlugin = m_confirmPlugin;
     const int confirmRowIndex = m_confirmRowIndex;
+    const QByteArray confirmOriginalPayloadJson = m_confirmOriginalPayloadJson;
     const QByteArray confirmPayloadJson = m_confirmPayloadJson;
     const quint64 generation = currentSearchGeneration();
     auto *watcher = new QFutureWatcher<QVariantMap>(this);
@@ -715,24 +756,30 @@ void GuiBackend::launchResultAsync(const QVariantMap &result, bool secondary, in
                     res.contains(QStringLiteral("_confirmRowIndex"))
                         ? res.take(QStringLiteral("_confirmRowIndex")).toInt()
                         : -1;
+                const QByteArray newConfirmOriginalPayloadJson =
+                    res.take(QStringLiteral("_confirmOriginalPayloadJson")).toByteArray();
                 const QByteArray newConfirmPayloadJson =
                     res.take(QStringLiteral("_confirmPayloadJson")).toByteArray();
                 if (generation == currentSearchGeneration()) {
                     m_confirmPlugin = newConfirmPlugin;
                     m_confirmRowIndex = newConfirmRowIndex;
+                    m_confirmOriginalPayloadJson = newConfirmOriginalPayloadJson;
                     m_confirmPayloadJson = newConfirmPayloadJson;
                 }
                 if (hide) {
                     Q_UNUSED(QtConcurrent::run([]() { neoscope_gui_hide(); }));
                     m_daemonVisible = false;
+                    updateIdleExitTimer();
                     Q_EMIT visibilityChanged(false);
                 }
                 Q_EMIT launchFinished(res, rowIndex);
             });
     watcher->setFuture(QtConcurrent::run(
-        [result, secondary, rowIndex, confirmPlugin, confirmRowIndex, confirmPayloadJson]() {
+        [result, secondary, rowIndex, confirmPlugin, confirmRowIndex, confirmOriginalPayloadJson,
+         confirmPayloadJson]() {
             return launchBlocking(result, secondary, rowIndex,
-                                  confirmPlugin, confirmRowIndex, confirmPayloadJson);
+                                  confirmPlugin, confirmRowIndex, confirmOriginalPayloadJson,
+                                  confirmPayloadJson);
         }));
 }
 

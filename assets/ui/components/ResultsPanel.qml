@@ -1,5 +1,4 @@
 import QtQuick
-import QtQuick.Layouts
 
 // Dropdown results list with reveal/collapse motion. Positioning and
 // sizing inputs come from Main.qml (which owns the screen/flip math).

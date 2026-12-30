@@ -53,13 +53,67 @@ impl CommandRunner for SystemCommandRunner {
         let Some(bin) = argv.first() else {
             return Err("empty argv".to_string());
         };
-        let mut child = Command::new(bin)
-            .args(&argv[1..])
+        let wait_briefly = bin == "kapture";
+        let mut cmd = Command::new(bin);
+        cmd.args(&argv[1..])
             .stdin(Stdio::null())
             .stdout(Stdio::null())
-            .stderr(Stdio::null())
+            .stderr(if wait_briefly {
+                Stdio::piped()
+            } else {
+                Stdio::null()
+            });
+        let mut child = cmd
             .spawn()
             .map_err(|e| format!("failed to spawn '{bin}': {e}"))?;
+
+        if wait_briefly {
+            let deadline = std::time::Instant::now() + std::time::Duration::from_millis(1500);
+            loop {
+                match child.try_wait() {
+                    Ok(Some(status)) => {
+                        let stderr_text = read_stderr(child.stderr.take());
+                        if !status.success() {
+                            if stderr_text.is_empty() {
+                                eprintln!("commandline: '{bin}' failed with {status}");
+                                return Err(format!("'{bin}' failed ({status})"));
+                            }
+                            eprintln!("commandline: '{bin}' failed with {status}: {stderr_text}");
+                            return Err(format!("'{bin}' failed ({status}): {stderr_text}"));
+                        }
+                        return Ok(());
+                    }
+                    Ok(None) => {
+                        if std::time::Instant::now() >= deadline {
+                            break;
+                        }
+                        std::thread::sleep(std::time::Duration::from_millis(25));
+                    }
+                    Err(e) => {
+                        eprintln!("commandline: failed to wait on '{bin}': {e}");
+                        break;
+                    }
+                }
+            }
+            let bin_name = bin.clone();
+            std::thread::spawn(move || {
+                let stderr = child.stderr.take();
+                if let Ok(status) = child.wait() {
+                    if !status.success() {
+                        let stderr_text = read_stderr(stderr);
+                        if stderr_text.is_empty() {
+                            eprintln!("commandline: '{bin_name}' failed with {status}");
+                        } else {
+                            eprintln!(
+                                "commandline: '{bin_name}' failed with {status}: {stderr_text}"
+                            );
+                        }
+                    }
+                }
+            });
+            return Ok(());
+        }
+
         // Reap in the background so `activate` returns immediately (<3s timeout).
         std::thread::spawn(move || {
             let _ = child.wait();
@@ -68,7 +122,18 @@ impl CommandRunner for SystemCommandRunner {
     }
 }
 
+fn read_stderr(stderr: Option<std::process::ChildStderr>) -> String {
+    use std::io::Read as _;
+    let Some(mut err) = stderr else {
+        return String::new();
+    };
+    let mut buf = String::new();
+    let _ = err.read_to_string(&mut buf);
+    buf.trim().to_string()
+}
+
 struct State {
+    plugin_dir: Option<std::path::PathBuf>,
     commands: Vec<CmdDef>,
     follow_system: bool,
 }
@@ -76,10 +141,29 @@ struct State {
 impl Default for State {
     fn default() -> Self {
         Self {
+            plugin_dir: None,
             commands: default_commands(),
             follow_system: read_follow_system(),
         }
     }
+}
+
+fn load_base_commands(plugin_dir: Option<&std::path::Path>) -> Vec<CmdDef> {
+    if let Some(dir) = plugin_dir {
+        let manifest_path = dir.join("plugin.json");
+        if let Ok(text) = std::fs::read_to_string(manifest_path) {
+            if let Ok(raw) = serde_json::from_str::<Value>(&text) {
+                if let Some(arr) = raw
+                    .get("options")
+                    .and_then(|o| o.get("commands"))
+                    .and_then(Value::as_array)
+                {
+                    return parse_command_list(arr);
+                }
+            }
+        }
+    }
+    default_commands()
 }
 
 fn default_commands() -> Vec<CmdDef> {
@@ -150,26 +234,80 @@ fn parse_command_list(arr: &[Value]) -> Vec<CmdDef> {
     arr.iter().filter_map(parse_command_entry).collect()
 }
 
-fn merge_commands(manifest_options: Option<&Value>, user_config: Option<&Value>) -> Vec<CmdDef> {
-    let mut base = manifest_options
-        .and_then(|o| o.get("commands"))
-        .and_then(Value::as_array)
-        .map(|arr| parse_command_list(arr))
-        .unwrap_or_else(default_commands);
+fn apply_command_patch(existing: &mut CmdDef, patch: &Value) {
+    if let Some(title) = patch
+        .get("title")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        existing.title = title.to_string();
+    }
+    if let Some(description) = patch.get("description").and_then(Value::as_str) {
+        existing.description = description.to_string();
+    }
+    if let Some(icon) = patch
+        .get("icon")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        existing.icon = icon.to_string();
+    }
+    let argv_overridden = if let Some(arr) = patch.get("argv").and_then(Value::as_array) {
+        existing.argv = arr
+            .iter()
+            .filter_map(Value::as_str)
+            .map(str::to_string)
+            .collect();
+        true
+    } else {
+        false
+    };
+    if let Some(effects_val) = patch.get("effects") {
+        if let Ok(effects) = serde_json::from_value::<Vec<Effect>>(effects_val.clone()) {
+            existing.effects = effects;
+        }
+    }
+    if let Some(dangerous) = patch.get("dangerous").and_then(Value::as_bool) {
+        existing.dangerous = dangerous;
+    } else if argv_overridden {
+        // Require confirmation when a user replaces `argv` without explicitly setting `dangerous`.
+        existing.dangerous = true;
+    }
+}
+
+fn merge_commands(
+    plugin_dir: Option<&std::path::Path>,
+    user_config: Option<&Value>,
+) -> Vec<CmdDef> {
+    let mut base = load_base_commands(plugin_dir);
 
     if let Some(cfg_cmds) = user_config
         .and_then(|c| c.get("commands"))
         .and_then(Value::as_array)
     {
-        for cmd in parse_command_list(cfg_cmds) {
-            if let Some(existing) = base.iter_mut().find(|c| c.id == cmd.id) {
-                *existing = cmd;
-            } else {
+        for entry in cfg_cmds {
+            let Some(id) = entry
+                .get("id")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+            else {
+                continue;
+            };
+            if let Some(existing) = base.iter_mut().find(|c| c.id == id) {
+                apply_command_patch(existing, entry);
+            } else if let Some(cmd) = parse_command_entry(entry) {
                 base.push(cmd);
             }
         }
     }
     base
+}
+
+fn refresh_commands(state: &mut State, user_config: Option<&Value>) {
+    state.commands = merge_commands(state.plugin_dir.as_deref(), user_config);
 }
 
 fn main() {
@@ -181,20 +319,21 @@ fn main() {
 fn handle(req: &Request, state: &mut State, runner: &dyn CommandRunner) -> Response {
     match req.method.as_str() {
         "init" => {
-            let opts = req.params.get("options");
-            let cfg = req.params.get("config");
-            if opts.is_some() || cfg.is_some() {
-                state.commands = merge_commands(opts, cfg);
+            if let Some(dir) = req
+                .params
+                .get("pluginDir")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+            {
+                state.plugin_dir = Some(std::path::PathBuf::from(dir));
             }
+            refresh_commands(state, req.params.get("config"));
             state.follow_system = read_follow_system();
             Response::ok(req.id, json!({"ready": true}))
         }
         "search" => {
-            let opts = req.params.get("options");
-            let cfg = req.params.get("config");
-            if opts.is_some() || cfg.is_some() {
-                state.commands = merge_commands(opts, cfg);
-            }
+            refresh_commands(state, req.params.get("config"));
             let query = req
                 .params
                 .get("query")
@@ -413,19 +552,26 @@ mod tests {
     fn user_config_overrides_and_adds_commands_without_rebuild() {
         let mut state = State::default();
         let runner = RecordingCommandRunner::default();
+        let plugin_dir =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../extras/commandline");
         let req = Request {
             id: 1,
             method: "init".to_string(),
             params: json!({
+                "pluginDir": plugin_dir.to_string_lossy(),
+                // Simulate core's shallow merge replacing `options.commands`.
                 "options": {
                     "commands": [
-                        {"id": "hello", "title": "Hello", "argv": ["echo", "hi"]}
+                        {"id": "custom", "title": "Custom Cmd", "argv": ["echo", "custom"]}
                     ]
                 },
                 "config": {
                     "commands": [
-                        {"id": "hello", "title": "Hello Override", "argv": ["echo", "override"]},
-                        {"id": "custom", "title": "Custom Cmd", "argv": ["echo", "custom"]}
+                        {"id": "lockscreen", "title": "Lock Now"},
+                        {"id": "reboot", "argv": ["echo", "safe-reboot"]},
+                        {"id": "custom", "title": "Custom Cmd", "argv": ["echo", "custom"]},
+                        123,
+                        {"title": "missing-id"}
                     ]
                 }
             }),
@@ -434,9 +580,39 @@ mod tests {
         assert_eq!(resp.result, Some(json!({"ready": true})));
 
         let items = search("/cmd", &state.commands);
-        assert_eq!(items.len(), 2);
-        assert_eq!(items[0].get("title"), Some(&json!("Hello Override")));
-        assert_eq!(items[1].get("title"), Some(&json!("Custom Cmd")));
+        let ids: Vec<&str> = items
+            .iter()
+            .filter_map(|item| item.get("payload")?.get("id")?.as_str())
+            .collect();
+        // All 6 defaults remain alongside the added command.
+        assert_eq!(
+            ids,
+            vec![
+                "reboot",
+                "poweroff",
+                "lockscreen",
+                "clear-cache",
+                "switch-dark-mode",
+                "switch-light-mode",
+                "custom",
+            ]
+        );
+
+        // Retitling lockscreen preserves its dangerous flag and original argv.
+        assert_eq!(items[2].get("title"), Some(&json!("Lock Now")));
+        let lock_first = activate(
+            &json!({"id": "lockscreen"}),
+            &state.commands,
+            &runner,
+            false,
+        );
+        assert!(lock_first.get("confirm").is_some());
+        assert!(runner.recorded().is_empty());
+
+        // Overriding reboot argv without `dangerous` requires confirmation.
+        let reboot_first = activate(&json!({"id": "reboot"}), &state.commands, &runner, false);
+        assert!(reboot_first.get("confirm").is_some());
+        assert!(runner.recorded().is_empty());
 
         let act = activate(&json!({"id": "custom"}), &state.commands, &runner, false);
         assert_eq!(act, json!({"ok": true}));
@@ -447,12 +623,37 @@ mod tests {
     }
 
     #[test]
+    fn overriding_argv_with_explicit_dangerous_false_skips_confirm() {
+        let mut state = State::default();
+        let runner = RecordingCommandRunner::default();
+        let req = Request {
+            id: 1,
+            method: "search".to_string(),
+            params: json!({
+                "query": "/cmd",
+                "config": {
+                    "commands": [
+                        {"id": "reboot", "argv": ["echo", "direct-reboot"], "dangerous": false}
+                    ]
+                }
+            }),
+        };
+        let _ = handle(&req, &mut state, &runner);
+        let act = activate(&json!({"id": "reboot"}), &state.commands, &runner, false);
+        assert_eq!(act, json!({"ok": true}));
+        assert_eq!(
+            runner.recorded(),
+            vec![vec!["echo".to_string(), "direct-reboot".to_string()]]
+        );
+    }
+
+    #[test]
     fn dangerous_command_returns_confirm_then_records_on_second_press() {
         let cmds = default_commands();
         let runner = RecordingCommandRunner::default();
 
         // First press returns confirm prompt and runs nothing.
-        let first = activate(&json!({"id": "reboot"}), &cmds, &runner, false);
+        let first = activate(&json!({"id": "lockscreen"}), &cmds, &runner, false);
         assert!(runner.recorded().is_empty());
         let confirm = first.get("confirm").expect("expected confirm reply");
         assert!(confirm
@@ -467,7 +668,49 @@ mod tests {
         assert_eq!(second, json!({"ok": true}));
         assert_eq!(
             runner.recorded(),
-            vec![vec!["systemctl".to_string(), "reboot".to_string()]]
+            vec![vec!["loginctl".to_string(), "lock-session".to_string()]]
+        );
+    }
+
+    #[test]
+    fn reboot_and_poweroff_use_kde_logout_prompt_without_two_step_confirm() {
+        let cmds = default_commands();
+        let runner = RecordingCommandRunner::default();
+
+        let reboot = activate(&json!({"id": "reboot"}), &cmds, &runner, false);
+        assert_eq!(reboot, json!({"ok": true}));
+
+        let poweroff = activate(&json!({"id": "poweroff"}), &cmds, &runner, false);
+        assert_eq!(poweroff, json!({"ok": true}));
+
+        assert_eq!(
+            runner.recorded(),
+            vec![
+                vec![
+                    "busctl",
+                    "--user",
+                    "call",
+                    "org.kde.LogoutPrompt",
+                    "/LogoutPrompt",
+                    "org.kde.LogoutPrompt",
+                    "promptReboot",
+                ]
+                .into_iter()
+                .map(str::to_string)
+                .collect::<Vec<_>>(),
+                vec![
+                    "busctl",
+                    "--user",
+                    "call",
+                    "org.kde.LogoutPrompt",
+                    "/LogoutPrompt",
+                    "org.kde.LogoutPrompt",
+                    "promptShutDown",
+                ]
+                .into_iter()
+                .map(str::to_string)
+                .collect::<Vec<_>>(),
+            ]
         );
     }
 
@@ -518,5 +761,28 @@ mod tests {
         assert_eq!(light, json!({"ok": true}));
         assert_eq!(runner.recorded().len(), 2);
         assert_eq!(runner.recorded()[1][0], "kapture");
+    }
+
+    struct FailingCommandRunner;
+
+    impl CommandRunner for FailingCommandRunner {
+        fn run(&self, argv: &[String]) -> Result<(), String> {
+            Err(format!("'{}' failed (exit 1): missing preset", argv[0]))
+        }
+    }
+
+    #[test]
+    fn failed_kapture_returns_ok_false_with_no_effects() {
+        let cmds = default_commands();
+        let runner = FailingCommandRunner;
+
+        let res = activate(&json!({"id": "switch-dark-mode"}), &cmds, &runner, false);
+        assert_eq!(res.get("ok"), Some(&json!(false)));
+        assert!(res.get("effects").is_none());
+        assert!(res
+            .get("error")
+            .and_then(Value::as_str)
+            .unwrap()
+            .contains("kapture"));
     }
 }
