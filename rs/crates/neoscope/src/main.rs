@@ -149,21 +149,56 @@ fn run() -> Result<(), String> {
             };
             print_response(&resp, json_out);
         }
-        [cmd] if cmd == "commands" => {
-            let resp = send(&json!({"cmd":"commands"}))?;
+        [cmd, plugin, id] if cmd == "run" => {
+            let resp = send(&json!({
+                "cmd": "activate",
+                "plugin": plugin,
+                "payload": {"id": id},
+            }))?;
+            if resp.get("ok").and_then(Value::as_bool) == Some(true) {
+                if let Some(confirm) = resp.get("result").and_then(|r| r.get("confirm")) {
+                    let message = confirm
+                        .get("message")
+                        .and_then(Value::as_str)
+                        .unwrap_or("Confirm action?");
+                    let confirm_payload = confirm
+                        .get("payload")
+                        .cloned()
+                        .unwrap_or_else(|| json!({"id": id}));
+                    let confirmed = if yes {
+                        true
+                    } else {
+                        eprint!("{message} [y/N]: ");
+                        use std::io::Write as _;
+                        let _ = std::io::stderr().flush();
+                        let mut line = String::new();
+                        std::io::stdin()
+                            .read_line(&mut line)
+                            .map_err(|e| format!("failed to read confirmation: {e}"))?;
+                        let answer = line.trim();
+                        answer == "y" || answer == "Y" || answer == "yes" || answer == "YES"
+                    };
+                    if !confirmed {
+                        print_info("run cancelled.");
+                        print_response(&json!({"ok": false, "cancelled": true}), json_out);
+                        return Ok(());
+                    }
+                    let resp2 = send(&json!({
+                        "cmd": "activate",
+                        "plugin": plugin,
+                        "payload": confirm_payload,
+                    }))?;
+                    print_response(&resp2, json_out);
+                    return Ok(());
+                }
+            }
             print_response(&resp, json_out);
         }
-        [cmd, name] if cmd == "command" => {
-            let resp = send(&json!({"cmd":"command","name": name}))?;
-            print_response(&resp, json_out);
+        [cmd, ..] if cmd == "run" => {
+            return Err("Usage: neoscope run <plugin> <id>".to_string());
         }
-        [cmd, name, token] if cmd == "command" => {
-            let resp = send(&json!({"cmd":"command","name": name, "confirm_token": token}))?;
-            print_response(&resp, json_out);
-        }
-        [cmd, name] if cmd == "arm-command" => {
-            let resp = send(&json!({"cmd":"arm_command","name": name}))?;
-            print_response(&resp, json_out);
+        [cmd] if cmd == "run" => {
+            return Err("Usage: neoscope run <plugin> <id>".to_string());
         }
 
         [cmd, sub, src] if cmd == "plugin" && sub == "install" => {
@@ -421,7 +456,6 @@ fn run() -> Result<(), String> {
                 query,
                 section,
                 options,
-                serde_json::Value::Array(vec![]),
                 neoscope_core::plugin_host::DEFAULT_TIMEOUT,
             )?;
             let _ = proc.shutdown(neoscope_core::plugin_host::DEFAULT_TIMEOUT);
@@ -1832,9 +1866,7 @@ fn print_help() {
     println!("  launch-exec <exec>             Launch desktop exec string");
     println!("  reload                         Reload daemon config/plugins");
     println!("  clear-cache [--yes]            Clear plugin caches (prompts unless --yes)");
-    println!("  commands                       List available /commands");
-    println!("  command <name> [token]         Run /command (token for confirmation)");
-    println!("  arm-command <name>             Arm dangerous /command");
+    println!("  run <plugin> <id> [--yes]      Run a plugin action by id (prompts if dangerous)");
     println!("  list-colorschemes              List available colorschemes");
     println!("  set-colorscheme <name>         Set active colorscheme");
     println!("  follow-system on|off           Enable/disable system colorscheme follow");

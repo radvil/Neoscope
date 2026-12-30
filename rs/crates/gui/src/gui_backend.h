@@ -70,15 +70,12 @@ private:
     void startDaemonStateWatch();
     void handleDaemonStateJson(const QString &json);
     // Worker-thread bodies (T6): pure functions of value copies (result,
-    // armed-command snapshot); never touch members or emit signals. The
-    // returned map may carry "_hide"/"_armedName"/"_armedToken" keys for
-    // the finished handler to apply on the UI thread.
+    // confirm-state snapshot); never touch members or emit signals. The
+    // returned map may carry "_hide"/"_confirm*" keys for the finished
+    // handler to apply on the UI thread.
     static QVariantMap launchBlocking(const QVariantMap &result, bool secondary, int rowIndex,
-                                      const QString &armedName, const QString &armedToken,
                                       const QString &confirmPlugin, int confirmRowIndex,
                                       const QByteArray &confirmPayloadJson);
-    static QVariantMap launchCommandBlocking(const QVariantMap &result,
-                                             const QString &armedName, const QString &armedToken);
 
     bool m_daemonVisible = false;
     bool m_shuttingDown = false;
@@ -87,8 +84,6 @@ private:
     qint64 m_lastStateSeq = -1;
     // Atomic: read by streaming worker threads (T9) to drop stale chunks.
     std::atomic<quint64> m_searchGeneration{0};
-    QString m_armedCommandName;
-    QString m_armedCommandToken;
     QString m_confirmPlugin;
     int m_confirmRowIndex = -1;
     QByteArray m_confirmPayloadJson;

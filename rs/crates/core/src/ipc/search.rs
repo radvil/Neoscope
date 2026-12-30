@@ -88,7 +88,6 @@ struct PreparedSearch {
     apps_results: Vec<Value>,
     jobs: Vec<PluginSearchJob>,
     reload_gen: u64,
-    commands_payload: Value,
     plugins_start: std::time::Instant,
     timing_start: std::time::Instant,
     query: String,
@@ -226,12 +225,10 @@ fn prepare_search(state: &Mutex<DaemonState>, msg: &Value) -> SearchPrep {
             search_token,
         });
     }
-    let commands_payload = Value::Array(st.command_list_values());
     SearchPrep::Full(PreparedSearch {
         apps_results: results,
         jobs,
         reload_gen: st.reload_generation,
-        commands_payload,
         plugins_start,
         timing_start,
         query: query.to_string(),
@@ -255,7 +252,6 @@ fn execute_plugin_search(
         apps_results,
         jobs,
         reload_gen,
-        commands_payload,
         plugins_start,
         timing_start,
         query,
@@ -274,7 +270,6 @@ fn execute_plugin_search(
 
     let (tx, rx) = std::sync::mpsc::channel::<(usize, PluginSearchOutcome)>();
     std::thread::scope(|scope| {
-        let commands_ref = &commands_payload;
         let query_ref = query.as_str();
         for (idx, job) in jobs.into_iter().enumerate() {
             let tx = tx.clone();
@@ -312,7 +307,6 @@ fn execute_plugin_search(
                         query_ref,
                         job.section,
                         job.options,
-                        commands_ref.clone(),
                         plugin_host::DEFAULT_TIMEOUT,
                     );
                     PluginSearchOutcome::Searched(proc, result)
@@ -520,7 +514,7 @@ pub(super) fn handle_activate_unlocked(
                 for effect in effects {
                     match effect {
                         neoscope_plugin_sdk::Effect::ClearCache => {
-                            let (resp, v, ver) = super::commands::handle_clear_cache_unlocked(state);
+                            let (resp, v, ver) = super::lifecycle::handle_clear_cache_unlocked(state);
                             visible = v;
                             version = ver;
                             if resp.get("ok").and_then(Value::as_bool) != Some(true) {
@@ -528,7 +522,7 @@ pub(super) fn handle_activate_unlocked(
                             }
                         }
                         neoscope_plugin_sdk::Effect::SetTheme { name } => {
-                            match super::commands::apply_set_theme_effect(state, &name) {
+                            match super::lifecycle::apply_set_theme_effect(state, &name) {
                                 Ok((v, ver)) => {
                                     visible = v;
                                     version = ver;

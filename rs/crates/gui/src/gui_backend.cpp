@@ -37,8 +37,6 @@ char *neoscope_gui_activate(const char *plugin, const char *payload_json, bool s
 bool neoscope_gui_action(const char *plugin, const char *action, const char *payload_json);
 char *neoscope_gui_keybinding_action(const char *plugin, const char *combo);
 char *neoscope_gui_ui_slot_json(const char *plugin, const char *slot);
-char *neoscope_gui_arm_command(const char *name);
-char *neoscope_gui_command(const char *name, const char *confirm_token);
 void neoscope_gui_free_string(char *s);
 }
 
@@ -602,62 +600,9 @@ void GuiBackend::notifyHidden()
 
 void GuiBackend::clearArmedCommand()
 {
-    m_armedCommandName.clear();
-    m_armedCommandToken.clear();
     m_confirmPlugin.clear();
     m_confirmRowIndex = -1;
     m_confirmPayloadJson.clear();
-}
-
-QVariantMap GuiBackend::launchCommandBlocking(const QVariantMap &result,
-                                               const QString &armedName, const QString &armedToken)
-{
-    const QVariantMap payload = result.value(QStringLiteral("payload")).toMap();
-    const QString commandName = payload.value(QStringLiteral("command_id")).toString().trimmed().isEmpty()
-        ? payload.value(QStringLiteral("id")).toString().trimmed()
-        : payload.value(QStringLiteral("command_id")).toString().trimmed();
-    if (commandName.isEmpty()) {
-        return {{"ok", false}, {"error", QStringLiteral("missing command name")}};
-    }
-    const bool dangerous = payload.value(QStringLiteral("dangerous")).toBool();
-    const QString title = result.value(QStringLiteral("title")).toString();
-
-    if (dangerous && armedName != commandName) {
-        const QByteArray nameBytes = commandName.toUtf8();
-        const QString json = take_string(neoscope_gui_arm_command(nameBytes.constData()));
-        const QJsonDocument doc = QJsonDocument::fromJson(json.toUtf8());
-        const QJsonObject obj = doc.isObject() ? doc.object() : QJsonObject();
-        if (!obj.value(QStringLiteral("ok")).toBool(false)) {
-            const QString err = obj.value(QStringLiteral("error")).toString(QStringLiteral("arm failed"));
-            qWarning() << "neoscope-gui: arm_command failed for" << commandName << err;
-            return {{"ok", false}, {"error", err}};
-        }
-        const QString token = obj.value(QStringLiteral("token")).toString();
-        if (token.isEmpty()) {
-            // Non-dangerous server-side; fall through to execute.
-        } else {
-            return {
-                {"ok", true},
-                {"armed", true},
-                {"commandName", commandName},
-                {"message", QStringLiteral("Press Enter again to confirm: %1").arg(title)},
-                {"_armedName", commandName},
-                {"_armedToken", token},
-            };
-        }
-    }
-
-    const QByteArray nameBytes = commandName.toUtf8();
-    const QByteArray tokenBytes = (armedName == commandName ? armedToken : QString()).toUtf8();
-    const QString json = take_string(neoscope_gui_command(nameBytes.constData(), tokenBytes.constData()));
-    const QJsonDocument doc = QJsonDocument::fromJson(json.toUtf8());
-    const QJsonObject obj = doc.isObject() ? doc.object() : QJsonObject();
-    if (!obj.value(QStringLiteral("ok")).toBool(false)) {
-        const QString err = obj.value(QStringLiteral("error")).toString(QStringLiteral("command failed"));
-        qWarning() << "neoscope-gui: command failed for" << commandName << err;
-        return {{"ok", false}, {"error", err}};
-    }
-    return {{"ok", true}, {"executed", true}, {"commandName", commandName}};
 }
 
 static QByteArray jsonValueToCompactUtf8(const QJsonValue &val)
@@ -677,25 +622,10 @@ static QByteArray jsonValueToCompactUtf8(const QJsonValue &val)
 }
 
 QVariantMap GuiBackend::launchBlocking(const QVariantMap &result, bool secondary, int rowIndex,
-                                        const QString &armedName, const QString &armedToken,
                                         const QString &confirmPlugin, int confirmRowIndex,
                                         const QByteArray &confirmPayloadJson)
 {
-    const QString kind = result.value(QStringLiteral("kind")).toString();
     const QVariantMap payload = result.value(QStringLiteral("payload")).toMap();
-
-    // Command results use daemon IPC (P1-3a) with GUI-owned two-press
-    // confirmation for dangerous commands.
-    if (kind == QStringLiteral("command")) {
-        QVariantMap res = launchCommandBlocking(result, armedName, armedToken);
-        if (res.value(QStringLiteral("ok")).toBool() && !res.value(QStringLiteral("armed")).toBool()) {
-            res.insert(QStringLiteral("_hide"), true);
-        }
-        return res;
-    }
-
-    // Any non-command activation clears pending command confirmation: the
-    // finished handler applies the (empty) armed state from the result.
 
     const QString exec = payload.value(QStringLiteral("exec")).toString();
     const bool terminal = payload.value(QStringLiteral("terminal")).toBool();
@@ -769,8 +699,6 @@ void GuiBackend::launchResultAsync(const QVariantMap &result, bool secondary, in
     // the worker operates only on these copies, and the finished handler
     // applies state back only if no newer search superseded this launch
     // (typing already cleared pending confirmations via searchAsync).
-    const QString armedName = m_armedCommandName;
-    const QString armedToken = m_armedCommandToken;
     const QString confirmPlugin = m_confirmPlugin;
     const int confirmRowIndex = m_confirmRowIndex;
     const QByteArray confirmPayloadJson = m_confirmPayloadJson;
@@ -782,8 +710,6 @@ void GuiBackend::launchResultAsync(const QVariantMap &result, bool secondary, in
                 watcher->deleteLater();
                 m_launchInFlight = false;
                 const bool hide = res.take(QStringLiteral("_hide")).toBool();
-                const QString newArmedName = res.take(QStringLiteral("_armedName")).toString();
-                const QString newArmedToken = res.take(QStringLiteral("_armedToken")).toString();
                 const QString newConfirmPlugin = res.take(QStringLiteral("_confirmPlugin")).toString();
                 const int newConfirmRowIndex =
                     res.contains(QStringLiteral("_confirmRowIndex"))
@@ -792,8 +718,6 @@ void GuiBackend::launchResultAsync(const QVariantMap &result, bool secondary, in
                 const QByteArray newConfirmPayloadJson =
                     res.take(QStringLiteral("_confirmPayloadJson")).toByteArray();
                 if (generation == currentSearchGeneration()) {
-                    m_armedCommandName = newArmedName;
-                    m_armedCommandToken = newArmedToken;
                     m_confirmPlugin = newConfirmPlugin;
                     m_confirmRowIndex = newConfirmRowIndex;
                     m_confirmPayloadJson = newConfirmPayloadJson;
@@ -806,9 +730,8 @@ void GuiBackend::launchResultAsync(const QVariantMap &result, bool secondary, in
                 Q_EMIT launchFinished(res, rowIndex);
             });
     watcher->setFuture(QtConcurrent::run(
-        [result, secondary, rowIndex, armedName, armedToken, confirmPlugin, confirmRowIndex,
-         confirmPayloadJson]() {
-            return launchBlocking(result, secondary, rowIndex, armedName, armedToken,
+        [result, secondary, rowIndex, confirmPlugin, confirmRowIndex, confirmPayloadJson]() {
+            return launchBlocking(result, secondary, rowIndex,
                                   confirmPlugin, confirmRowIndex, confirmPayloadJson);
         }));
 }

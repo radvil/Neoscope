@@ -4,7 +4,7 @@
 //! `{"ok":true/false,...}` as JSON lines.
 
 mod client;
-mod commands;
+mod lifecycle;
 mod search;
 
 use std::collections::HashMap;
@@ -19,10 +19,8 @@ use std::time::Duration;
 use serde_json::{json, Value};
 
 pub use client::{send_request, send_request_streaming};
-pub use commands::{CommandAction, CommandEntry};
 
 use client::{read_line_bounded, MAX_IPC_REQUEST_BYTES};
-use commands::ArmedCommand;
 
 use crate::apps::{self, DesktopEntry};
 use crate::config::Config;
@@ -296,10 +294,6 @@ pub struct DaemonState {
     pub plugin_sessions: HashMap<String, PluginSession>,
     /// Incremented on `reload` so in-flight searches don't re-insert stale processes.
     reload_generation: u64,
-    /// Registered commands (qualified + unqualified names) for IPC/CLI.
-    pub commands: HashMap<String, CommandEntry>,
-    /// Armed dangerous-command confirmations: name -> (expiry, token).
-    armed_commands: HashMap<String, ArmedCommand>,
 }
 
 impl std::fmt::Debug for DaemonState {
@@ -414,8 +408,6 @@ impl DaemonState {
                 }
             }
             "state" => self.state_response(),
-            "commands" => self.list_commands_response(),
-            "arm_command" => self.handle_arm_command_msg(msg),
             _ => json!({"ok": false, "error": format!("unknown cmd: {cmd}")}),
         }
     }
@@ -574,14 +566,13 @@ pub fn serve(socket: &Path) -> Result<(), String> {
     eprintln!("neoscope-rs daemon listening on {}", socket.display());
     let config = Config::load();
     let discovered = plugins::discover_plugins(&config);
-    let mut st = DaemonState {
+    let st = DaemonState {
         buffer_path: crate::paths::buffer_path(),
         apps: apps::load_desktop_apps(),
         config,
         plugins: discovered,
         ..Default::default()
     };
-    st.rebuild_commands();
     let hub = Arc::new(DaemonHub {
         state: Mutex::new(st),
         state_cv: Condvar::new(),
@@ -722,9 +713,8 @@ fn handle_ipc(hub: &Arc<DaemonHub>, msg: &Value) -> (Value, bool, u64) {
             out
         }
         "action" => search::handle_action_unlocked(&hub.state, msg),
-        "reload" | "reload_config" => commands::handle_reload_unlocked(&hub.state),
-        "clear_cache" => commands::handle_clear_cache_unlocked(&hub.state),
-        "command" => commands::handle_command_unlocked(&hub.state, msg),
+        "reload" | "reload_config" => lifecycle::handle_reload_unlocked(&hub.state),
+        "clear_cache" => lifecycle::handle_clear_cache_unlocked(&hub.state),
         _ => {
             let mut st = lock_state(&hub.state);
             let prev_seq = st.state_seq;

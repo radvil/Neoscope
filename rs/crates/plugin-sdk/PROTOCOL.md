@@ -36,7 +36,7 @@ Plugins must echo the request `id` on every response.
 | Method | Params | Purpose |
 |---|---|---|
 | `init` | `{"pluginDir": "...", "config": {...}, "options": {...}}` | Initialize plugin state on startup |
-| `search` | `{"query": "...", "options": {...}, "config": {...}, "commands": [...]}` | Return matching result rows |
+| `search` | `{"query": "...", "options": {...}, "config": {...}}` | Return matching result rows |
 | `activate` | `{"payload": {...}, "secondary": false}` | Activate a selected row |
 | `action` | `{"action": "...", "payload": {...}}` | Run a secondary/custom row action |
 | `clear_cache` | `{}` | Clear any plugin-local caches |

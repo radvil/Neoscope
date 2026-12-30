@@ -222,14 +222,12 @@ impl PluginProcess {
         query: &str,
         config: Value,
         options: Value,
-        commands: Value,
         timeout: Duration,
     ) -> Result<Value, String> {
         let params = json!({
             "query": query,
             "options": options,
             "config": config,
-            "commands": commands,
         });
         self.call("search", params, timeout)
     }
@@ -452,13 +450,7 @@ for line in sys.stdin:
     fn delayed_search_response_is_delivered() {
         let (dir, mut proc) = spawn_fake("delayed");
         let result = proc
-            .search(
-                "hello",
-                json!({}),
-                json!({}),
-                json!([]),
-                Duration::from_secs(3),
-            )
+            .search("hello", json!({}), json!({}), Duration::from_secs(3))
             .unwrap();
         assert_eq!(
             result
@@ -475,13 +467,7 @@ for line in sys.stdin:
     fn search_timeout_kills_hung_plugin() {
         let (dir, mut proc) = spawn_fake("timeout");
         let err = proc
-            .search(
-                "hang",
-                json!({}),
-                json!({}),
-                json!([]),
-                Duration::from_millis(300),
-            )
+            .search("hang", json!({}), json!({}), Duration::from_millis(300))
             .unwrap_err();
         assert!(err.contains("timeout"), "{err}");
         assert!(!proc.is_running());
