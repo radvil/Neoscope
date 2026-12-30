@@ -399,7 +399,6 @@ dependencies = [
 name = "neoscope-plugin-commandline"
 version = "1.2.4"
 dependencies = [
- "neoscope-core",
  "neoscope-plugin-sdk",
  "serde_json",
 ]

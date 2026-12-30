@@ -15,5 +15,80 @@
   "keybindings": {
     "confirm": "Return"
   },
-  "options": {}
+  "options": {
+    "commands": [
+      {
+        "id": "reboot",
+        "title": "Reboot",
+        "description": "Restart the system",
+        "icon": "system-reboot",
+        "dangerous": true,
+        "argv": ["systemctl", "reboot"]
+      },
+      {
+        "id": "poweroff",
+        "title": "Power Off",
+        "description": "Shut down the system",
+        "icon": "system-shutdown",
+        "dangerous": true,
+        "argv": ["systemctl", "poweroff"]
+      },
+      {
+        "id": "lockscreen",
+        "title": "Lock Screen",
+        "description": "Lock the current session",
+        "icon": "system-lock-screen",
+        "dangerous": true,
+        "argv": ["loginctl", "lock-session"]
+      },
+      {
+        "id": "clear-cache",
+        "title": "Clear Cache",
+        "description": "Clear plugin caches and rebuild app index",
+        "icon": "edit-clear-history",
+        "dangerous": false,
+        "effects": [
+          {"type": "clear_cache"}
+        ]
+      },
+      {
+        "id": "switch-dark-mode",
+        "title": "Switch to Dark Mode",
+        "description": "Apply kapture default-dark preset (+ lovi-sophia theme when not following system)",
+        "icon": "weather-clear-night",
+        "dangerous": false,
+        "argv": [
+          "kapture",
+          "apply",
+          "default-dark",
+          "--theme=light",
+          "--no-overlay",
+          "--skip=wallpaper,window-rules,panel-layout",
+          "--yes"
+        ],
+        "effects": [
+          {"type": "set_theme", "name": "lovi-sophia"}
+        ]
+      },
+      {
+        "id": "switch-light-mode",
+        "title": "Switch to Light Mode",
+        "description": "Apply kapture default-light preset (+ lovi-patricia theme when not following system)",
+        "icon": "weather-clear",
+        "dangerous": false,
+        "argv": [
+          "kapture",
+          "apply",
+          "default-light",
+          "--theme=dark",
+          "--no-overlay",
+          "--skip=wallpaper,window-rules,panel-layout",
+          "--yes"
+        ],
+        "effects": [
+          {"type": "set_theme", "name": "lovi-patricia"}
+        ]
+      }
+    ]
+  }
 }

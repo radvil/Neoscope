@@ -8,6 +8,5 @@ name = "commandline"
 path = "src/main.rs"
 
 [dependencies]
-neoscope-core = { path = "../../crates/core" }
 neoscope-plugin-sdk = { path = "../../crates/plugin-sdk" }
 serde_json = "1"

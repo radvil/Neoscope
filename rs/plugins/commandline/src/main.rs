@@ -1,131 +1,178 @@
-use std::path::PathBuf;
 use std::process::{Command, Stdio};
-use std::time::{SystemTime, UNIX_EPOCH};
 
-use neoscope_core::config::{load_user_map, save_user_map};
-use neoscope_core::ipc;
-use neoscope_core::paths::{config_path, socket_path};
-use neoscope_plugin_sdk::{run_plugin, Request, Response};
-use serde_json::{json, Map, Value};
+use neoscope_plugin_sdk::{run_plugin, ActivateReply, Effect, Request, Response};
+use serde_json::{json, Value};
 
-const CONFIRM_TTL_SECS: u64 = 10;
-
-#[derive(Clone)]
+#[derive(Clone, Debug, PartialEq)]
 struct CmdDef {
-    id: &'static str,
-    title: &'static str,
-    description: &'static str,
+    id: String,
+    title: String,
+    description: String,
     dangerous: bool,
-    argv: Option<&'static [&'static str]>,
-    icon: &'static str,
+    argv: Vec<String>,
+    effects: Vec<Effect>,
+    icon: String,
 }
 
-fn defaults() -> Vec<CmdDef> {
-    vec![
-        CmdDef {
-            id: "reboot",
-            title: "Reboot",
-            description: "Restart the system",
-            dangerous: true,
-            argv: Some(&["systemctl", "reboot"]),
-            icon: "system-reboot",
-        },
-        CmdDef {
-            id: "poweroff",
-            title: "Power Off",
-            description: "Shut down the system",
-            dangerous: true,
-            argv: Some(&["systemctl", "poweroff"]),
-            icon: "system-shutdown",
-        },
-        CmdDef {
-            id: "lockscreen",
-            title: "Lock Screen",
-            description: "Lock the current session",
-            dangerous: true,
-            argv: Some(&["loginctl", "lock-session"]),
-            icon: "system-lock-screen",
-        },
-        CmdDef {
-            id: "clear-cache",
-            title: "Clear Cache",
-            description: "Clear plugin caches and rebuild app index",
-            dangerous: false,
-            argv: None,
-            icon: "edit-clear-history",
-        },
-        CmdDef {
-            id: "switch-dark-mode",
-            title: "Switch to Dark Mode",
-            description: "Apply kapture default-dark preset (+ lovi-sophia theme when not following system)",
-            dangerous: false,
-            argv: Some(&[
-                "kapture",
-                "apply",
-                "default-dark",
-                "--theme=light",
-                "--no-overlay",
-                "--skip=wallpaper,window-rules,panel-layout",
-                "--yes",
-            ]),
-            icon: "weather-clear-night",
-        },
-        CmdDef {
-            id: "switch-light-mode",
-            title: "Switch to Light Mode",
-            description: "Apply kapture default-light preset (+ lovi-patricia theme when not following system)",
-            dangerous: false,
-            argv: Some(&[
-                "kapture",
-                "apply",
-                "default-light",
-                "--theme=dark",
-                "--no-overlay",
-                "--skip=wallpaper,window-rules,panel-layout",
-                "--yes",
-            ]),
-            icon: "weather-clear",
-        },
-    ]
+trait CommandRunner {
+    fn run(&self, argv: &[String]) -> Result<(), String>;
+}
+
+struct SystemCommandRunner;
+
+impl CommandRunner for SystemCommandRunner {
+    fn run(&self, argv: &[String]) -> Result<(), String> {
+        let Some(bin) = argv.first() else {
+            return Err("empty argv".to_string());
+        };
+        let mut child = Command::new(bin)
+            .args(&argv[1..])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .map_err(|e| format!("failed to spawn '{bin}': {e}"))?;
+        // Reap in the background so `activate` returns immediately (<3s timeout).
+        std::thread::spawn(move || {
+            let _ = child.wait();
+        });
+        Ok(())
+    }
+}
+
+struct State {
+    commands: Vec<CmdDef>,
+}
+
+impl Default for State {
+    fn default() -> Self {
+        Self {
+            commands: default_commands(),
+        }
+    }
+}
+
+fn default_commands() -> Vec<CmdDef> {
+    let raw: Value = serde_json::from_str(include_str!("../../../../extras/commandline/plugin.json"))
+        .unwrap_or_else(|_| json!({}));
+    raw.get("options")
+        .and_then(|o| o.get("commands"))
+        .and_then(Value::as_array)
+        .map(|arr| parse_command_list(arr))
+        .unwrap_or_default()
+}
+
+fn parse_command_entry(val: &Value) -> Option<CmdDef> {
+    let id = val.get("id").and_then(Value::as_str)?.trim();
+    if id.is_empty() {
+        return None;
+    }
+    let title = val
+        .get("title")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or(id)
+        .to_string();
+    let description = val
+        .get("description")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_string();
+    let dangerous = val
+        .get("dangerous")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    let icon = val
+        .get("icon")
+        .and_then(Value::as_str)
+        .unwrap_or("utilities-terminal")
+        .to_string();
+    let argv: Vec<String> = val
+        .get("argv")
+        .and_then(Value::as_array)
+        .map(|arr| {
+            arr.iter()
+                .filter_map(Value::as_str)
+                .map(str::to_string)
+                .collect()
+        })
+        .unwrap_or_default();
+    let effects: Vec<Effect> = val
+        .get("effects")
+        .cloned()
+        .and_then(|v| serde_json::from_value(v).ok())
+        .unwrap_or_default();
+
+    Some(CmdDef {
+        id: id.to_string(),
+        title,
+        description,
+        dangerous,
+        argv,
+        effects,
+        icon,
+    })
+}
+
+fn parse_command_list(arr: &[Value]) -> Vec<CmdDef> {
+    arr.iter().filter_map(parse_command_entry).collect()
+}
+
+fn merge_commands(manifest_options: Option<&Value>, user_config: Option<&Value>) -> Vec<CmdDef> {
+    let mut base = manifest_options
+        .and_then(|o| o.get("commands"))
+        .and_then(Value::as_array)
+        .map(|arr| parse_command_list(arr))
+        .unwrap_or_else(default_commands);
+
+    if let Some(cfg_cmds) = user_config
+        .and_then(|c| c.get("commands"))
+        .and_then(Value::as_array)
+    {
+        for cmd in parse_command_list(cfg_cmds) {
+            if let Some(existing) = base.iter_mut().find(|c| c.id == cmd.id) {
+                *existing = cmd;
+            } else {
+                base.push(cmd);
+            }
+        }
+    }
+    base
 }
 
 fn main() {
-    run_plugin(handle);
+    let mut state = State::default();
+    let runner = SystemCommandRunner;
+    run_plugin(|req| handle(req, &mut state, &runner));
 }
 
-fn handle(req: &Request) -> Response {
+fn handle(req: &Request, state: &mut State, runner: &dyn CommandRunner) -> Response {
     match req.method.as_str() {
-        "init" => Response::ok(req.id, json!({"ready": true})),
+        "init" => {
+            let opts = req.params.get("options");
+            let cfg = req.params.get("config");
+            if opts.is_some() || cfg.is_some() {
+                state.commands = merge_commands(opts, cfg);
+            }
+            Response::ok(req.id, json!({"ready": true}))
+        }
         "search" => {
+            let opts = req.params.get("options");
+            let cfg = req.params.get("config");
+            if opts.is_some() || cfg.is_some() {
+                state.commands = merge_commands(opts, cfg);
+            }
             let query = req
                 .params
                 .get("query")
                 .and_then(Value::as_str)
                 .unwrap_or("");
-            Response::ok(req.id, json!({"items": search(query)}))
+            Response::ok(req.id, json!({"items": search(query, &state.commands)}))
         }
         "activate" => {
             let payload = req.params.get("payload").cloned().unwrap_or(Value::Null);
-            let status = run_payload(&payload);
-            // Mouse-click activate: return ok so GUI hides; arm state persists in file.
-            Response::ok(req.id, json!({"ok": status != "refused", "status": status}))
-        }
-        "action" => {
-            let action = req
-                .params
-                .get("action")
-                .and_then(Value::as_str)
-                .unwrap_or("");
-            let payload = req.params.get("payload").cloned().unwrap_or(Value::Null);
-            if action != "confirm" {
-                return Response::ok(req.id, json!({"handled": false}));
-            }
-            let status = run_payload(&payload);
-            if status == "executed" {
-                // Best-effort: hide overlay after execution (matches python behavior).
-                let _ = ipc::send_request(&socket_path(), &json!({"cmd":"hide"}));
-            }
-            Response::ok(req.id, json!({"handled": true, "status": status}))
+            Response::ok(req.id, activate(&payload, &state.commands, runner))
         }
         "shutdown" => Response::ok(req.id, json!({"ok": true})),
         _ => Response::err(
@@ -149,99 +196,13 @@ fn trigger_filter(query: &str) -> Option<String> {
     None
 }
 
-fn now_secs() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_secs())
-        .unwrap_or(0)
-}
-
-fn arm_file() -> PathBuf {
-    std::env::temp_dir().join("neoscope-commandline-arm.json")
-}
-
-fn load_arms() -> Map<String, Value> {
-    let path = arm_file();
-    let Ok(text) = std::fs::read_to_string(path) else {
-        return Map::new();
-    };
-    let Ok(Value::Object(map)) = serde_json::from_str::<Value>(&text) else {
-        return Map::new();
-    };
-    let now = now_secs();
-    map.into_iter()
-        .filter(|(_k, v)| v.get("expires").and_then(Value::as_u64).unwrap_or(0) > now)
-        .collect()
-}
-
-fn save_arms(map: &Map<String, Value>) {
-    let path = arm_file();
-    if let Some(parent) = path.parent() {
-        let _ = std::fs::create_dir_all(parent);
-    }
-    let body =
-        serde_json::to_string(&Value::Object(map.clone())).unwrap_or_else(|_| "{}".to_string());
-    let tmp = path.with_extension("tmp");
-    if std::fs::write(&tmp, body).is_ok() {
-        let _ = std::fs::rename(&tmp, &path);
-    }
-}
-
-fn prune_arms() -> Map<String, Value> {
-    let map = load_arms();
-    if !map.is_empty() {
-        save_arms(&map);
-    }
-    map
-}
-
-fn qualified(plugin: &str, id: &str) -> String {
-    if plugin.is_empty() {
-        id.to_string()
-    } else {
-        format!("{plugin}:{id}")
-    }
-}
-
-fn search(query: &str) -> Vec<Value> {
+fn search(query: &str, commands: &[CmdDef]) -> Vec<Value> {
     let Some(needle) = trigger_filter(query) else {
         return vec![];
     };
-    let arms = prune_arms();
-    let defs = defaults();
-
-    // While armed, show only confirm row.
-    for def in &defs {
-        let qid = qualified("commandline", def.id);
-        if let Some(arm) = arms.get(&qid) {
-            let nonce = arm.get("nonce").and_then(Value::as_str).unwrap_or("");
-            return vec![json!({
-                "kind": "command",
-                "plugin": "commandline",
-                "provider": "commandline",
-                "title": format!("Confirm: {}?", def.title),
-                "subtitle": format!("Press Enter again to execute · {}", def.description),
-                "icon": def.icon,
-                "searchBarIcon": "commandline.svg",
-                "uiSlot": "",
-                "badges": ["⚠ Danger"],
-                "ui": {"row": {"badgeTone": "warning"}},
-                "payload": {
-                    "command_id": qid,
-                    "id": def.id,
-                    "plugin": "commandline",
-                    "dangerous": true,
-                    "confirm": true,
-                    "nonce": nonce
-                },
-                "actions": []
-            })];
-        }
-    }
 
     let mut out = Vec::new();
-    for def in &defs {
-        let qid = qualified("commandline", def.id);
+    for def in commands {
         let hay =
             format!("{} {} {} commandline", def.id, def.title, def.description).to_lowercase();
         if !needle.is_empty() && !needle.split_whitespace().all(|w| hay.contains(w)) {
@@ -253,7 +214,7 @@ fn search(query: &str) -> Vec<Value> {
             "Enter: run"
         };
         let mut item = json!({
-            "kind": "command",
+            "kind": "plugin",
             "plugin": "commandline",
             "provider": "commandline",
             "title": def.title,
@@ -262,11 +223,7 @@ fn search(query: &str) -> Vec<Value> {
             "searchBarIcon": "commandline.svg",
             "uiSlot": "",
             "payload": {
-                "command_id": qid,
-                "id": def.id,
-                "plugin": "commandline",
-                "dangerous": def.dangerous,
-                "confirm": false
+                "id": def.id
             },
             "actions": []
         });
@@ -279,171 +236,82 @@ fn search(query: &str) -> Vec<Value> {
     out
 }
 
-fn run_payload(payload: &Value) -> String {
+fn activate(payload: &Value, commands: &[CmdDef], runner: &dyn CommandRunner) -> Value {
     let command_id = payload
         .get("id")
         .and_then(Value::as_str)
         .unwrap_or("")
-        .to_string();
-    let plugin_id = payload
-        .get("plugin")
-        .and_then(Value::as_str)
-        .unwrap_or("commandline")
-        .to_string();
-    let qid = payload
-        .get("command_id")
-        .and_then(Value::as_str)
-        .map(|s| s.to_string())
-        .unwrap_or_else(|| qualified(&plugin_id, &command_id));
+        .trim();
     if command_id.is_empty() {
-        return "refused".to_string();
+        return json!({"ok": false, "error": "missing command id"});
     }
 
-    let defs = defaults();
-    let Some(def) = defs
-        .into_iter()
-        .find(|d| d.id == command_id && plugin_id == "commandline")
-    else {
-        // No foreign command execution in this minimal port.
-        return "refused".to_string();
+    let Some(def) = commands.iter().find(|d| d.id == command_id) else {
+        return json!({"ok": false, "error": format!("unknown command: {command_id}")});
     };
 
     if def.dangerous {
-        let mut arms = prune_arms();
-        let is_confirm = payload
-            .get("confirm")
+        let confirmed = payload
+            .get("confirmed")
             .and_then(Value::as_bool)
             .unwrap_or(false);
-        let nonce = payload
-            .get("nonce")
-            .and_then(Value::as_str)
-            .unwrap_or("")
-            .to_string();
-        if !is_confirm {
-            // Arm.
-            let new_nonce = format!("{}-{}", now_secs(), std::process::id());
-            arms.insert(
-                qid.clone(),
-                json!({"expires": now_secs() + CONFIRM_TTL_SECS, "nonce": new_nonce}),
-            );
-            save_arms(&arms);
-            return "armed".to_string();
-        }
-        // Confirm: require live arm and matching nonce.
-        let Some(arm) = arms.get(&qid) else {
-            return "refused".to_string();
-        };
-        let expected = arm.get("nonce").and_then(Value::as_str).unwrap_or("");
-        if nonce.is_empty() || nonce != expected {
-            return "refused".to_string();
-        }
-        arms.remove(&qid);
-        if arms.is_empty() {
-            let _ = std::fs::remove_file(arm_file());
-        } else {
-            save_arms(&arms);
+        if !confirmed {
+            return ActivateReply::confirm(
+                format!("Press Enter again to execute · {}", def.description),
+                json!({"id": def.id, "confirmed": true}),
+            )
+            .into_value();
         }
     }
 
-    // Execute allowlisted own command.
-    let ok = execute_default(def.id, def.argv);
-    if ok {
-        "executed".to_string()
-    } else {
-        "refused".to_string()
-    }
-}
-
-fn execute_default(id: &str, argv: Option<&'static [&'static str]>) -> bool {
-    match id {
-        "clear-cache" => {
-            // Prefer daemon IPC (clears plugin caches + rebuilds app index).
-            let resp = ipc::send_request(&socket_path(), &json!({"cmd":"clear_cache"}));
-            match resp {
-                Ok(v) => v.get("ok").and_then(Value::as_bool).unwrap_or(false),
-                Err(_) => false,
-            }
-        }
-        "switch-dark-mode" | "switch-light-mode" => {
-            let ok = run_argv(argv);
-            if ok {
-                let cfg = load_user_map(&config_path()).unwrap_or_default();
-                let follow_system = cfg
-                    .get("followSystem")
-                    .and_then(Value::as_bool)
-                    .unwrap_or(true);
-                if !follow_system {
-                    let theme = if id == "switch-dark-mode" {
-                        "lovi-sophia"
-                    } else {
-                        "lovi-patricia"
-                    };
-                    let _ = apply_theme_name(theme);
-                }
-            }
-            ok
-        }
-        _ => run_argv(argv),
-    }
-}
-
-fn run_argv(argv: Option<&'static [&'static str]>) -> bool {
-    let Some(argv) = argv else {
-        return false;
-    };
-    if argv.is_empty() {
-        return false;
-    }
-    let bin = argv[0];
-    let Some(path) = which(bin) else {
-        return false;
-    };
-    Command::new(path)
-        .args(&argv[1..])
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status()
-        .map(|s| s.success())
-        .unwrap_or(false)
-}
-
-fn which(bin: &str) -> Option<PathBuf> {
-    let path = std::env::var_os("PATH")?;
-    for dir in std::env::split_paths(&path) {
-        let candidate = dir.join(bin);
-        if candidate.is_file() {
-            return Some(candidate);
+    if !def.argv.is_empty() {
+        if let Err(err) = runner.run(&def.argv) {
+            return json!({"ok": false, "error": err});
         }
     }
-    None
-}
 
-fn apply_theme_name(name: &str) -> Result<(), String> {
-    let path = config_path();
-    let mut map = load_user_map(&path)?;
-    map.insert("followSystem".to_string(), Value::Bool(false));
-    map.insert(
-        "activeColorscheme".to_string(),
-        Value::String(name.to_string()),
-    );
-    save_user_map(&path, &map)
+    if !def.effects.is_empty() {
+        return ActivateReply::effects(def.effects.clone()).into_value();
+    }
+
+    json!({"ok": true})
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::Mutex;
 
-    #[test]
-    fn search_ignores_queries_without_cmd_prefix() {
-        assert!(search("").is_empty());
-        assert!(search("reboot").is_empty());
-        assert!(search("/other").is_empty());
+    #[derive(Default)]
+    struct RecordingCommandRunner {
+        recorded: Mutex<Vec<Vec<String>>>,
+    }
+
+    impl RecordingCommandRunner {
+        fn recorded(&self) -> Vec<Vec<String>> {
+            self.recorded.lock().unwrap().clone()
+        }
+    }
+
+    impl CommandRunner for RecordingCommandRunner {
+        fn run(&self, argv: &[String]) -> Result<(), String> {
+            self.recorded.lock().unwrap().push(argv.to_vec());
+            Ok(())
+        }
     }
 
     #[test]
-    fn search_lists_commands_with_cmd_prefix() {
-        let items = search("/cmd");
+    fn search_ignores_queries_without_cmd_prefix() {
+        let cmds = default_commands();
+        assert!(search("", &cmds).is_empty());
+        assert!(search("reboot", &cmds).is_empty());
+        assert!(search("/other", &cmds).is_empty());
+    }
+
+    #[test]
+    fn search_lists_commands_with_cmd_prefix_as_plugin_rows() {
+        let cmds = default_commands();
+        let items = search("/cmd", &cmds);
         let ids: Vec<&str> = items
             .iter()
             .filter_map(|item| item.get("payload")?.get("id")?.as_str())
@@ -459,22 +327,104 @@ mod tests {
                 "switch-light-mode",
             ]
         );
+        assert!(items.iter().all(|i| i.get("kind") == Some(&json!("plugin"))));
     }
 
     #[test]
     fn search_filters_commands_by_query() {
-        let cache_items = search("/cmd cache");
+        let cmds = default_commands();
+        let cache_items = search("/cmd cache", &cmds);
         let cache_ids: Vec<&str> = cache_items
             .iter()
             .filter_map(|item| item.get("payload")?.get("id")?.as_str())
             .collect();
         assert_eq!(cache_ids, vec!["clear-cache"]);
 
-        let dark_items = search("/cmd dark");
+        let dark_items = search("/cmd dark", &cmds);
         let dark_ids: Vec<&str> = dark_items
             .iter()
             .filter_map(|item| item.get("payload")?.get("id")?.as_str())
             .collect();
         assert_eq!(dark_ids, vec!["switch-dark-mode"]);
+    }
+
+    #[test]
+    fn user_config_overrides_and_adds_commands_without_rebuild() {
+        let mut state = State::default();
+        let runner = RecordingCommandRunner::default();
+        let req = Request {
+            id: 1,
+            method: "init".to_string(),
+            params: json!({
+                "options": {
+                    "commands": [
+                        {"id": "hello", "title": "Hello", "argv": ["echo", "hi"]}
+                    ]
+                },
+                "config": {
+                    "commands": [
+                        {"id": "hello", "title": "Hello Override", "argv": ["echo", "override"]},
+                        {"id": "custom", "title": "Custom Cmd", "argv": ["echo", "custom"]}
+                    ]
+                }
+            }),
+        };
+        let resp = handle(&req, &mut state, &runner);
+        assert_eq!(resp.result, Some(json!({"ready": true})));
+
+        let items = search("/cmd", &state.commands);
+        assert_eq!(items.len(), 2);
+        assert_eq!(items[0].get("title"), Some(&json!("Hello Override")));
+        assert_eq!(items[1].get("title"), Some(&json!("Custom Cmd")));
+
+        let act = activate(&json!({"id": "custom"}), &state.commands, &runner);
+        assert_eq!(act, json!({"ok": true}));
+        assert_eq!(
+            runner.recorded(),
+            vec![vec!["echo".to_string(), "custom".to_string()]]
+        );
+    }
+
+    #[test]
+    fn dangerous_command_returns_confirm_then_records_on_second_press() {
+        let cmds = default_commands();
+        let runner = RecordingCommandRunner::default();
+
+        // First press returns confirm prompt and runs nothing.
+        let first = activate(&json!({"id": "reboot"}), &cmds, &runner);
+        assert!(runner.recorded().is_empty());
+        let confirm = first.get("confirm").expect("expected confirm reply");
+        assert!(confirm
+            .get("message")
+            .and_then(Value::as_str)
+            .unwrap()
+            .contains("Press Enter again"));
+        let next_payload = confirm.get("payload").cloned().unwrap();
+
+        // Second press with confirmed payload records argv without spawning.
+        let second = activate(&next_payload, &cmds, &runner);
+        assert_eq!(second, json!({"ok": true}));
+        assert_eq!(
+            runner.recorded(),
+            vec![vec!["systemctl".to_string(), "reboot".to_string()]]
+        );
+    }
+
+    #[test]
+    fn clear_cache_and_theme_commands_return_protocol_effects() {
+        let cmds = default_commands();
+        let runner = RecordingCommandRunner::default();
+
+        let clear = activate(&json!({"id": "clear-cache"}), &cmds, &runner);
+        assert_eq!(clear, json!({"effects": [{"type": "clear_cache"}]}));
+        assert!(runner.recorded().is_empty());
+
+        let dark = activate(&json!({"id": "switch-dark-mode"}), &cmds, &runner);
+        assert_eq!(
+            dark,
+            json!({"effects": [{"type": "set_theme", "name": "lovi-sophia"}]})
+        );
+        assert_eq!(runner.recorded().len(), 1);
+        assert_eq!(runner.recorded()[0][0], "kapture");
     }
 }
