@@ -1100,7 +1100,7 @@ fn install_bundle_from_dir(src: &std::path::Path, prefix: &std::path::Path) -> R
     write_executable(&bin_dir.join("neoscope"), &neoscope_wrapper)?;
     write_executable(&bin_dir.join("neoscope-gui"), &gui_wrapper)?;
 
-    let service = format!("[Unit]\nDescription=Neoscope daemon\nDocumentation=https://github.com/radvil/Neoscope\n\n[Service]\nType=simple\nExecStart={}/bin/neoscope daemon\nRestart=on-failure\nRestartSec=1\n\n[Install]\nWantedBy=default.target\n", prefix.display());
+    let service = render_systemd_user_service(&bin_dir);
     std::fs::write(systemd_user_service_path(), service)
         .map_err(|e| format!("cannot write systemd service: {e}"))?;
     let _ = std::process::Command::new("systemctl")
@@ -1108,6 +1108,19 @@ fn install_bundle_from_dir(src: &std::path::Path, prefix: &std::path::Path) -> R
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
         .status();
+    let is_enabled = std::process::Command::new("systemctl")
+        .args(["--user", "is-enabled", "--quiet", "neoscope.service"])
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status()
+        .is_ok_and(|s| s.success());
+    if is_enabled {
+        let _ = std::process::Command::new("systemctl")
+            .args(["--user", "reenable", "neoscope.service"])
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status();
+    }
 
     Ok(())
 }
@@ -2058,4 +2071,70 @@ fn print_summary(
         "{}",
         dim(&format!("apps={}", s["apps"].as_u64().unwrap_or(0)), color)
     );
+}
+
+const SYSTEMD_SERVICE_TEMPLATE: &str =
+    include_str!("../../../../assets/systemd/user/neoscope.service");
+
+fn render_systemd_user_service(bin_dir: &std::path::Path) -> String {
+    let exec_line = format!("ExecStart={}/neoscope daemon", bin_dir.display());
+    let mut out = String::new();
+    for line in SYSTEMD_SERVICE_TEMPLATE.lines() {
+        if line.starts_with("ExecStart=") {
+            out.push_str(&exec_line);
+        } else {
+            out.push_str(line);
+        }
+        out.push('\n');
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn normalize_unit_without_exec_start(unit: &str) -> Vec<String> {
+        unit.lines()
+            .map(str::trim_end)
+            .filter(|line| !line.starts_with("ExecStart="))
+            .map(ToOwned::to_owned)
+            .collect()
+    }
+
+    #[test]
+    fn systemd_unit_requires_graphical_session_and_is_single_source_of_truth() {
+        assert!(SYSTEMD_SERVICE_TEMPLATE.contains("PartOf=graphical-session.target"));
+        assert!(SYSTEMD_SERVICE_TEMPLATE.contains("After=graphical-session.target"));
+        assert!(SYSTEMD_SERVICE_TEMPLATE.contains("WantedBy=graphical-session.target"));
+        assert!(!SYSTEMD_SERVICE_TEMPLATE.contains("WantedBy=default.target"));
+
+        let rendered = render_systemd_user_service(std::path::Path::new("/usr/bin"));
+        assert!(rendered.contains("ExecStart=/usr/bin/neoscope daemon\n"));
+        assert_eq!(
+            normalize_unit_without_exec_start(&rendered),
+            normalize_unit_without_exec_start(SYSTEMD_SERVICE_TEMPLATE)
+        );
+
+        let repo_root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .parent()
+            .and_then(|p| p.parent())
+            .and_then(|p| p.parent())
+            .expect("repo root");
+
+        let install_sh = std::fs::read_to_string(repo_root.join("install.sh")).unwrap();
+        assert!(install_sh.contains("share/neoscope/systemd/user/neoscope.service"));
+        assert!(!install_sh.contains("WantedBy=default.target"));
+        assert!(!install_sh.contains("cat > \"$SYSTEMD_USER_DIR/neoscope.service\""));
+
+        let rpm_spec =
+            std::fs::read_to_string(repo_root.join("packaging/rpm/neoscope.spec")).unwrap();
+        assert!(rpm_spec.contains("assets/systemd/user/neoscope.service"));
+        assert!(!rpm_spec.contains("WantedBy=default.target"));
+
+        let deb_rules =
+            std::fs::read_to_string(repo_root.join("packaging/deb/debian/rules")).unwrap();
+        assert!(deb_rules.contains("assets/systemd/user/neoscope.service"));
+        assert!(!deb_rules.contains("WantedBy=default.target"));
+    }
 }

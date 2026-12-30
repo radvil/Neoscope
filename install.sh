@@ -109,22 +109,15 @@ exec "$PREFIX/lib/neoscope/neoscope-gui" "$@"
 WRAP
   chmod +x "$BIN_DIR/neoscope-gui"
 
-  cat > "$SYSTEMD_USER_DIR/neoscope.service" <<UNIT
-[Unit]
-Description=Neoscope daemon
-Documentation=https://github.com/radvil/Neoscope
-
-[Service]
-Type=simple
-ExecStart=$BIN_DIR/neoscope daemon
-Restart=on-failure
-RestartSec=1
-
-[Install]
-WantedBy=default.target
-UNIT
+  sed "s|^ExecStart=.*|ExecStart=$BIN_DIR/neoscope daemon|" \
+    "$SRC/share/neoscope/systemd/user/neoscope.service" \
+    > "$SYSTEMD_USER_DIR/neoscope.service"
+  chmod 0644 "$SYSTEMD_USER_DIR/neoscope.service"
   if command -v systemctl >/dev/null 2>&1; then
     systemctl --user daemon-reload >/dev/null 2>&1 || true
+    if systemctl --user is-enabled --quiet neoscope.service 2>/dev/null; then
+      systemctl --user reenable neoscope.service >/dev/null 2>&1 || true
+    fi
   fi
 
   echo "==> Installed"

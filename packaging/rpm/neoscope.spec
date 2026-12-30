@@ -61,22 +61,8 @@ for manifest in %{buildroot}%{_datadir}/neoscope/extras/*/plugin.json; do
 done
 
 # systemd user service (packaged path)
-install -d %{buildroot}%{_userunitdir}
-cat > %{buildroot}%{_userunitdir}/neoscope.service << 'UNIT'
-[Unit]
-Description=Neoscope daemon
-Documentation=https://github.com/radvil/Neoscope
-
-[Service]
-Type=simple
-ExecStart=/usr/bin/neoscope daemon
-Restart=on-failure
-RestartSec=1
-
-[Install]
-WantedBy=default.target
-UNIT
-chmod 0644 %{buildroot}%{_userunitdir}/neoscope.service
+install -Dpm 0644 assets/systemd/user/neoscope.service %{buildroot}%{_userunitdir}/neoscope.service
+sed -i 's|^ExecStart=.*|ExecStart=/usr/bin/neoscope daemon|' %{buildroot}%{_userunitdir}/neoscope.service
 
 %post
 %systemd_user_post neoscope.service
