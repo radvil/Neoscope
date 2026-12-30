@@ -1919,7 +1919,9 @@ fn print_help() {
     println!("  list-colorschemes              List available colorschemes");
     println!("  set-colorscheme <name>         Set active colorscheme");
     println!("  follow-system on|off           Enable/disable system colorscheme follow");
-    println!("  exit-on-idle on|off            Enable/disable exiting hidden GUI after idle timeout");
+    println!(
+        "  exit-on-idle on|off            Enable/disable exiting hidden GUI after idle timeout"
+    );
     println!("  cycle-colorscheme [delta]      Cycle colorscheme");
     println!("  plugins                        List discovered plugins and theme packs");
     println!(
@@ -2114,7 +2116,9 @@ fn parse_on_off(value: &str, command_name: &str) -> Result<bool, String> {
     match value.to_lowercase().as_str() {
         "on" | "true" | "1" | "yes" => Ok(true),
         "off" | "false" | "0" | "no" => Ok(false),
-        _ => Err(format!("invalid {command_name} value '{value}' (use: on|off)")),
+        _ => Err(format!(
+            "invalid {command_name} value '{value}' (use: on|off)"
+        )),
     }
 }
 

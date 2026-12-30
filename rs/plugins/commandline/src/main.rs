@@ -68,8 +68,7 @@ impl CommandRunner for SystemCommandRunner {
             .map_err(|e| format!("failed to spawn '{bin}': {e}"))?;
 
         if wait_briefly {
-            let deadline =
-                std::time::Instant::now() + std::time::Duration::from_millis(1500);
+            let deadline = std::time::Instant::now() + std::time::Duration::from_millis(1500);
             loop {
                 match child.try_wait() {
                     Ok(Some(status)) => {
@@ -278,7 +277,10 @@ fn apply_command_patch(existing: &mut CmdDef, patch: &Value) {
     }
 }
 
-fn merge_commands(plugin_dir: Option<&std::path::Path>, user_config: Option<&Value>) -> Vec<CmdDef> {
+fn merge_commands(
+    plugin_dir: Option<&std::path::Path>,
+    user_config: Option<&Value>,
+) -> Vec<CmdDef> {
     let mut base = load_base_commands(plugin_dir);
 
     if let Some(cfg_cmds) = user_config
@@ -550,8 +552,8 @@ mod tests {
     fn user_config_overrides_and_adds_commands_without_rebuild() {
         let mut state = State::default();
         let runner = RecordingCommandRunner::default();
-        let plugin_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../extras/commandline");
+        let plugin_dir =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../extras/commandline");
         let req = Request {
             id: 1,
             method: "init".to_string(),
@@ -598,7 +600,12 @@ mod tests {
 
         // Retitling lockscreen preserves its dangerous flag and original argv.
         assert_eq!(items[2].get("title"), Some(&json!("Lock Now")));
-        let lock_first = activate(&json!({"id": "lockscreen"}), &state.commands, &runner, false);
+        let lock_first = activate(
+            &json!({"id": "lockscreen"}),
+            &state.commands,
+            &runner,
+            false,
+        );
         assert!(lock_first.get("confirm").is_some());
         assert!(runner.recorded().is_empty());
 
