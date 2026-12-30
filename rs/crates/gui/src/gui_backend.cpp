@@ -22,6 +22,8 @@ char *neoscope_gui_search_position();
 int neoscope_gui_max_visible_rows();
 bool neoscope_gui_animate_search();
 bool neoscope_gui_hide_cursor_on_show();
+bool neoscope_gui_exit_on_idle();
+int neoscope_gui_idle_timeout_ms();
 int neoscope_gui_search_debounce_ms();
 bool neoscope_gui_cycle_colorscheme(int delta);
 bool neoscope_gui_poll_kdeglobals();
@@ -74,7 +76,17 @@ GuiBackend::GuiBackend(QObject *parent)
             return;
         }
         m_daemonVisible = true;
+        updateIdleExitTimer();
         Q_EMIT visibilityChanged(true);
+    });
+
+    m_idleExitTimer = new QTimer(this);
+    m_idleExitTimer->setSingleShot(true);
+    connect(m_idleExitTimer, &QTimer::timeout, this, [this]() {
+        if (!m_daemonVisible && !m_shuttingDown && neoscope_gui_exit_on_idle()) {
+            m_shuttingDown = true;
+            QCoreApplication::quit();
+        }
     });
 
     m_searchDebounceTimer = new QTimer(this);
@@ -183,6 +195,7 @@ void GuiBackend::handleDaemonStateJson(const QString &json)
         m_daemonVisible = true;
         m_lastSeed = seed;
         m_lastVersion = version;
+        updateIdleExitTimer();
         Q_EMIT visibilityChanged(true);
         // Prefer live buffer text when buffer-key updated version; keep seed on first
         // open when no buffered text exists (initial version is 0).
@@ -200,6 +213,7 @@ void GuiBackend::handleDaemonStateJson(const QString &json)
         m_daemonVisible = false;
         m_lastSeed.clear();
         m_lastVersion = version;
+        updateIdleExitTimer();
         Q_EMIT visibilityChanged(false);
     }
     if (hasInjection) {
@@ -594,8 +608,21 @@ void GuiBackend::notifyHidden()
 {
     clearArmedCommand();
     m_daemonVisible = false;
+    updateIdleExitTimer();
     Q_UNUSED(QtConcurrent::run([]() { neoscope_gui_hide(); }));
     qInfo() << "neoscope-gui: notifyHidden";
+}
+
+void GuiBackend::updateIdleExitTimer()
+{
+    if (m_idleExitTimer == nullptr) {
+        return;
+    }
+    if (m_daemonVisible || m_shuttingDown || !neoscope_gui_exit_on_idle()) {
+        m_idleExitTimer->stop();
+        return;
+    }
+    m_idleExitTimer->start(neoscope_gui_idle_timeout_ms());
 }
 
 void GuiBackend::clearArmedCommand()
@@ -742,6 +769,7 @@ void GuiBackend::launchResultAsync(const QVariantMap &result, bool secondary, in
                 if (hide) {
                     Q_UNUSED(QtConcurrent::run([]() { neoscope_gui_hide(); }));
                     m_daemonVisible = false;
+                    updateIdleExitTimer();
                     Q_EMIT visibilityChanged(false);
                 }
                 Q_EMIT launchFinished(res, rowIndex);

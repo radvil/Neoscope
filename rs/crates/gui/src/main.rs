@@ -49,6 +49,11 @@ fn resolve_qml_path() -> PathBuf {
 }
 
 fn main() {
+    if std::env::var_os("QT_QUICK_BACKEND").is_none() {
+        // Default to software rendering (~48 MB vs ~86 MB GUI PSS) unless overridden.
+        std::env::set_var("QT_QUICK_BACKEND", "software");
+    }
+
     // Single-instance + argv commands (`neoscope-gui toggle` from the
     // desktop shortcut): a duplicate launch forwards toggle/open/hide to
     // the daemon and exits instead of stacking another window whose

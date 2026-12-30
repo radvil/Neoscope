@@ -273,17 +273,22 @@ fn run() -> Result<(), String> {
             }
         }
         [cmd, value] if cmd == "follow-system" => {
-            let enabled = match value.to_lowercase().as_str() {
-                "on" | "true" | "1" | "yes" => true,
-                "off" | "false" | "0" | "no" => false,
-                _ => {
-                    return Err(format!(
-                        "invalid follow-system value '{value}' (use: on|off)"
-                    ))
-                }
-            };
+            let enabled = parse_on_off(value, "follow-system")?;
             save_user_change(|map| {
                 map.insert("followSystem".to_string(), Value::Bool(enabled));
+            })?;
+            let cfg = Config::load();
+            let schemes = load_theme_registry(&cfg);
+            if json_out {
+                print_summary_json(&cfg, &schemes);
+            } else {
+                print_summary(&cfg, &schemes);
+            }
+        }
+        [cmd, value] if cmd == "exit-on-idle" => {
+            let enabled = parse_on_off(value, "exit-on-idle")?;
+            save_user_change(|map| {
+                map.insert("exitGuiOnIdle".to_string(), Value::Bool(enabled));
             })?;
             let cfg = Config::load();
             let schemes = load_theme_registry(&cfg);
@@ -1909,6 +1914,7 @@ fn print_help() {
     println!("  list-colorschemes              List available colorschemes");
     println!("  set-colorscheme <name>         Set active colorscheme");
     println!("  follow-system on|off           Enable/disable system colorscheme follow");
+    println!("  exit-on-idle on|off            Enable/disable exiting hidden GUI after idle timeout");
     println!("  cycle-colorscheme [delta]      Cycle colorscheme");
     println!("  plugins                        List discovered plugins and theme packs");
     println!(
@@ -2097,6 +2103,14 @@ fn print_summary(
         "{}",
         dim(&format!("apps={}", s["apps"].as_u64().unwrap_or(0)), color)
     );
+}
+
+fn parse_on_off(value: &str, command_name: &str) -> Result<bool, String> {
+    match value.to_lowercase().as_str() {
+        "on" | "true" | "1" | "yes" => Ok(true),
+        "off" | "false" | "0" | "no" => Ok(false),
+        _ => Err(format!("invalid {command_name} value '{value}' (use: on|off)")),
+    }
 }
 
 const SYSTEMD_SERVICE_TEMPLATE: &str =
