@@ -73,8 +73,10 @@ private:
     // armed-command snapshot); never touch members or emit signals. The
     // returned map may carry "_hide"/"_armedName"/"_armedToken" keys for
     // the finished handler to apply on the UI thread.
-    static QVariantMap launchBlocking(const QVariantMap &result, bool secondary,
-                                      const QString &armedName, const QString &armedToken);
+    static QVariantMap launchBlocking(const QVariantMap &result, bool secondary, int rowIndex,
+                                      const QString &armedName, const QString &armedToken,
+                                      const QString &confirmPlugin, int confirmRowIndex,
+                                      const QByteArray &confirmPayloadJson);
     static QVariantMap launchCommandBlocking(const QVariantMap &result,
                                              const QString &armedName, const QString &armedToken);
 
@@ -87,6 +89,9 @@ private:
     std::atomic<quint64> m_searchGeneration{0};
     QString m_armedCommandName;
     QString m_armedCommandToken;
+    QString m_confirmPlugin;
+    int m_confirmRowIndex = -1;
+    QByteArray m_confirmPayloadJson;
     QTimer *m_searchDebounceTimer = nullptr;
     QFutureWatcher<QString> *m_daemonPollWatcher = nullptr;
     QFutureWatcher<bool> *m_paletteWatcher = nullptr;

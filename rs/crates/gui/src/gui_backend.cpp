@@ -33,7 +33,7 @@ char *neoscope_gui_search_stream(const char *query, void (*callback)(void *, con
 char *neoscope_gui_search_apps_only(const char *query);
 char *neoscope_gui_command_mode_json(const char *query);
 bool neoscope_gui_launch(const char *exec, bool terminal);
-bool neoscope_gui_activate(const char *plugin, const char *payload_json, bool secondary);
+char *neoscope_gui_activate(const char *plugin, const char *payload_json, bool secondary);
 bool neoscope_gui_action(const char *plugin, const char *action, const char *payload_json);
 char *neoscope_gui_keybinding_action(const char *plugin, const char *combo);
 char *neoscope_gui_ui_slot_json(const char *plugin, const char *slot);
@@ -604,6 +604,9 @@ void GuiBackend::clearArmedCommand()
 {
     m_armedCommandName.clear();
     m_armedCommandToken.clear();
+    m_confirmPlugin.clear();
+    m_confirmRowIndex = -1;
+    m_confirmPayloadJson.clear();
 }
 
 QVariantMap GuiBackend::launchCommandBlocking(const QVariantMap &result,
@@ -657,8 +660,26 @@ QVariantMap GuiBackend::launchCommandBlocking(const QVariantMap &result,
     return {{"ok", true}, {"executed", true}, {"commandName", commandName}};
 }
 
-QVariantMap GuiBackend::launchBlocking(const QVariantMap &result, bool secondary,
-                                        const QString &armedName, const QString &armedToken)
+static QByteArray jsonValueToCompactUtf8(const QJsonValue &val)
+{
+    if (val.isObject()) {
+        return QJsonDocument(val.toObject()).toJson(QJsonDocument::Compact);
+    }
+    if (val.isArray()) {
+        return QJsonDocument(val.toArray()).toJson(QJsonDocument::Compact);
+    }
+    // Wrap scalar/null in an array and strip '[' ']' so any JSON value is valid.
+    const QByteArray wrapped = QJsonDocument(QJsonArray{val}).toJson(QJsonDocument::Compact);
+    if (wrapped.size() >= 2) {
+        return wrapped.mid(1, wrapped.size() - 2);
+    }
+    return QByteArrayLiteral("{}");
+}
+
+QVariantMap GuiBackend::launchBlocking(const QVariantMap &result, bool secondary, int rowIndex,
+                                        const QString &armedName, const QString &armedToken,
+                                        const QString &confirmPlugin, int confirmRowIndex,
+                                        const QByteArray &confirmPayloadJson)
 {
     const QString kind = result.value(QStringLiteral("kind")).toString();
     const QVariantMap payload = result.value(QStringLiteral("payload")).toMap();
@@ -690,16 +711,48 @@ QVariantMap GuiBackend::launchBlocking(const QVariantMap &result, bool secondary
 
     const QString plugin = result.value(QStringLiteral("plugin")).toString().trimmed();
     if (!plugin.isEmpty()) {
-        const QJsonObject payloadObj = QJsonObject::fromVariantMap(payload);
-        const QByteArray payloadJson = QJsonDocument(payloadObj).toJson(QJsonDocument::Compact);
+        const bool isConfirming =
+            !confirmPlugin.isEmpty() && confirmPlugin == plugin && confirmRowIndex == rowIndex;
+        const QByteArray payloadJson = isConfirming
+            ? confirmPayloadJson
+            : QJsonDocument(QJsonObject::fromVariantMap(payload)).toJson(QJsonDocument::Compact);
         const QByteArray pluginBytes = plugin.toUtf8();
-        const bool ok = neoscope_gui_activate(pluginBytes.constData(), payloadJson.constData(),
-                                              secondary);
-        if (ok) {
-            return {{"ok", true}, {"_hide", true}};
+        const QString json = take_string(neoscope_gui_activate(
+            pluginBytes.constData(), payloadJson.constData(), secondary));
+        const QJsonDocument doc = QJsonDocument::fromJson(json.toUtf8());
+        const QJsonObject obj = doc.isObject() ? doc.object() : QJsonObject();
+        if (!obj.value(QStringLiteral("ok")).toBool(false)) {
+            const QString err =
+                obj.value(QStringLiteral("error")).toString(QStringLiteral("plugin activation failed"));
+            qWarning() << "neoscope-gui: activate failed for plugin" << plugin << err;
+            return {{"ok", false}, {"error", err}};
         }
-        qWarning() << "neoscope-gui: activate failed for plugin" << plugin;
-        return {{"ok", false}, {"error", QStringLiteral("plugin activation failed")}};
+
+        const QJsonObject resObj = obj.value(QStringLiteral("result")).toObject();
+        if (resObj.value(QStringLiteral("confirm")).isObject()) {
+            const QJsonObject confirmObj = resObj.value(QStringLiteral("confirm")).toObject();
+            const QString message = confirmObj.value(QStringLiteral("message"))
+                                        .toString(QStringLiteral("Press Enter again to confirm"));
+            const QByteArray nextPayloadJson =
+                jsonValueToCompactUtf8(confirmObj.value(QStringLiteral("payload")));
+            return {
+                {"ok", true},
+                {"armed", true},
+                {"message", message},
+                {"_confirmPlugin", plugin},
+                {"_confirmRowIndex", rowIndex},
+                {"_confirmPayloadJson", nextPayloadJson},
+            };
+        }
+
+        if (resObj.contains(QStringLiteral("ok")) && !resObj.value(QStringLiteral("ok")).toBool(true)) {
+            const QString err =
+                resObj.value(QStringLiteral("error")).toString(QStringLiteral("plugin activation failed"));
+            qWarning() << "neoscope-gui: activate returned error for plugin" << plugin << err;
+            return {{"ok", false}, {"error", err}};
+        }
+
+        return {{"ok", true}, {"_hide", true}};
     }
 
     qInfo() << "neoscope-gui: launchResult missing exec/plugin";
@@ -712,12 +765,15 @@ void GuiBackend::launchResultAsync(const QVariantMap &result, bool secondary, in
         return;
     }
     m_launchInFlight = true;
-    // Snapshot armed-command state and capture the search generation:
+    // Snapshot armed/confirm state and capture the search generation:
     // the worker operates only on these copies, and the finished handler
     // applies state back only if no newer search superseded this launch
-    // (typing already cleared the armed command via searchAsync).
+    // (typing already cleared pending confirmations via searchAsync).
     const QString armedName = m_armedCommandName;
     const QString armedToken = m_armedCommandToken;
+    const QString confirmPlugin = m_confirmPlugin;
+    const int confirmRowIndex = m_confirmRowIndex;
+    const QByteArray confirmPayloadJson = m_confirmPayloadJson;
     const quint64 generation = currentSearchGeneration();
     auto *watcher = new QFutureWatcher<QVariantMap>(this);
     connect(watcher, &QFutureWatcher<QVariantMap>::finished, this,
@@ -728,9 +784,19 @@ void GuiBackend::launchResultAsync(const QVariantMap &result, bool secondary, in
                 const bool hide = res.take(QStringLiteral("_hide")).toBool();
                 const QString newArmedName = res.take(QStringLiteral("_armedName")).toString();
                 const QString newArmedToken = res.take(QStringLiteral("_armedToken")).toString();
+                const QString newConfirmPlugin = res.take(QStringLiteral("_confirmPlugin")).toString();
+                const int newConfirmRowIndex =
+                    res.contains(QStringLiteral("_confirmRowIndex"))
+                        ? res.take(QStringLiteral("_confirmRowIndex")).toInt()
+                        : -1;
+                const QByteArray newConfirmPayloadJson =
+                    res.take(QStringLiteral("_confirmPayloadJson")).toByteArray();
                 if (generation == currentSearchGeneration()) {
                     m_armedCommandName = newArmedName;
                     m_armedCommandToken = newArmedToken;
+                    m_confirmPlugin = newConfirmPlugin;
+                    m_confirmRowIndex = newConfirmRowIndex;
+                    m_confirmPayloadJson = newConfirmPayloadJson;
                 }
                 if (hide) {
                     Q_UNUSED(QtConcurrent::run([]() { neoscope_gui_hide(); }));
@@ -740,8 +806,10 @@ void GuiBackend::launchResultAsync(const QVariantMap &result, bool secondary, in
                 Q_EMIT launchFinished(res, rowIndex);
             });
     watcher->setFuture(QtConcurrent::run(
-        [result, secondary, armedName, armedToken]() {
-            return launchBlocking(result, secondary, armedName, armedToken);
+        [result, secondary, rowIndex, armedName, armedToken, confirmPlugin, confirmRowIndex,
+         confirmPayloadJson]() {
+            return launchBlocking(result, secondary, rowIndex, armedName, armedToken,
+                                  confirmPlugin, confirmRowIndex, confirmPayloadJson);
         }));
 }
 

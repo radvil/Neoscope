@@ -471,14 +471,16 @@ pub extern "C" fn neoscope_gui_activate(
     plugin: *const c_char,
     payload_json: *const c_char,
     secondary: bool,
-) -> bool {
+) -> *mut c_char {
     let plugin = unsafe {
         if plugin.is_null() {
-            return false;
+            return cstring(json!({"ok":false,"error":"missing plugin"}).to_string());
         }
         match CStr::from_ptr(plugin).to_str() {
             Ok(s) => s,
-            Err(_) => return false,
+            Err(_) => {
+                return cstring(json!({"ok":false,"error":"invalid plugin utf-8"}).to_string());
+            }
         }
     };
     let payload: serde_json::Value = unsafe {
@@ -494,8 +496,9 @@ pub extern "C" fn neoscope_gui_activate(
     let resp = ipc::send_request(
         &neoscope_core::paths::socket_path(),
         &json!({"cmd":"activate","plugin": plugin, "payload": payload, "secondary": secondary}),
-    );
-    matches!(resp, Ok(v) if v.get("ok").and_then(|x| x.as_bool()) == Some(true))
+    )
+    .unwrap_or_else(|e| json!({"ok":false,"error":e}));
+    cstring(resp.to_string())
 }
 
 #[no_mangle]

@@ -204,6 +204,20 @@ fn new_confirm_token() -> String {
     buf.iter().map(|b| format!("{b:02x}")).collect()
 }
 
+/// Abstraction for executing external command `argv` so tests can substitute
+/// a harmless recorder without ever spawning real system/power commands.
+pub(super) trait CommandRunner {
+    fn run(&self, argv: &[String]) -> Result<(), String>;
+}
+
+struct SystemCommandRunner;
+
+impl CommandRunner for SystemCommandRunner {
+    fn run(&self, argv: &[String]) -> Result<(), String> {
+        spawn_argv(argv)
+    }
+}
+
 fn spawn_argv(argv: &[String]) -> Result<(), String> {
     let Some(bin) = argv.first() else {
         return Err("empty argv".to_string());
@@ -436,6 +450,16 @@ pub(super) fn handle_command_unlocked(
     state: &Mutex<DaemonState>,
     msg: &Value,
 ) -> (Value, bool, u64) {
+    let config_path = crate::paths::config_path();
+    handle_command_unlocked_with_runner(state, msg, &SystemCommandRunner, &config_path)
+}
+
+pub(super) fn handle_command_unlocked_with_runner(
+    state: &Mutex<DaemonState>,
+    msg: &Value,
+    runner: &dyn CommandRunner,
+    config_path: &std::path::Path,
+) -> (Value, bool, u64) {
     let name = msg.get("name").and_then(Value::as_str).unwrap_or("");
     if name.is_empty() {
         let (visible, version) = {
@@ -480,30 +504,29 @@ pub(super) fn handle_command_unlocked(
     };
     let resp = match &entry.action {
         CommandAction::ClearCache => handle_clear_cache_unlocked(state).0,
-        CommandAction::Argv(argv) => match spawn_argv(argv) {
+        CommandAction::Argv(argv) => match runner.run(argv) {
             Ok(()) => json!({"ok": true, "result": {"spawned": true, "argv": argv}}),
             Err(e) => json!({"ok": false, "error": e}),
         },
         CommandAction::SwitchTheme { argv, theme_name } => {
             let result = (|| -> Result<Value, String> {
-                spawn_argv(argv)?;
-                let path = crate::paths::config_path();
-                let mut map = crate::config::load_user_map(&path)?;
-                let follow_system = Config::load_from(&path).follow_system;
+                runner.run(argv)?;
+                let mut map = crate::config::load_user_map(config_path)?;
+                let follow_system = Config::load_from(config_path).follow_system;
                 if !follow_system {
                     map.insert("followSystem".to_string(), Value::Bool(false));
                     map.insert(
                         "activeColorscheme".to_string(),
                         Value::String(theme_name.clone()),
                     );
-                    crate::config::save_user_map(&path, &map)?;
+                    crate::config::save_user_map(config_path, &map)?;
                     Ok(json!({"theme": theme_name, "spawned": true}))
                 } else {
                     Ok(json!({"theme": Value::Null, "spawned": true, "followSystem": true}))
                 }
             })();
             // Refresh cached config outside the lock acquisition.
-            let config = Config::load();
+            let config = Config::load_from(config_path);
             let apps = apps::load_desktop_apps();
             let mut st = lock_state(state);
             st.config = config;
@@ -608,6 +631,213 @@ mod tests {
         assert_eq!(saved.get("followSystem"), Some(&json!(false)));
         assert_eq!(saved.get("activeColorscheme"), Some(&json!("lovi-sophia")));
 
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[derive(Default)]
+    struct RecordingCommandRunner {
+        recorded: Mutex<Vec<Vec<String>>>,
+    }
+
+    impl RecordingCommandRunner {
+        fn recorded(&self) -> Vec<Vec<String>> {
+            self.recorded.lock().unwrap().clone()
+        }
+    }
+
+    impl CommandRunner for RecordingCommandRunner {
+        fn run(&self, argv: &[String]) -> Result<(), String> {
+            self.recorded.lock().unwrap().push(argv.to_vec());
+            Ok(())
+        }
+    }
+
+    fn temp_test_dir(prefix: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!(
+            "{prefix}-{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn command_listing_includes_builtin_and_manifest_commands() {
+        let mut st = DaemonState::default();
+        st.rebuild_commands();
+        let resp = st.list_commands_response();
+        assert_eq!(resp.get("ok"), Some(&json!(true)));
+        let cmds = resp.get("commands").and_then(Value::as_array).unwrap();
+        let ids: Vec<&str> = cmds
+            .iter()
+            .filter_map(|c| c.get("id").and_then(Value::as_str))
+            .collect();
+        assert!(ids.contains(&"reboot"));
+        assert!(ids.contains(&"poweroff"));
+        assert!(ids.contains(&"lockscreen"));
+        assert!(ids.contains(&"clear-cache"));
+        assert!(ids.contains(&"switch-dark-mode"));
+        assert!(ids.contains(&"switch-light-mode"));
+    }
+
+    #[test]
+    fn dangerous_command_refused_without_token_and_records_nothing() {
+        let dir = temp_test_dir("neoscope-cmd-refuse");
+        let cfg_path = dir.join("config.json");
+        let state = Mutex::new(DaemonState::default());
+        state.lock().unwrap().rebuild_commands();
+        let runner = RecordingCommandRunner::default();
+
+        // Missing token must be refused.
+        let (resp, _, _) = handle_command_unlocked_with_runner(
+            &state,
+            &json!({"cmd": "command", "name": "reboot"}),
+            &runner,
+            &cfg_path,
+        );
+        assert_eq!(resp.get("ok"), Some(&json!(false)), "{resp}");
+        assert!(runner.recorded().is_empty());
+
+        // Wrong token must also be refused.
+        let arm = state
+            .lock()
+            .unwrap()
+            .handle_arm_command_msg(&json!({"name": "reboot"}));
+        assert_eq!(arm.get("ok"), Some(&json!(true)), "{arm}");
+        let (resp2, _, _) = handle_command_unlocked_with_runner(
+            &state,
+            &json!({"cmd": "command", "name": "reboot", "confirm_token": "wrong-token"}),
+            &runner,
+            &cfg_path,
+        );
+        assert_eq!(resp2.get("ok"), Some(&json!(false)), "{resp2}");
+        assert!(runner.recorded().is_empty());
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn dangerous_command_armed_and_confirmed_records_argv_without_spawning() {
+        let dir = temp_test_dir("neoscope-cmd-confirm");
+        let cfg_path = dir.join("config.json");
+        let state = Mutex::new(DaemonState::default());
+        state.lock().unwrap().rebuild_commands();
+        let runner = RecordingCommandRunner::default();
+
+        let arm = state
+            .lock()
+            .unwrap()
+            .handle_arm_command_msg(&json!({"name": "reboot"}));
+        let token = arm.get("token").and_then(Value::as_str).unwrap().to_string();
+        assert!(!token.is_empty());
+
+        let (resp, _, _) = handle_command_unlocked_with_runner(
+            &state,
+            &json!({"cmd": "command", "name": "reboot", "confirm_token": token}),
+            &runner,
+            &cfg_path,
+        );
+        assert_eq!(resp.get("ok"), Some(&json!(true)), "{resp}");
+        assert_eq!(
+            runner.recorded(),
+            vec![vec!["systemctl".to_string(), "reboot".to_string()]]
+        );
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn switch_theme_command_uses_recorder_and_temp_config() {
+        let dir = temp_test_dir("neoscope-cmd-theme");
+        let cfg_path = dir.join("config.json");
+        std::fs::write(&cfg_path, r#"{"followSystem": false}"#).unwrap();
+
+        let state = Mutex::new(DaemonState::default());
+        state.lock().unwrap().rebuild_commands();
+        let runner = RecordingCommandRunner::default();
+
+        let (resp, _, _) = handle_command_unlocked_with_runner(
+            &state,
+            &json!({"cmd": "command", "name": "switch-dark-mode"}),
+            &runner,
+            &cfg_path,
+        );
+        assert_eq!(resp.get("ok"), Some(&json!(true)), "{resp}");
+        assert_eq!(runner.recorded().len(), 1);
+        assert_eq!(runner.recorded()[0][0], "kapture");
+
+        let saved: Value =
+            serde_json::from_str(&std::fs::read_to_string(&cfg_path).unwrap()).unwrap();
+        assert_eq!(saved.get("activeColorscheme"), Some(&json!("lovi-sophia")));
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn clear_cache_invokes_plugins_in_isolated_temp_dir() {
+        use crate::plugins::{PluginManifest, PluginSource};
+        use std::os::unix::fs::PermissionsExt;
+
+        let dir = temp_test_dir("neoscope-cmd-clear-cache");
+        let log = dir.join("clear.log");
+        let script = dir.join("plugin.py");
+        let py = r#"#!/usr/bin/env python3
+import sys, json
+LOG = "__LOG__"
+for line in sys.stdin:
+    if not line.strip():
+        continue
+    req = json.loads(line)
+    method, rid = req.get("method"), req.get("id")
+    if method == "clear_cache":
+        with open(LOG, "a") as f:
+            f.write("cleared\n")
+        result = {"cleared": True}
+    else:
+        result = {}
+    sys.stdout.write(json.dumps({"id": rid, "result": result}) + "\n")
+    sys.stdout.flush()
+    if method == "shutdown":
+        break
+"#
+        .replace("__LOG__", &log.to_string_lossy());
+        std::fs::write(&script, py).unwrap();
+        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+        let state = Mutex::new(DaemonState {
+            plugins: vec![DiscoveredPlugin {
+                dir: dir.clone(),
+                source: PluginSource::User,
+                manifest: PluginManifest {
+                    id: "cache-test".to_string(),
+                    name: "cache-test".to_string(),
+                    version: "1.0.0".to_string(),
+                    enabled: true,
+                    description: String::new(),
+                    icon: String::new(),
+                    search_bar_icon: String::new(),
+                    show_when: "always".to_string(),
+                    exec: Some(script.to_string_lossy().into_owned()),
+                    command_prefixes: Vec::new(),
+                    after: None,
+                    raw: serde_json::Map::new(),
+                },
+            }],
+            ..DaemonState::default()
+        });
+
+        let (resp, _, _) = handle_clear_cache_unlocked(&state);
+        assert_eq!(resp.get("ok"), Some(&json!(true)), "{resp}");
+        let cleared = resp.get("cleared").and_then(Value::as_array).unwrap();
+        assert_eq!(cleared.len(), 1);
+        assert_eq!(cleared[0].get("plugin"), Some(&json!("cache-test")));
+        assert_eq!(cleared[0].get("ok"), Some(&json!(true)));
+        assert_eq!(std::fs::read_to_string(&log).unwrap().trim(), "cleared");
+
+        state.lock().unwrap().stop_all_plugins();
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

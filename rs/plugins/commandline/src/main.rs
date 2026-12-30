@@ -429,3 +429,52 @@ fn apply_theme_name(name: &str) -> Result<(), String> {
     );
     save_user_map(&path, &map)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn search_ignores_queries_without_cmd_prefix() {
+        assert!(search("").is_empty());
+        assert!(search("reboot").is_empty());
+        assert!(search("/other").is_empty());
+    }
+
+    #[test]
+    fn search_lists_commands_with_cmd_prefix() {
+        let items = search("/cmd");
+        let ids: Vec<&str> = items
+            .iter()
+            .filter_map(|item| item.get("payload")?.get("id")?.as_str())
+            .collect();
+        assert_eq!(
+            ids,
+            vec![
+                "reboot",
+                "poweroff",
+                "lockscreen",
+                "clear-cache",
+                "switch-dark-mode",
+                "switch-light-mode",
+            ]
+        );
+    }
+
+    #[test]
+    fn search_filters_commands_by_query() {
+        let cache_items = search("/cmd cache");
+        let cache_ids: Vec<&str> = cache_items
+            .iter()
+            .filter_map(|item| item.get("payload")?.get("id")?.as_str())
+            .collect();
+        assert_eq!(cache_ids, vec!["clear-cache"]);
+
+        let dark_items = search("/cmd dark");
+        let dark_ids: Vec<&str> = dark_items
+            .iter()
+            .filter_map(|item| item.get("payload")?.get("id")?.as_str())
+            .collect();
+        assert_eq!(dark_ids, vec!["switch-dark-mode"]);
+    }
+}
