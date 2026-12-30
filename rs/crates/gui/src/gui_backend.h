@@ -75,6 +75,7 @@ private:
     // handler to apply on the UI thread.
     static QVariantMap launchBlocking(const QVariantMap &result, bool secondary, int rowIndex,
                                       const QString &confirmPlugin, int confirmRowIndex,
+                                      const QByteArray &confirmOriginalPayloadJson,
                                       const QByteArray &confirmPayloadJson);
 
     bool m_daemonVisible = false;
@@ -86,6 +87,7 @@ private:
     std::atomic<quint64> m_searchGeneration{0};
     QString m_confirmPlugin;
     int m_confirmRowIndex = -1;
+    QByteArray m_confirmOriginalPayloadJson;
     QByteArray m_confirmPayloadJson;
     QTimer *m_searchDebounceTimer = nullptr;
     QFutureWatcher<QString> *m_daemonPollWatcher = nullptr;

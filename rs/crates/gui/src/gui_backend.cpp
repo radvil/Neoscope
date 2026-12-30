@@ -602,6 +602,7 @@ void GuiBackend::clearArmedCommand()
 {
     m_confirmPlugin.clear();
     m_confirmRowIndex = -1;
+    m_confirmOriginalPayloadJson.clear();
     m_confirmPayloadJson.clear();
 }
 
@@ -621,8 +622,16 @@ static QByteArray jsonValueToCompactUtf8(const QJsonValue &val)
     return QByteArrayLiteral("{}");
 }
 
+static QByteArray canonicalRowPayloadJson(const QVariantMap &payload)
+{
+    QJsonObject obj = QJsonObject::fromVariantMap(payload);
+    obj.remove(QStringLiteral("armed"));
+    return QJsonDocument(obj).toJson(QJsonDocument::Compact);
+}
+
 QVariantMap GuiBackend::launchBlocking(const QVariantMap &result, bool secondary, int rowIndex,
                                         const QString &confirmPlugin, int confirmRowIndex,
+                                        const QByteArray &confirmOriginalPayloadJson,
                                         const QByteArray &confirmPayloadJson)
 {
     const QVariantMap payload = result.value(QStringLiteral("payload")).toMap();
@@ -641,8 +650,11 @@ QVariantMap GuiBackend::launchBlocking(const QVariantMap &result, bool secondary
 
     const QString plugin = result.value(QStringLiteral("plugin")).toString().trimmed();
     if (!plugin.isEmpty()) {
-        const bool isConfirming =
-            !confirmPlugin.isEmpty() && confirmPlugin == plugin && confirmRowIndex == rowIndex;
+        const QByteArray originalPayloadJson = canonicalRowPayloadJson(payload);
+        const bool isConfirming = !confirmPlugin.isEmpty()
+            && confirmPlugin == plugin
+            && confirmRowIndex == rowIndex
+            && confirmOriginalPayloadJson == originalPayloadJson;
         const QByteArray payloadJson = isConfirming
             ? confirmPayloadJson
             : QJsonDocument(QJsonObject::fromVariantMap(payload)).toJson(QJsonDocument::Compact);
@@ -671,6 +683,7 @@ QVariantMap GuiBackend::launchBlocking(const QVariantMap &result, bool secondary
                 {"message", message},
                 {"_confirmPlugin", plugin},
                 {"_confirmRowIndex", rowIndex},
+                {"_confirmOriginalPayloadJson", originalPayloadJson},
                 {"_confirmPayloadJson", nextPayloadJson},
             };
         }
@@ -701,6 +714,7 @@ void GuiBackend::launchResultAsync(const QVariantMap &result, bool secondary, in
     // (typing already cleared pending confirmations via searchAsync).
     const QString confirmPlugin = m_confirmPlugin;
     const int confirmRowIndex = m_confirmRowIndex;
+    const QByteArray confirmOriginalPayloadJson = m_confirmOriginalPayloadJson;
     const QByteArray confirmPayloadJson = m_confirmPayloadJson;
     const quint64 generation = currentSearchGeneration();
     auto *watcher = new QFutureWatcher<QVariantMap>(this);
@@ -715,11 +729,14 @@ void GuiBackend::launchResultAsync(const QVariantMap &result, bool secondary, in
                     res.contains(QStringLiteral("_confirmRowIndex"))
                         ? res.take(QStringLiteral("_confirmRowIndex")).toInt()
                         : -1;
+                const QByteArray newConfirmOriginalPayloadJson =
+                    res.take(QStringLiteral("_confirmOriginalPayloadJson")).toByteArray();
                 const QByteArray newConfirmPayloadJson =
                     res.take(QStringLiteral("_confirmPayloadJson")).toByteArray();
                 if (generation == currentSearchGeneration()) {
                     m_confirmPlugin = newConfirmPlugin;
                     m_confirmRowIndex = newConfirmRowIndex;
+                    m_confirmOriginalPayloadJson = newConfirmOriginalPayloadJson;
                     m_confirmPayloadJson = newConfirmPayloadJson;
                 }
                 if (hide) {
@@ -730,9 +747,11 @@ void GuiBackend::launchResultAsync(const QVariantMap &result, bool secondary, in
                 Q_EMIT launchFinished(res, rowIndex);
             });
     watcher->setFuture(QtConcurrent::run(
-        [result, secondary, rowIndex, confirmPlugin, confirmRowIndex, confirmPayloadJson]() {
+        [result, secondary, rowIndex, confirmPlugin, confirmRowIndex, confirmOriginalPayloadJson,
+         confirmPayloadJson]() {
             return launchBlocking(result, secondary, rowIndex,
-                                  confirmPlugin, confirmRowIndex, confirmPayloadJson);
+                                  confirmPlugin, confirmRowIndex, confirmOriginalPayloadJson,
+                                  confirmPayloadJson);
         }));
 }
 

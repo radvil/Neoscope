@@ -53,19 +53,84 @@ impl CommandRunner for SystemCommandRunner {
         let Some(bin) = argv.first() else {
             return Err("empty argv".to_string());
         };
-        let mut child = Command::new(bin)
-            .args(&argv[1..])
+        let wait_briefly = bin == "kapture";
+        let mut cmd = Command::new(bin);
+        cmd.args(&argv[1..])
             .stdin(Stdio::null())
             .stdout(Stdio::null())
-            .stderr(Stdio::null())
+            .stderr(if wait_briefly {
+                Stdio::piped()
+            } else {
+                Stdio::null()
+            });
+        let mut child = cmd
             .spawn()
             .map_err(|e| format!("failed to spawn '{bin}': {e}"))?;
+
+        if wait_briefly {
+            let deadline =
+                std::time::Instant::now() + std::time::Duration::from_millis(1500);
+            loop {
+                match child.try_wait() {
+                    Ok(Some(status)) => {
+                        let stderr_text = read_stderr(child.stderr.take());
+                        if !status.success() {
+                            if stderr_text.is_empty() {
+                                eprintln!("commandline: '{bin}' failed with {status}");
+                                return Err(format!("'{bin}' failed ({status})"));
+                            }
+                            eprintln!("commandline: '{bin}' failed with {status}: {stderr_text}");
+                            return Err(format!("'{bin}' failed ({status}): {stderr_text}"));
+                        }
+                        return Ok(());
+                    }
+                    Ok(None) => {
+                        if std::time::Instant::now() >= deadline {
+                            break;
+                        }
+                        std::thread::sleep(std::time::Duration::from_millis(25));
+                    }
+                    Err(e) => {
+                        eprintln!("commandline: failed to wait on '{bin}': {e}");
+                        break;
+                    }
+                }
+            }
+            let bin_name = bin.clone();
+            std::thread::spawn(move || {
+                let stderr = child.stderr.take();
+                if let Ok(status) = child.wait() {
+                    if !status.success() {
+                        let stderr_text = read_stderr(stderr);
+                        if stderr_text.is_empty() {
+                            eprintln!("commandline: '{bin_name}' failed with {status}");
+                        } else {
+                            eprintln!(
+                                "commandline: '{bin_name}' failed with {status}: {stderr_text}"
+                            );
+                        }
+                    }
+                }
+            });
+            return Ok(());
+        }
+
         // Reap in the background so `activate` returns immediately (<3s timeout).
         std::thread::spawn(move || {
             let _ = child.wait();
         });
         Ok(())
     }
+}
+
+fn read_stderr(stderr: Option<std::process::ChildStderr>) -> String {
+    use std::io::Read as _;
+    let Some(mut err) = stderr else {
+        return String::new();
+    };
+    let mut buf = String::new();
+    let _ = err.read_to_string(&mut buf);
+    buf.trim().to_string()
 }
 
 struct State {
@@ -689,5 +754,28 @@ mod tests {
         assert_eq!(light, json!({"ok": true}));
         assert_eq!(runner.recorded().len(), 2);
         assert_eq!(runner.recorded()[1][0], "kapture");
+    }
+
+    struct FailingCommandRunner;
+
+    impl CommandRunner for FailingCommandRunner {
+        fn run(&self, argv: &[String]) -> Result<(), String> {
+            Err(format!("'{}' failed (exit 1): missing preset", argv[0]))
+        }
+    }
+
+    #[test]
+    fn failed_kapture_returns_ok_false_with_no_effects() {
+        let cmds = default_commands();
+        let runner = FailingCommandRunner;
+
+        let res = activate(&json!({"id": "switch-dark-mode"}), &cmds, &runner, false);
+        assert_eq!(res.get("ok"), Some(&json!(false)));
+        assert!(res.get("effects").is_none());
+        assert!(res
+            .get("error")
+            .and_then(Value::as_str)
+            .unwrap()
+            .contains("kapture"));
     }
 }
