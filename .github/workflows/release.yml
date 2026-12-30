@@ -62,12 +62,12 @@ jobs:
           cp assets/config.json "$staging/share/neoscope/config.json"
           cp -R extras/. "$staging/share/neoscope/extras/"
           cp -R assets/systemd/user/. "$staging/share/neoscope/systemd/user/"
-          for bin in calculator google youtube emoji converter window audio theme commandline qmlslot-demo color tmux clipboard; do
-            if [ -f "rs/target/release/$bin" ]; then
-              for dir in "$staging"/share/neoscope/extras/*/; do
-                id="$(basename "$dir")"
-                if [ "$id" = "$bin" ]; then install -m 0755 "rs/target/release/$bin" "$dir/$bin"; fi
-              done
+          for manifest in "$staging"/share/neoscope/extras/*/plugin.json; do
+            [ -f "$manifest" ] || continue
+            dir="$(dirname "$manifest")"
+            exec_name="$(sed -n 's/.*"exec"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$manifest" | head -n 1)"
+            if [ -n "$exec_name" ] && [ -f "rs/target/release/$exec_name" ]; then
+              install -m 0755 "rs/target/release/$exec_name" "$dir/$exec_name"
             fi
           done
           cat > "$staging/bin/neoscope" <<'WRAP'

@@ -30,13 +30,7 @@ a GUI overlay, and a JSONL plugin system with bundled extra plugins.
 %autosetup -n %{name}-%{version}
 
 %build
-cargo build --manifest-path rs/Cargo.toml --release \
-  -p neoscope -p neoscope-gui \
-  -p neoscope-plugin-calculator -p neoscope-plugin-google -p neoscope-plugin-youtube \
-  -p neoscope-plugin-emoji -p neoscope-plugin-converter -p neoscope-plugin-window \
-  -p neoscope-plugin-audio -p neoscope-plugin-theme -p neoscope-plugin-commandline \
-  -p neoscope-plugin-qmlslot-demo -p neoscope-plugin-color -p neoscope-plugin-tmux \
-  -p neoscope-plugin-clipboard
+cargo build --manifest-path rs/Cargo.toml --release --workspace
 
 %install
 rm -rf %{buildroot}
@@ -56,12 +50,13 @@ cp -R extras/. %{buildroot}%{_datadir}/neoscope/extras/
 
 # Plugin programs (CPU-dependent) under libdir; symlink into share extras dirs
 # so core discovers manifest+exec in the same plugin dir without wrappers.
-for bin in calculator google youtube emoji converter window audio theme commandline qmlslot-demo color tmux clipboard; do
-  if [ -f "rs/target/release/${bin}" ]; then
-    install -Dpm 0755 "rs/target/release/${bin}" "%{buildroot}%{_libdir}/neoscope/${bin}/${bin}"
-    if [ -d "%{buildroot}%{_datadir}/neoscope/extras/${bin}" ]; then
-      ln -sfn "%{_libdir}/neoscope/${bin}/${bin}" "%{buildroot}%{_datadir}/neoscope/extras/${bin}/${bin}"
-    fi
+for manifest in %{buildroot}%{_datadir}/neoscope/extras/*/plugin.json; do
+  [ -f "${manifest}" ] || continue
+  id="$(basename "$(dirname "${manifest}")")"
+  exec_name="$(sed -n 's/.*"exec"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "${manifest}" | head -n 1)"
+  if [ -n "${exec_name}" ] && [ -f "rs/target/release/${exec_name}" ]; then
+    install -Dpm 0755 "rs/target/release/${exec_name}" "%{buildroot}%{_libdir}/neoscope/${id}/${exec_name}"
+    ln -sfn "%{_libdir}/neoscope/${id}/${exec_name}" "%{buildroot}%{_datadir}/neoscope/extras/${id}/${exec_name}"
   fi
 done
 

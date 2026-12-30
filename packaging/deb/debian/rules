@@ -6,13 +6,7 @@ export DEB_BUILD_MAINT_OPTIONS = hardening=+all
 	dh $@
 
 override_dh_auto_build:
-	cargo build --manifest-path rs/Cargo.toml --release \
-		-p neoscope -p neoscope-gui \
-		-p neoscope-plugin-calculator -p neoscope-plugin-google -p neoscope-plugin-youtube \
-		-p neoscope-plugin-emoji -p neoscope-plugin-converter -p neoscope-plugin-window \
-		-p neoscope-plugin-audio -p neoscope-plugin-theme -p neoscope-plugin-commandline \
-		-p neoscope-plugin-qmlslot-demo -p neoscope-plugin-color -p neoscope-plugin-tmux \
-		-p neoscope-plugin-clipboard
+	cargo build --manifest-path rs/Cargo.toml --release --workspace
 
 override_dh_auto_install:
 	# Binaries (separated: CLI/daemon + GUI)
@@ -29,12 +23,13 @@ override_dh_auto_install:
 	cp -R extras/. debian/neoscope/usr/share/neoscope/extras/
 
 	# Plugin programs under /usr/lib/neoscope/<id>/ (Debian layout), symlinked into share extras.
-	for bin in calculator google youtube emoji converter window audio theme commandline qmlslot-demo color tmux clipboard; do \
-		if [ -f "rs/target/release/$$bin" ]; then \
-			install -Dpm 0755 "rs/target/release/$$bin" "debian/neoscope/usr/lib/neoscope/$$bin/$$bin"; \
-			if [ -d "debian/neoscope/usr/share/neoscope/extras/$$bin" ]; then \
-				ln -sfn "/usr/lib/neoscope/$$bin/$$bin" "debian/neoscope/usr/share/neoscope/extras/$$bin/$$bin"; \
-			fi; \
+	for manifest in debian/neoscope/usr/share/neoscope/extras/*/plugin.json; do \
+		[ -f "$$manifest" ] || continue; \
+		id="$$(basename "$$(dirname "$$manifest")")"; \
+		exec_name="$$(sed -n 's/.*"exec"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$$manifest" | head -n 1)"; \
+		if [ -n "$$exec_name" ] && [ -f "rs/target/release/$$exec_name" ]; then \
+			install -Dpm 0755 "rs/target/release/$$exec_name" "debian/neoscope/usr/lib/neoscope/$$id/$$exec_name"; \
+			ln -sfn "/usr/lib/neoscope/$$id/$$exec_name" "debian/neoscope/usr/share/neoscope/extras/$$id/$$exec_name"; \
 		fi; \
 	done
 

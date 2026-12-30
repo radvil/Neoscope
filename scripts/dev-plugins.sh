@@ -37,8 +37,14 @@ else
 fi
 
 echo "== build plugin crates =="
-# Build known plugin crates in workspace (add new ones here as they are ported).
-cargo build --manifest-path "$MANIFEST" -p neoscope-plugin-calculator -p neoscope-plugin-google -p neoscope-plugin-youtube -p neoscope-plugin-emoji -p neoscope-plugin-converter -p neoscope-plugin-window -p neoscope-plugin-audio -p neoscope-plugin-theme -p neoscope-plugin-commandline -p neoscope-plugin-qmlslot-demo -p neoscope-plugin-color -p neoscope-plugin-tmux -p neoscope-plugin-clipboard $CARGO_ARGS
+PKG_FLAGS=""
+for cargo_toml in "$ROOT"/rs/plugins/*/Cargo.toml; do
+  [ -f "$cargo_toml" ] || continue
+  pkg_name="$(sed -n 's/^name[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' "$cargo_toml" | head -n 1)"
+  [ -n "$pkg_name" ] && PKG_FLAGS="$PKG_FLAGS -p $pkg_name"
+done
+# shellcheck disable=SC2086
+cargo build --manifest-path "$MANIFEST" $PKG_FLAGS $CARGO_ARGS
 
 echo "== copy binaries into extras =="
 for manifest in "$ROOT"/extras/*/plugin.json; do

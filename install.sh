@@ -164,12 +164,7 @@ build_from_source() {
   cd "$TMP/src"
   install_system_deps build
   echo "==> Building release binaries (requires Qt6 dev packages + Rust toolchain)"
-  cargo build --manifest-path rs/Cargo.toml --release -p neoscope -p neoscope-gui \
-    -p neoscope-plugin-calculator -p neoscope-plugin-google -p neoscope-plugin-youtube \
-    -p neoscope-plugin-emoji -p neoscope-plugin-converter -p neoscope-plugin-window \
-    -p neoscope-plugin-audio -p neoscope-plugin-theme -p neoscope-plugin-commandline \
-    -p neoscope-plugin-qmlslot-demo -p neoscope-plugin-color -p neoscope-plugin-tmux \
-    -p neoscope-plugin-clipboard
+  cargo build --manifest-path rs/Cargo.toml --release --workspace
   mkdir -p "$TMP/prebuilt/bin" "$TMP/prebuilt/lib/neoscope" "$TMP/prebuilt/share/neoscope/ui" "$TMP/prebuilt/share/neoscope/colorschemes" "$TMP/prebuilt/share/neoscope/extras" "$TMP/prebuilt/share/neoscope/systemd/user"
   cp rs/target/release/neoscope "$TMP/prebuilt/lib/neoscope/"
   cp rs/target/release/neoscope-gui "$TMP/prebuilt/lib/neoscope/"
@@ -178,12 +173,12 @@ build_from_source() {
   cp assets/config.json "$TMP/prebuilt/share/neoscope/config.json"
   cp -R extras/. "$TMP/prebuilt/share/neoscope/extras/"
   cp -R assets/systemd/user/. "$TMP/prebuilt/share/neoscope/systemd/user/"
-  for bin in calculator google youtube emoji converter window audio theme commandline qmlslot-demo color tmux clipboard; do
-    if [ -f "rs/target/release/$bin" ]; then
-      for dir in "$TMP"/prebuilt/share/neoscope/extras/*/; do
-        id="$(basename "$dir")"
-        if [ "$id" = "$bin" ]; then install -m 0755 "rs/target/release/$bin" "$dir/$bin"; fi
-      done
+  for manifest in "$TMP"/prebuilt/share/neoscope/extras/*/plugin.json; do
+    [ -f "$manifest" ] || continue
+    dir="$(dirname "$manifest")"
+    exec_name="$(sed -n 's/.*"exec"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$manifest" | head -n 1)"
+    if [ -n "$exec_name" ] && [ -f "rs/target/release/$exec_name" ]; then
+      install -m 0755 "rs/target/release/$exec_name" "$dir/$exec_name"
     fi
   done
   install_from_dir "$TMP/prebuilt"
