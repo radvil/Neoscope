@@ -7,9 +7,12 @@ Jump to tmux sessions: /tmux or /tmux <words> filters (bare tmux/mx aliases supp
 When a target session is already attached to a tmux client, activation also tries to focus the matching terminal desktop window (KDE/KWin via WindowsRunner). Controlled by `options.autoFocusOnSelect` (default `true`).
 
 **Why this approach**
-- tmux tells us whether a session has an attached client, but on KDE/Wayland there is no reliable, generic way to map that client/tty to the exact desktop window ID.
-- Window focus is therefore matched by window title containing the tmux session name. This is simple, safe, and works across terminal emulators when titles are configured.
-- It is best-effort: if no matching window is found, the tmux switch/attach still succeeds.
+- tmux tells us whether a session has an attached client and its client PID (`#{client_pid}`), which we walk in `/proc` to identify the terminal emulator (falling back to common terminal names).
+- Window focus ranks KWin `WindowsRunner` matches by:
+  1. Titles containing `[tmux]` + the session name (highest priority if you configure `set-titles-string '[tmux] #S'`).
+  2. Terminal windows (matching the attached client's terminal or known terminals) whose title contains the session name.
+- Unrelated non-terminal windows (e.g., browsers with the session name in a tab title) are ignored so focus never jumps to a browser.
+- It is best-effort: if no matching terminal window is found, the tmux switch/attach still succeeds.
 
 **Why these tmux settings are recommended**
 - `set-titles on` lets tmux update the terminal/window title.

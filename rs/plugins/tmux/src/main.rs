@@ -443,9 +443,200 @@ fn session_has_client(name: &str) -> bool {
     text.lines().any(|l| l.trim() == name)
 }
 
+const KNOWN_TERMINALS: &[&str] = &[
+    "alacritty",
+    "kitty",
+    "konsole",
+    "foot",
+    "wezterm",
+    "ghostty",
+    "gnome-terminal",
+    "xfce4-terminal",
+    "tilix",
+    "terminator",
+    "xterm",
+    "urxvt",
+    "st",
+    "rio",
+    "warp",
+];
+
+fn parse_proc_stat_comm_and_ppid(stat: &str) -> Option<(String, u32)> {
+    let open = stat.find('(')?;
+    let close = stat.rfind(')')?;
+    if close <= open {
+        return None;
+    }
+    let comm = stat[open + 1..close].trim().to_lowercase();
+    let rest = stat.get(close + 1..)?.trim();
+    // Fields after `)`: state (0), ppid (1), ...
+    let ppid = rest.split_whitespace().nth(1)?.parse::<u32>().ok()?;
+    Some((comm, ppid))
+}
+
+fn ancestor_terminal_hints(client_pid: u32) -> Vec<String> {
+    let mut hints = Vec::new();
+    let mut pid = client_pid;
+    for _ in 0..8 {
+        if pid <= 1 {
+            break;
+        }
+        let Ok(stat) = std::fs::read_to_string(format!("/proc/{pid}/stat")) else {
+            break;
+        };
+        let Some((comm, ppid)) = parse_proc_stat_comm_and_ppid(&stat) else {
+            break;
+        };
+        let is_shell_or_tmux = matches!(
+            comm.as_str(),
+            "tmux" | "tmux: client" | "bash" | "fish" | "zsh" | "sh" | "dash" | "nu" | "login"
+        );
+        if !comm.is_empty() && !is_shell_or_tmux {
+            // Normalize e.g. `wezterm-gui` -> also match `wezterm`
+            if let Some(prefix) = comm.strip_suffix("-gui") {
+                if !hints.iter().any(|h| h == prefix) {
+                    hints.push(prefix.to_string());
+                }
+            }
+            if !hints.iter().any(|h| h == &comm) {
+                hints.push(comm);
+            }
+        }
+        if ppid == pid {
+            break;
+        }
+        pid = ppid;
+    }
+    hints
+}
+
+fn attached_client_terminal_hints(name: &str) -> Vec<String> {
+    let Some(out) = run_tmux(&[
+        "list-clients",
+        "-F",
+        "#{client_session}\t#{client_pid}\t#{client_activity}",
+    ]) else {
+        return vec![];
+    };
+    if !out.status.success() {
+        return vec![];
+    }
+    let text = String::from_utf8_lossy(&out.stdout);
+    let mut best: Option<(f64, u32)> = None;
+    for line in text.lines() {
+        let mut parts = line.splitn(3, '\t');
+        let session = parts.next().unwrap_or("").trim();
+        let pid = parts.next().unwrap_or("").trim().parse::<u32>().ok();
+        let activity = parts
+            .next()
+            .unwrap_or("0")
+            .trim()
+            .parse::<f64>()
+            .unwrap_or(0.0);
+        if session != name {
+            continue;
+        }
+        let Some(pid) = pid else {
+            continue;
+        };
+        match best {
+            Some((ba, _)) if ba >= activity => {}
+            _ => best = Some((activity, pid)),
+        }
+    }
+    match best {
+        Some((_, pid)) => ancestor_terminal_hints(pid),
+        None => vec![],
+    }
+}
+
+fn score_window_candidate(entry: &Value, needle: &str, client_terminals: &[String]) -> Option<u8> {
+    let arr = entry.as_array()?;
+    let id = arr.first().and_then(Value::as_str).unwrap_or("").trim();
+    let text = arr.get(1).and_then(Value::as_str).unwrap_or("").trim();
+    if id.is_empty() || text.is_empty() {
+        return None;
+    }
+    let icon_l = arr
+        .get(2)
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_lowercase();
+    let subtext_l = arr
+        .get(5)
+        .and_then(Value::as_object)
+        .and_then(|p| p.get("subtext"))
+        .and_then(Value::as_object)
+        .and_then(|o| o.get("data"))
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_lowercase();
+    if subtext_l.starts_with("switch to desktop") || id.starts_with("8_") {
+        return None;
+    }
+    let text_l = text.to_lowercase();
+    // Avoid focusing the Neoscope launcher window itself.
+    if text_l.contains("neoscope-gui") {
+        return None;
+    }
+    if !text_l.contains(needle) {
+        return None;
+    }
+
+    let id_l = id.to_lowercase();
+    let has_terminal_hint = |hint: &str| {
+        !hint.is_empty()
+            && (icon_l.contains(hint) || subtext_l.contains(hint) || id_l.contains(hint))
+    };
+    let matches_client = client_terminals.iter().any(|h| has_terminal_hint(h));
+    let matches_known = KNOWN_TERMINALS.iter().any(|h| has_terminal_hint(h));
+    let is_marked_tmux = text_l.contains("[tmux]");
+
+    if is_marked_tmux && (matches_client || matches_known) {
+        Some(4)
+    } else if is_marked_tmux {
+        Some(3)
+    } else if matches_client {
+        Some(2)
+    } else if matches_known {
+        Some(1)
+    } else {
+        // Never focus non-terminal windows (e.g., browsers with matching tab titles).
+        None
+    }
+}
+
+fn select_best_window_id<'a>(
+    entries: &'a [Value],
+    name: &str,
+    client_terminals: &[String],
+) -> Option<&'a str> {
+    let needle = name.to_lowercase();
+    let mut best: Option<(u8, &'a str)> = None;
+    for entry in entries {
+        let Some(score) = score_window_candidate(entry, &needle, client_terminals) else {
+            continue;
+        };
+        let Some(id) = entry
+            .as_array()
+            .and_then(|a| a.first())
+            .and_then(Value::as_str)
+        else {
+            continue;
+        };
+        let id = id.trim();
+        match best {
+            Some((best_score, _)) if best_score >= score => {}
+            _ => best = Some((score, id)),
+        }
+    }
+    best.map(|(_, id)| id)
+}
+
 fn focus_window_for_session(name: &str) -> bool {
-    // Best-effort (KDE/KWin): focus a window whose title contains the tmux
-    // session name. Requires terminal/tmux title to include the session name.
+    // Best-effort (KDE/KWin): focus a terminal window whose title contains the
+    // tmux session name, preferring `[tmux]` markers and the attached client's
+    // terminal over unrelated windows (such as browser tabs).
     if name.trim().is_empty() {
         return false;
     }
@@ -481,57 +672,27 @@ fn focus_window_for_session(name: &str) -> bool {
         .and_then(Value::as_array)
         .cloned()
         .unwrap_or_default();
-    let needle = name.to_lowercase();
-    for e in entries {
-        let Some(arr) = e.as_array() else {
-            continue;
-        };
-        let id = arr.first().and_then(Value::as_str).unwrap_or("").trim();
-        let text = arr.get(1).and_then(Value::as_str).unwrap_or("").trim();
-        let subtext = arr
-            .get(5)
-            .and_then(Value::as_object)
-            .and_then(|p| p.get("subtext"))
-            .and_then(Value::as_object)
-            .and_then(|o| o.get("data"))
-            .and_then(Value::as_str)
-            .unwrap_or("");
-        if id.is_empty() || text.is_empty() {
-            continue;
-        }
-        let sub_l = subtext.to_lowercase();
-        if sub_l.starts_with("switch to desktop") || id.starts_with("8_") {
-            continue;
-        }
-        let text_l = text.to_lowercase();
-        // Avoid focusing the Neoscope launcher window itself.
-        if text_l.contains("neoscope-gui") {
-            continue;
-        }
-        if !text_l.contains(&needle) {
-            continue;
-        }
-        let status = Command::new("busctl")
-            .args([
-                "--user",
-                "call",
-                "org.kde.KWin",
-                "/WindowsRunner",
-                "org.kde.krunner1",
-                "Run",
-                "ss",
-                id,
-                "",
-            ])
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .status();
-        if matches!(status, Ok(s) if s.success()) {
-            return true;
-        }
-    }
-    false
+    let client_terminals = attached_client_terminal_hints(name);
+    let Some(id) = select_best_window_id(&entries, name, &client_terminals) else {
+        return false;
+    };
+    let status = Command::new("busctl")
+        .args([
+            "--user",
+            "call",
+            "org.kde.KWin",
+            "/WindowsRunner",
+            "org.kde.krunner1",
+            "Run",
+            "ss",
+            id,
+            "",
+        ])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status();
+    matches!(status, Ok(s) if s.success())
 }
 
 fn activate(payload: &Value, secondary: bool, auto_focus: bool) -> bool {
@@ -632,6 +793,58 @@ mod tests {
         assert_eq!(
             state.options.get("mru").and_then(Value::as_bool),
             Some(true)
+        );
+    }
+
+    #[test]
+    fn parse_proc_stat_handles_spaces_and_parens() {
+        let parsed = parse_proc_stat_comm_and_ppid("1234 (tmux: client) S 5678 1234 1234 0 -1");
+        assert_eq!(parsed, Some(("tmux: client".to_string(), 5678)));
+    }
+
+    #[test]
+    fn window_selection_prefers_terminal_and_never_picks_browser() {
+        let brave = json!([
+            "0_brave_1",
+            "Neoscope - Brave",
+            "brave-browser",
+            100,
+            1.0,
+            {"subtext": {"data": "Brave Web Browser"}}
+        ]);
+        let alacritty = json!([
+            "0_alacritty_1",
+            "Neoscope",
+            "Alacritty",
+            100,
+            0.9,
+            {"subtext": {"data": "Alacritty"}}
+        ]);
+        let marked_alacritty = json!([
+            "0_alacritty_2",
+            "[tmux] Neoscope",
+            "Alacritty",
+            100,
+            0.8,
+            {"subtext": {"data": "Alacritty"}}
+        ]);
+
+        // Brave first in KWin list, Alacritty second -> picks Alacritty.
+        let entries = [brave.clone(), alacritty.clone()];
+        let picked = select_best_window_id(&entries, "Neoscope", &["alacritty".to_string()]);
+        assert_eq!(picked, Some("0_alacritty_1"));
+
+        // Marked `[tmux]` window beats unmarked Alacritty window.
+        let entries_marked = [brave.clone(), alacritty, marked_alacritty];
+        let picked_marked =
+            select_best_window_id(&entries_marked, "Neoscope", &["alacritty".to_string()]);
+        assert_eq!(picked_marked, Some("0_alacritty_2"));
+
+        // Only Brave present -> returns None instead of focusing Brave.
+        let brave_only = [brave];
+        assert_eq!(
+            select_best_window_id(&brave_only, "Neoscope", &["alacritty".to_string()]),
+            None
         );
     }
 }
