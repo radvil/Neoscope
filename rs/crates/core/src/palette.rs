@@ -51,7 +51,7 @@ pub fn effective_palette(
     schemes: &BTreeMap<String, Palette>,
     kde: &Palette,
 ) -> Palette {
-    if cfg.follow_system {
+    if cfg.is_auto_colorscheme() {
         return kde.clone();
     }
     schemes

@@ -185,7 +185,6 @@ pub extern "C" fn neoscope_gui_cycle_colorscheme(delta: i32) -> bool {
     else {
         return false;
     };
-    st.config.follow_system = false;
     st.config.active_colorscheme = next.clone();
 
     // BUG-04 safe save: mutate only user map keys.
@@ -197,7 +196,6 @@ pub extern "C" fn neoscope_gui_cycle_colorscheme(delta: i32) -> bool {
             return true;
         }
     };
-    map.insert("followSystem".to_string(), json!(false));
     map.insert("activeColorscheme".to_string(), json!(next));
     if let Err(e) = save_user_map(&path, &map) {
         eprintln!("neoscope-gui: failed to save config: {e}");
@@ -234,7 +232,7 @@ pub extern "C" fn neoscope_gui_poll_kdeglobals() -> bool {
         st.kdeglobals_mtime = mtime;
         st.system_palette = palette::read_kde_palette(&paths::kdeglobals_path());
         // Only signal visible change when following system.
-        return st.config.follow_system;
+        return st.config.is_auto_colorscheme();
     }
     false
 }

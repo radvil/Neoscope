@@ -81,7 +81,7 @@ cargo build --manifest-path rs/Cargo.toml --release --workspace
 Run manually:
 
 ```bash
-neoscope daemon
+neoscope daemon start
 neoscope-gui
 ```
 
@@ -104,24 +104,25 @@ journalctl --user -u neoscope.service -f
 Useful CLI commands:
 
 ```bash
-neoscope ping
-neoscope open
-neoscope toggle
-neoscope hide
-neoscope search <query>
-neoscope list-colorschemes
-neoscope set-colorscheme tokyonight
-neoscope follow-system on|off
-neoscope exit-on-idle on|off
-neoscope cycle-colorscheme
-neoscope run <plugin> <id> [--yes]
-neoscope plugins
-neoscope clear-cache
+neoscope daemon status
+neoscope daemon reload
+neoscope daemon clear-cache
+neoscope daemon search <query>
+neoscope daemon run <plugin> <id> [--yes]
+neoscope gui open
+neoscope gui toggle
+neoscope gui hide
+neoscope gui list-colorschemes
+neoscope gui set-colorscheme tokyonight
+neoscope gui set-colorscheme auto
+neoscope gui cycle-colorscheme
+neoscope gui exit-on-idle on|off
+neoscope plugin list
 ```
 
 ### GUI idle memory
 
-- **Exit-on-idle (opt-in):** Set `"exitGuiOnIdle": true` (and optional `"guiIdleTimeoutMs": 30000`, minimum `1000`) in `~/.config/neoscope/config.json`, or run `neoscope exit-on-idle on`. When enabled (default `false`), `neoscope-gui` exits after being hidden for the timeout and reopens on demand via your `neoscope-gui toggle` / `neoscope-gui open` shortcut.
+- **Exit-on-idle (opt-in):** Set `"exitGuiOnIdle": true` (and optional `"guiIdleTimeoutMs": 30000`, minimum `1000`) in `~/.config/neoscope/config.json`, or run `neoscope gui exit-on-idle on`. When enabled (default `false`), `neoscope-gui` exits after being hidden for the timeout and reopens on demand via your `neoscope-gui toggle` / `neoscope-gui open` shortcut.
 
 ## Plugins
 

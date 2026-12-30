@@ -23,8 +23,8 @@ The script verifies:
   ```bash
   NEOSCOPE_TARBALL=/path/to/neoscope-v1.0.0-linux-x86_64.tar.gz bash ./install.sh
   ```
-- [ ] Daemon starts: `neoscope daemon` (manual) or `systemctl --user enable --now neoscope.service`
-- [ ] `neoscope ping` returns ok
+- [ ] Daemon starts: `neoscope daemon start` (manual) or `systemctl --user enable --now neoscope.service`
+- [ ] `neoscope daemon status` returns ok
 - [ ] `neoscope-gui` opens, search shows app results, Esc hides
 - [ ] Plugin smoke (as available): `/emoji a`, `/yt test`, `/clip` (with cliphist), `/tmux`, `/audio`
 - [ ] Config lives in `~/.config/neoscope/config.json` (not data dir)

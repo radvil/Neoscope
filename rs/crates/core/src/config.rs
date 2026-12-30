@@ -35,9 +35,8 @@ impl SearchPosition {
 /// Loaded user settings.
 #[derive(Debug, Clone)]
 pub struct Config {
-    /// Follow the system colorscheme (`followSystem`, default `true`).
-    pub follow_system: bool,
-    /// Active colorscheme name (`activeColorscheme`, default `"tokyonight"`).
+    /// Active colorscheme name (`activeColorscheme`, default `"auto"`).
+    /// `"auto"` follows the system/KDE colorscheme.
     pub active_colorscheme: String,
     /// Unflushed buffer timeout in ms (`bufferTimeoutMs`, default 2000, min 0).
     pub buffer_timeout_ms: i64,
@@ -68,8 +67,7 @@ pub struct Config {
 impl Default for Config {
     fn default() -> Self {
         Self {
-            follow_system: true,
-            active_colorscheme: "tokyonight".to_string(),
+            active_colorscheme: "auto".to_string(),
             buffer_timeout_ms: 2000,
             search_debounce_ms: 180,
             max_results: 12,
@@ -89,6 +87,11 @@ impl Config {
     /// Load the config from [`crate::paths::config_path`].
     pub fn load() -> Self {
         Self::load_from(&crate::paths::config_path())
+    }
+
+    /// True when `activeColorscheme` is `"auto"` (follow system/KDE palette).
+    pub fn is_auto_colorscheme(&self) -> bool {
+        self.active_colorscheme.eq_ignore_ascii_case("auto")
     }
 
     /// Load the config from `path`, falling back to defaults as Python does.
@@ -116,9 +119,8 @@ impl Config {
     fn apply(&mut self, map: Map<String, Value>) {
         for (key, value) in map {
             match key.as_str() {
-                "followSystem" => self.follow_system = python_truthy(&value),
                 "activeColorscheme" => {
-                    if let Some(name) = value.as_str().filter(|s| !s.is_empty()) {
+                    if let Some(name) = value.as_str().map(str::trim).filter(|s| !s.is_empty()) {
                         self.active_colorscheme = name.to_string();
                     }
                 }

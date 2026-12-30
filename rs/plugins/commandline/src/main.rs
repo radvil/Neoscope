@@ -18,7 +18,7 @@ fn user_config_dir() -> std::path::PathBuf {
     }
 }
 
-fn read_follow_system() -> bool {
+fn read_auto_colorscheme() -> bool {
     let path = user_config_dir().join("config.json");
     let Ok(text) = std::fs::read_to_string(path) else {
         return true;
@@ -26,8 +26,9 @@ fn read_follow_system() -> bool {
     let Ok(Value::Object(map)) = serde_json::from_str::<Value>(&text) else {
         return true;
     };
-    map.get("followSystem")
-        .and_then(Value::as_bool)
+    map.get("activeColorscheme")
+        .and_then(Value::as_str)
+        .map(|s| s.trim().eq_ignore_ascii_case("auto"))
         .unwrap_or(true)
 }
 
@@ -135,7 +136,7 @@ fn read_stderr(stderr: Option<std::process::ChildStderr>) -> String {
 struct State {
     plugin_dir: Option<std::path::PathBuf>,
     commands: Vec<CmdDef>,
-    follow_system: bool,
+    auto_colorscheme: bool,
 }
 
 impl Default for State {
@@ -143,7 +144,7 @@ impl Default for State {
         Self {
             plugin_dir: None,
             commands: default_commands(),
-            follow_system: read_follow_system(),
+            auto_colorscheme: read_auto_colorscheme(),
         }
     }
 }
@@ -329,7 +330,7 @@ fn handle(req: &Request, state: &mut State, runner: &dyn CommandRunner) -> Respo
                 state.plugin_dir = Some(std::path::PathBuf::from(dir));
             }
             refresh_commands(state, req.params.get("config"));
-            state.follow_system = read_follow_system();
+            state.auto_colorscheme = read_auto_colorscheme();
             Response::ok(req.id, json!({"ready": true}))
         }
         "search" => {
@@ -343,10 +344,10 @@ fn handle(req: &Request, state: &mut State, runner: &dyn CommandRunner) -> Respo
         }
         "activate" => {
             let payload = req.params.get("payload").cloned().unwrap_or(Value::Null);
-            state.follow_system = read_follow_system();
+            state.auto_colorscheme = read_auto_colorscheme();
             Response::ok(
                 req.id,
-                activate(&payload, &state.commands, runner, state.follow_system),
+                activate(&payload, &state.commands, runner, state.auto_colorscheme),
             )
         }
         "shutdown" => Response::ok(req.id, json!({"ok": true})),
@@ -415,7 +416,7 @@ fn activate(
     payload: &Value,
     commands: &[CmdDef],
     runner: &dyn CommandRunner,
-    follow_system: bool,
+    auto_colorscheme: bool,
 ) -> Value {
     let command_id = payload
         .get("id")
@@ -450,18 +451,12 @@ fn activate(
         }
     }
 
-    let effects: Vec<Effect> = if follow_system {
+    let effects: Vec<Effect> = if auto_colorscheme {
         def.effects
             .iter()
-            .filter(|e| {
-                !matches!(
-                    e,
-                    Effect::SetTheme {
-                        follow_system: None | Some(false),
-                        ..
-                    }
-                )
-            })
+            .filter(
+                |e| !matches!(e, Effect::SetTheme { name } if !name.eq_ignore_ascii_case("auto")),
+            )
             .cloned()
             .collect()
     } else {
@@ -733,12 +728,12 @@ mod tests {
     }
 
     #[test]
-    fn switch_mode_skips_pinned_theme_when_follow_system_enabled() {
+    fn switch_mode_skips_pinned_theme_when_auto_colorscheme_enabled() {
         let cmds = default_commands();
         let runner = RecordingCommandRunner::default();
 
         let dark = activate(&json!({"id": "switch-dark-mode"}), &cmds, &runner, true);
-        // followSystem is on: do not pin a named theme, but still run the kapture argv.
+        // activeColorscheme is "auto": do not pin a named theme, but still run the kapture argv.
         assert_eq!(dark, json!({"ok": true}));
         assert_eq!(runner.recorded().len(), 1);
         assert_eq!(

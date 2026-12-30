@@ -70,7 +70,7 @@ pass "entrypoints executable"
 
 echo "==> CLI smoke"
 "$ROOT/bin/neoscope" >/dev/null 2>&1 && pass "neoscope (no args) runs" || warn "neoscope (no args) returned non-zero"
-"$ROOT/bin/neoscope" ping >/dev/null 2>&1 && warn "neoscope ping unexpectedly succeeded without daemon" || pass "neoscope ping fails cleanly without daemon (expected)"
+"$ROOT/bin/neoscope" daemon status >/dev/null 2>&1 && warn "neoscope daemon status unexpectedly succeeded without daemon" || pass "neoscope daemon status fails cleanly without daemon (expected)"
 
 if [ -n "${NEOSCOPE_EXPECT_VERSION:-}" ]; then
   # Best-effort: version is not printed by CLI yet; just check tarball name.
@@ -95,7 +95,7 @@ fi
 echo "==> Manual smoke checklist (run on clean Nobara)"
 cat <<'CHECKLIST'
 [ ] Install: NEOSCOPE_TARBALL=<tarball> bash ./install.sh
-[ ] Daemon: neoscope ping returns ok after daemon start (or systemctl --user start neoscope.service)
+[ ] Daemon: neoscope daemon status returns ok after daemon start (or systemctl --user start neoscope.service)
 [ ] GUI: neoscope-gui opens, search works, Esc hides
 [ ] Plugins: /emoji, /yt, /clip, /tmux, /audio show results (as available on system)
 [ ] Service: systemctl --user enable --now neoscope.service; restart works
