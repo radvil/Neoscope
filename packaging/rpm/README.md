@@ -48,3 +48,10 @@ systemctl --user daemon-reload
 systemctl --user enable --now neoscope.service
 neoscope-gui
 ```
+
+When upgrading an existing installation where `neoscope.service` is already enabled:
+
+```bash
+systemctl --user daemon-reload
+systemctl --user reenable neoscope.service
+```
