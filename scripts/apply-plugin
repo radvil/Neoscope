@@ -4,6 +4,7 @@
 # Usage:
 #   ./scripts/apply-plugin window
 #   ./scripts/apply-plugin window tmux
+#   ./scripts/apply-plugin --all
 #   NEOSCOPE_PREFIX=/custom/prefix ./scripts/apply-plugin window tmux
 #
 # Notes:
@@ -13,9 +14,31 @@
 
 set -euo pipefail
 
-if [ "${1:-}" = "" ] || [ "${1:-}" = "-h" ] || [ "${1:-}" = "--help" ]; then
-  echo "Usage: $0 <plugin-name> [plugin-name ...]" >&2
-  echo "Example: $0 window tmux" >&2
+ALL=0
+ARGS=()
+for arg in "$@"; do
+  case "$arg" in
+    -h|--help)
+      echo "Usage: $0 <plugin-name> [plugin-name ...] | --all" >&2
+      echo "Examples:" >&2
+      echo "  $0 window tmux" >&2
+      echo "  $0 --all" >&2
+      exit 2
+      ;;
+    --all)
+      ALL=1
+      ;;
+    *)
+      ARGS+=("$arg")
+      ;;
+  esac
+done
+
+if [ "$ALL" -eq 0 ] && [ "${#ARGS[@]}" -eq 0 ]; then
+  echo "Usage: $0 <plugin-name> [plugin-name ...] | --all" >&2
+  echo "Examples:" >&2
+  echo "  $0 window tmux" >&2
+  echo "  $0 --all" >&2
   exit 2
 fi
 
@@ -24,7 +47,19 @@ REPO_ROOT=$(dirname -- "$SCRIPT_DIR")
 cd "$REPO_ROOT"
 
 PREFIX="${NEOSCOPE_PREFIX:-$HOME/.local}"
-NAMES=("$@")
+if [ "$ALL" -eq 1 ]; then
+  NAMES=()
+  for d in rs/plugins/*/; do
+    [ -d "$d" ] || continue
+    NAMES+=("$(basename -- "$d")")
+  done
+  if [ "${#NAMES[@]}" -eq 0 ]; then
+    echo "No plugins found under rs/plugins/" >&2
+    exit 1
+  fi
+else
+  NAMES=("${ARGS[@]}")
+fi
 
 # Validate names up front (no partial install on typos).
 for NAME in "${NAMES[@]}"; do
