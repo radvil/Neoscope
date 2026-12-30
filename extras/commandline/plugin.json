@@ -4,7 +4,7 @@
   "version": "1.0.0",
   "api": 4,
   "enabled": true,
-  "description": "Run registered commands only: /cmd [filter]. Defaults: Reboot, Power Off, Lock Screen (dangerous: two-step Enter confirmation), Clear Cache (all plugin caches + app index rebuild), Switch to Dark/Light Mode. No arbitrary shell.",
+  "description": "Run registered commands only: /cmd [filter]. Defaults: Reboot and Power Off (KDE confirmation dialog), Lock Screen (two-step Enter confirmation), Clear Cache (all plugin caches + app index rebuild), Switch to Dark/Light Mode. No arbitrary shell.",
   "icon": "commandline.svg",
   "searchBarIcon": "commandline.svg",
   "showWhen": "always",
@@ -22,16 +22,16 @@
         "title": "Reboot",
         "description": "Restart the system",
         "icon": "system-reboot",
-        "dangerous": true,
-        "argv": ["systemctl", "reboot"]
+        "dangerous": false,
+        "argv": ["busctl", "--user", "call", "org.kde.LogoutPrompt", "/LogoutPrompt", "org.kde.LogoutPrompt", "promptReboot"]
       },
       {
         "id": "poweroff",
         "title": "Power Off",
         "description": "Shut down the system",
         "icon": "system-shutdown",
-        "dangerous": true,
-        "argv": ["systemctl", "poweroff"]
+        "dangerous": false,
+        "argv": ["busctl", "--user", "call", "org.kde.LogoutPrompt", "/LogoutPrompt", "org.kde.LogoutPrompt", "promptShutDown"]
       },
       {
         "id": "lockscreen",
