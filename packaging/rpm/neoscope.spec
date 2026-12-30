@@ -1,5 +1,5 @@
 Name:           neoscope
-Version:        1.2.5
+Version:        1.2.6
 Release:        1%{?dist}
 Summary:        Keyboard-driven launcher/command palette for Linux
 
