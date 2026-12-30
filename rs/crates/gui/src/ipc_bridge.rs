@@ -143,23 +143,23 @@ pub extern "C" fn neoscope_gui_hide_cursor_on_show() -> bool {
 }
 
 #[no_mangle]
-pub extern "C" fn neoscope_gui_exit_on_idle() -> bool {
+pub extern "C" fn neoscope_gui_suicide_on_idle() -> bool {
     let mut st = match state().lock() {
         Ok(s) => s,
         Err(_) => return false,
     };
     st.refresh_config_if_changed();
-    st.config.exit_gui_on_idle
+    st.config.suicide_on_idle
 }
 
 #[no_mangle]
-pub extern "C" fn neoscope_gui_idle_timeout_ms() -> i32 {
+pub extern "C" fn neoscope_gui_respawn_timeout_ms() -> i32 {
     let mut st = match state().lock() {
         Ok(s) => s,
         Err(_) => return 30_000,
     };
     st.refresh_config_if_changed();
-    st.config.gui_idle_timeout_ms.clamp(1000, i32::MAX as i64) as i32
+    st.config.respawn_timeout_ms.clamp(1000, i32::MAX as i64) as i32
 }
 
 #[no_mangle]

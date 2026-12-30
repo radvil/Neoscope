@@ -255,10 +255,10 @@ fn run() -> Result<(), CliError> {
             })?;
             cycle_and_print(&names, &schemes, delta, json_out)?;
         }
-        [grp, sub, value] if grp == "gui" && sub == "exit-on-idle" => {
-            let enabled = parse_on_off(value, "exit-on-idle").map_err(CliError::Usage)?;
+        [grp, sub, value] if grp == "gui" && sub == "suicide-on-idle" => {
+            let enabled = parse_on_off(value, "suicide-on-idle").map_err(CliError::Usage)?;
             save_user_change(|map| {
-                map.insert("exitGuiOnIdle".to_string(), Value::Bool(enabled));
+                map.insert("suicideOnIdle".to_string(), Value::Bool(enabled));
             })?;
             let cfg = Config::load();
             let schemes = load_theme_registry(&cfg);
@@ -2023,8 +2023,8 @@ fn summary_json(
         "name": neoscope_core::PROGRAM_NAME,
         "config": {
             "activeColorscheme": cfg.active_colorscheme,
-            "exitGuiOnIdle": cfg.exit_gui_on_idle,
-            "guiIdleTimeoutMs": cfg.gui_idle_timeout_ms,
+            "suicideOnIdle": cfg.suicide_on_idle,
+            "respawnTimeoutMs": cfg.respawn_timeout_ms,
             "bufferTimeoutMs": cfg.buffer_timeout_ms,
             "searchDebounceMs": cfg.search_debounce_ms,
             "maxResults": cfg.max_results,
@@ -2070,8 +2070,8 @@ fn print_summary(
         cyan(&cfg.active_colorscheme, styled),
     ]);
     table.add_row(vec![
-        dim("exitGuiOnIdle", styled),
-        format!("{} ({}ms)", cfg.exit_gui_on_idle, cfg.gui_idle_timeout_ms),
+        dim("suicideOnIdle", styled),
+        format!("{} ({}ms)", cfg.suicide_on_idle, cfg.respawn_timeout_ms),
     ]);
     table.add_row(vec![
         dim("searchPosition", styled),

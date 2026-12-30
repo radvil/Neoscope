@@ -22,8 +22,8 @@ char *neoscope_gui_search_position();
 int neoscope_gui_max_visible_rows();
 bool neoscope_gui_animate_search();
 bool neoscope_gui_hide_cursor_on_show();
-bool neoscope_gui_exit_on_idle();
-int neoscope_gui_idle_timeout_ms();
+bool neoscope_gui_suicide_on_idle();
+int neoscope_gui_respawn_timeout_ms();
 int neoscope_gui_search_debounce_ms();
 bool neoscope_gui_cycle_colorscheme(int delta);
 bool neoscope_gui_poll_kdeglobals();
@@ -83,7 +83,7 @@ GuiBackend::GuiBackend(QObject *parent)
     m_idleExitTimer = new QTimer(this);
     m_idleExitTimer->setSingleShot(true);
     connect(m_idleExitTimer, &QTimer::timeout, this, [this]() {
-        if (!m_daemonVisible && !m_shuttingDown && neoscope_gui_exit_on_idle()) {
+        if (!m_daemonVisible && !m_shuttingDown && neoscope_gui_suicide_on_idle()) {
             m_shuttingDown = true;
             QCoreApplication::quit();
         }
@@ -618,11 +618,11 @@ void GuiBackend::updateIdleExitTimer()
     if (m_idleExitTimer == nullptr) {
         return;
     }
-    if (m_daemonVisible || m_shuttingDown || !neoscope_gui_exit_on_idle()) {
+    if (m_daemonVisible || m_shuttingDown || !neoscope_gui_suicide_on_idle()) {
         m_idleExitTimer->stop();
         return;
     }
-    m_idleExitTimer->start(neoscope_gui_idle_timeout_ms());
+    m_idleExitTimer->start(neoscope_gui_respawn_timeout_ms());
 }
 
 void GuiBackend::clearArmedCommand()

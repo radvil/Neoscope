@@ -54,10 +54,10 @@ pub struct Config {
     /// Hide cursor when launcher is shown (`hideCursorOnShow`, default `false`).
     /// Cursor reappears on mouse movement.
     pub hide_cursor_on_show: bool,
-    /// Exit the GUI process after being hidden for `guiIdleTimeoutMs` (`exitGuiOnIdle`, default `false`).
-    pub exit_gui_on_idle: bool,
-    /// Idle duration in ms before exiting the hidden GUI (`guiIdleTimeoutMs`, default 30000, min 1000).
-    pub gui_idle_timeout_ms: i64,
+    /// Exit the GUI process after being hidden for `respawnTimeoutMs` (`suicideOnIdle`, default `false`).
+    pub suicide_on_idle: bool,
+    /// Idle duration in ms before exiting the hidden GUI (`respawnTimeoutMs`, default 30000, min 1000).
+    pub respawn_timeout_ms: i64,
     /// Per-plugin settings (`plugins` object, default empty).
     pub plugins: Map<String, Value>,
     /// Unknown top-level keys, preserved verbatim for later safe saving.
@@ -75,8 +75,8 @@ impl Default for Config {
             search_position: SearchPosition::Center,
             animate_search: false,
             hide_cursor_on_show: false,
-            exit_gui_on_idle: false,
-            gui_idle_timeout_ms: 30_000,
+            suicide_on_idle: false,
+            respawn_timeout_ms: 30_000,
             plugins: Map::new(),
             extra: Map::new(),
         }
@@ -154,12 +154,12 @@ impl Config {
                 "hideCursorOnShow" => {
                     self.hide_cursor_on_show = python_truthy(&value);
                 }
-                "exitGuiOnIdle" => {
-                    self.exit_gui_on_idle = python_truthy(&value);
+                "suicideOnIdle" => {
+                    self.suicide_on_idle = python_truthy(&value);
                 }
-                "guiIdleTimeoutMs" => {
-                    self.gui_idle_timeout_ms =
-                        coerce_int_or(&value, 30_000, "guiIdleTimeoutMs").max(1000);
+                "respawnTimeoutMs" => {
+                    self.respawn_timeout_ms =
+                        coerce_int_or(&value, 30_000, "respawnTimeoutMs").max(1000);
                 }
                 "plugins" => {
                     if let Value::Object(plugins) = value {

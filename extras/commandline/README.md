@@ -1,6 +1,6 @@
 # Command Line
 
-Run registered commands only: /cmd [filter]. Defaults: Reboot and Power Off (KDE confirmation dialog), Lock Screen (two-step Enter confirmation), Clear Cache (all plugin caches + app index rebuild), Switch to Dark/Light Mode. No arbitrary shell.
+Run registered commands only: /cmd [filter]. Defaults: Reboot and Power Off (KDE confirmation dialog), Lock Screen (two-step Enter confirmation), Clear Cache (all plugin caches + app index rebuild), Toggle Dark|Light Mode. No arbitrary shell.
 
 ## Spec
 
