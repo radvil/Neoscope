@@ -119,9 +119,8 @@ neoscope plugins
 neoscope clear-cache
 ```
 
-### GUI renderer & idle memory
+### GUI idle memory
 
-- **Software renderer by default:** `neoscope-gui` defaults `QT_QUICK_BACKEND=software` at startup unless you already set `QT_QUICK_BACKEND` in your environment.
 - **Exit-on-idle (opt-in):** Set `"exitGuiOnIdle": true` (and optional `"guiIdleTimeoutMs": 30000`, minimum `1000`) in `~/.config/neoscope/config.json`, or run `neoscope exit-on-idle on`. When enabled (default `false`), `neoscope-gui` exits after being hidden for the timeout and reopens on demand via your `neoscope-gui toggle` / `neoscope-gui open` shortcut.
 
 ## Plugins
