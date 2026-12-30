@@ -27,8 +27,8 @@ Rectangle {
         spacing: Math.round(16 * uiScale)
 
         Rectangle {
-            width: Math.round(72 * uiScale)
-            height: Math.round(72 * uiScale)
+            Layout.preferredWidth: Math.round(72 * uiScale)
+            Layout.preferredHeight: Math.round(72 * uiScale)
             radius: Math.round(16 * uiScale)
             color: detail.isHex ? detail.colorValue
                 : (detail.themePal && detail.themePal.border ? detail.themePal.border : "#45475a")

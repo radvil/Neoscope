@@ -463,6 +463,53 @@ pub(super) fn handle_search_streaming(
     }
 }
 
+fn apply_plugin_effects(
+    state: &Mutex<DaemonState>,
+    result: &Value,
+    visible: &mut bool,
+    version: &mut u64,
+) -> Option<Value> {
+    let raw_effects = result.get("effects")?;
+    let effects: Vec<neoscope_plugin_sdk::Effect> =
+        match serde_json::from_value(raw_effects.clone()) {
+            Ok(v) => v,
+            Err(e) => {
+                return Some(json!({"ok": false, "error": format!("invalid plugin effects: {e}")}));
+            }
+        };
+    for effect in effects {
+        match effect {
+            neoscope_plugin_sdk::Effect::ClearCache => {
+                let (resp, v, ver) = super::lifecycle::handle_clear_cache_unlocked(state);
+                *visible = v;
+                *version = ver;
+                if resp.get("ok").and_then(Value::as_bool) != Some(true) {
+                    return Some(resp);
+                }
+            }
+            neoscope_plugin_sdk::Effect::SetTheme {
+                name,
+                follow_system,
+            } => {
+                match super::lifecycle::apply_set_theme_effect(
+                    state,
+                    name.as_deref(),
+                    follow_system.unwrap_or(false),
+                ) {
+                    Ok((v, ver)) => {
+                        *visible = v;
+                        *version = ver;
+                    }
+                    Err(e) => {
+                        return Some(json!({"ok": false, "error": e}));
+                    }
+                }
+            }
+        }
+    }
+    None
+}
+
 pub(super) fn handle_activate_unlocked(
     state: &Mutex<DaemonState>,
     msg: &Value,
@@ -511,50 +558,9 @@ pub(super) fn handle_activate_unlocked(
                     version,
                 );
             }
-            if let Some(raw_effects) = result.get("effects") {
-                let effects: Vec<neoscope_plugin_sdk::Effect> = match serde_json::from_value(
-                    raw_effects.clone(),
-                ) {
-                    Ok(v) => v,
-                    Err(e) => {
-                        return (
-                            json!({"ok": false, "error": format!("invalid plugin effects: {e}")}),
-                            visible,
-                            version,
-                        );
-                    }
-                };
-                for effect in effects {
-                    match effect {
-                        neoscope_plugin_sdk::Effect::ClearCache => {
-                            let (resp, v, ver) =
-                                super::lifecycle::handle_clear_cache_unlocked(state);
-                            visible = v;
-                            version = ver;
-                            if resp.get("ok").and_then(Value::as_bool) != Some(true) {
-                                return (resp, visible, version);
-                            }
-                        }
-                        neoscope_plugin_sdk::Effect::SetTheme {
-                            name,
-                            follow_system,
-                        } => {
-                            match super::lifecycle::apply_set_theme_effect(
-                                state,
-                                name.as_deref(),
-                                follow_system.unwrap_or(false),
-                            ) {
-                                Ok((v, ver)) => {
-                                    visible = v;
-                                    version = ver;
-                                }
-                                Err(e) => {
-                                    return (json!({"ok": false, "error": e}), visible, version);
-                                }
-                            }
-                        }
-                    }
-                }
+            if let Some(err_resp) = apply_plugin_effects(state, &result, &mut visible, &mut version)
+            {
+                return (err_resp, visible, version);
             }
             (json!({"ok": true, "result": result}), visible, version)
         }
@@ -602,7 +608,11 @@ pub(super) fn handle_action_unlocked(
                 .get("handled")
                 .and_then(Value::as_bool)
                 .unwrap_or(false);
-            let (visible, version) = finish_plugin_run(state, plugin_id, &gate, proc);
+            let (mut visible, mut version) = finish_plugin_run(state, plugin_id, &gate, proc);
+            if let Some(err_resp) = apply_plugin_effects(state, &result, &mut visible, &mut version)
+            {
+                return (err_resp, visible, version);
+            }
             (
                 json!({"ok": true, "handled": handled, "result": result}),
                 visible,

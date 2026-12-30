@@ -49,8 +49,8 @@ Rectangle {
         spacing: Math.round(18 * Theme.uiScale)
 
         Rectangle {
-            width: Math.round(64 * Theme.uiScale)
-            height: Math.round(64 * Theme.uiScale)
+            Layout.preferredWidth: Math.round(64 * Theme.uiScale)
+            Layout.preferredHeight: Math.round(64 * Theme.uiScale)
             radius: 99
             color: Theme.panelBg || "transparent"
 
@@ -59,6 +59,8 @@ Rectangle {
                 anchors.centerIn: parent
                 width: Math.round(44 * Theme.uiScale)
                 height: Math.round(44 * Theme.uiScale)
+                sourceSize.width: Math.round(44 * Theme.uiScale)
+                sourceSize.height: Math.round(44 * Theme.uiScale)
                 source: "image://theme/" + encodeURIComponent((row.entry && row.entry.icon) || "")
                 cache: true
                 asynchronous: true

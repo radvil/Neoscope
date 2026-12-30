@@ -752,7 +752,7 @@ Window {
                 ? resultsPanel.y - detailLoader.height - root.listGap
                 : resultsPanel.y + resultsPanel.height + root.listGap
             width: parent ? parent.width : 0
-            height: item ? item.implicitHeight : 0
+            height: item ? (item["implicitHeight"] || 0) : 0
             active: !!(root.detailSlot && root.detailSlot.source)
             source: active ? root.detailSlot.source + "?reload=" + root.detailGeneration : ""
             asynchronous: true
