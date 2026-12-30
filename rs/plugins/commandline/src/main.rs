@@ -3,6 +3,34 @@ use std::process::{Command, Stdio};
 use neoscope_plugin_sdk::{run_plugin, ActivateReply, Effect, Request, Response};
 use serde_json::{json, Value};
 
+fn user_config_dir() -> std::path::PathBuf {
+    if let Ok(path) = std::env::var("NEO_SCOPE_CONFIG_DIR") {
+        if !path.is_empty() {
+            return std::path::PathBuf::from(path);
+        }
+    }
+    if let Some(xdg) = std::env::var_os("XDG_CONFIG_HOME").filter(|v| !v.is_empty()) {
+        return std::path::PathBuf::from(xdg).join("neoscope");
+    }
+    match std::env::var_os("HOME") {
+        Some(home) => std::path::PathBuf::from(home).join(".config/neoscope"),
+        None => std::path::PathBuf::from(".config/neoscope"),
+    }
+}
+
+fn read_follow_system() -> bool {
+    let path = user_config_dir().join("config.json");
+    let Ok(text) = std::fs::read_to_string(path) else {
+        return true;
+    };
+    let Ok(Value::Object(map)) = serde_json::from_str::<Value>(&text) else {
+        return true;
+    };
+    map.get("followSystem")
+        .and_then(Value::as_bool)
+        .unwrap_or(true)
+}
+
 #[derive(Clone, Debug, PartialEq)]
 struct CmdDef {
     id: String,
@@ -42,12 +70,14 @@ impl CommandRunner for SystemCommandRunner {
 
 struct State {
     commands: Vec<CmdDef>,
+    follow_system: bool,
 }
 
 impl Default for State {
     fn default() -> Self {
         Self {
             commands: default_commands(),
+            follow_system: read_follow_system(),
         }
     }
 }
@@ -156,6 +186,7 @@ fn handle(req: &Request, state: &mut State, runner: &dyn CommandRunner) -> Respo
             if opts.is_some() || cfg.is_some() {
                 state.commands = merge_commands(opts, cfg);
             }
+            state.follow_system = read_follow_system();
             Response::ok(req.id, json!({"ready": true}))
         }
         "search" => {
@@ -173,7 +204,11 @@ fn handle(req: &Request, state: &mut State, runner: &dyn CommandRunner) -> Respo
         }
         "activate" => {
             let payload = req.params.get("payload").cloned().unwrap_or(Value::Null);
-            Response::ok(req.id, activate(&payload, &state.commands, runner))
+            state.follow_system = read_follow_system();
+            Response::ok(
+                req.id,
+                activate(&payload, &state.commands, runner, state.follow_system),
+            )
         }
         "shutdown" => Response::ok(req.id, json!({"ok": true})),
         _ => Response::err(
@@ -237,7 +272,12 @@ fn search(query: &str, commands: &[CmdDef]) -> Vec<Value> {
     out
 }
 
-fn activate(payload: &Value, commands: &[CmdDef], runner: &dyn CommandRunner) -> Value {
+fn activate(
+    payload: &Value,
+    commands: &[CmdDef],
+    runner: &dyn CommandRunner,
+    follow_system: bool,
+) -> Value {
     let command_id = payload
         .get("id")
         .and_then(Value::as_str)
@@ -271,8 +311,26 @@ fn activate(payload: &Value, commands: &[CmdDef], runner: &dyn CommandRunner) ->
         }
     }
 
-    if !def.effects.is_empty() {
-        return ActivateReply::effects(def.effects.clone()).into_value();
+    let effects: Vec<Effect> = if follow_system {
+        def.effects
+            .iter()
+            .filter(|e| {
+                !matches!(
+                    e,
+                    Effect::SetTheme {
+                        follow_system: None | Some(false),
+                        ..
+                    }
+                )
+            })
+            .cloned()
+            .collect()
+    } else {
+        def.effects.clone()
+    };
+
+    if !effects.is_empty() {
+        return ActivateReply::effects(effects).into_value();
     }
 
     json!({"ok": true})
@@ -380,7 +438,7 @@ mod tests {
         assert_eq!(items[0].get("title"), Some(&json!("Hello Override")));
         assert_eq!(items[1].get("title"), Some(&json!("Custom Cmd")));
 
-        let act = activate(&json!({"id": "custom"}), &state.commands, &runner);
+        let act = activate(&json!({"id": "custom"}), &state.commands, &runner, false);
         assert_eq!(act, json!({"ok": true}));
         assert_eq!(
             runner.recorded(),
@@ -394,7 +452,7 @@ mod tests {
         let runner = RecordingCommandRunner::default();
 
         // First press returns confirm prompt and runs nothing.
-        let first = activate(&json!({"id": "reboot"}), &cmds, &runner);
+        let first = activate(&json!({"id": "reboot"}), &cmds, &runner, false);
         assert!(runner.recorded().is_empty());
         let confirm = first.get("confirm").expect("expected confirm reply");
         assert!(confirm
@@ -405,7 +463,7 @@ mod tests {
         let next_payload = confirm.get("payload").cloned().unwrap();
 
         // Second press with confirmed payload records argv without spawning.
-        let second = activate(&next_payload, &cmds, &runner);
+        let second = activate(&next_payload, &cmds, &runner, false);
         assert_eq!(second, json!({"ok": true}));
         assert_eq!(
             runner.recorded(),
@@ -418,16 +476,47 @@ mod tests {
         let cmds = default_commands();
         let runner = RecordingCommandRunner::default();
 
-        let clear = activate(&json!({"id": "clear-cache"}), &cmds, &runner);
+        let clear = activate(&json!({"id": "clear-cache"}), &cmds, &runner, false);
         assert_eq!(clear, json!({"effects": [{"type": "clear_cache"}]}));
         assert!(runner.recorded().is_empty());
 
-        let dark = activate(&json!({"id": "switch-dark-mode"}), &cmds, &runner);
+        let dark = activate(&json!({"id": "switch-dark-mode"}), &cmds, &runner, false);
         assert_eq!(
             dark,
             json!({"effects": [{"type": "set_theme", "name": "lovi-sophia"}]})
         );
         assert_eq!(runner.recorded().len(), 1);
         assert_eq!(runner.recorded()[0][0], "kapture");
+    }
+
+    #[test]
+    fn switch_mode_skips_pinned_theme_when_follow_system_enabled() {
+        let cmds = default_commands();
+        let runner = RecordingCommandRunner::default();
+
+        let dark = activate(&json!({"id": "switch-dark-mode"}), &cmds, &runner, true);
+        // followSystem is on: do not pin a named theme, but still run the kapture argv.
+        assert_eq!(dark, json!({"ok": true}));
+        assert_eq!(runner.recorded().len(), 1);
+        assert_eq!(
+            runner.recorded()[0],
+            vec![
+                "kapture",
+                "apply",
+                "default-dark",
+                "--theme=light",
+                "--no-overlay",
+                "--skip=wallpaper,window-rules,panel-layout",
+                "--yes",
+            ]
+            .into_iter()
+            .map(str::to_string)
+            .collect::<Vec<_>>()
+        );
+
+        let light = activate(&json!({"id": "switch-light-mode"}), &cmds, &runner, true);
+        assert_eq!(light, json!({"ok": true}));
+        assert_eq!(runner.recorded().len(), 2);
+        assert_eq!(runner.recorded()[1][0], "kapture");
     }
 }
