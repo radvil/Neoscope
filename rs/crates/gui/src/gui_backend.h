@@ -67,6 +67,7 @@ private:
     void startSearchNow(const QString &text, bool preserveSelection);
     void startFullSearch(const QString &text, bool preserveSelection);
     void clearArmedCommand();
+    void updateIdleExitTimer();
     void startDaemonStateWatch();
     void handleDaemonStateJson(const QString &json);
     // Worker-thread bodies (T6): pure functions of value copies (result,
@@ -90,6 +91,7 @@ private:
     QByteArray m_confirmOriginalPayloadJson;
     QByteArray m_confirmPayloadJson;
     QTimer *m_searchDebounceTimer = nullptr;
+    QTimer *m_idleExitTimer = nullptr;
     QFutureWatcher<QString> *m_daemonPollWatcher = nullptr;
     QFutureWatcher<bool> *m_paletteWatcher = nullptr;
     QThreadPool *m_searchPool = nullptr;
