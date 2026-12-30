@@ -397,6 +397,41 @@ pub(super) fn handle_clear_cache_unlocked(state: &Mutex<DaemonState>) -> (Value,
     (resp, st.visible, st.version)
 }
 
+/// Persist `activeColorscheme = name` (`followSystem = false`) in `config_path`,
+/// reload `DaemonState::config`, bump `state_seq`, and return `(visible, version)`.
+pub(super) fn apply_set_theme_effect_at(
+    state: &Mutex<DaemonState>,
+    config_path: &std::path::Path,
+    name: &str,
+) -> Result<(bool, u64), String> {
+    let trimmed = name.trim();
+    if trimmed.is_empty() {
+        return Err("set_theme effect requires a non-empty name".to_string());
+    }
+    let mut map = crate::config::load_user_map(config_path)?;
+    map.insert("followSystem".to_string(), Value::Bool(false));
+    map.insert(
+        "activeColorscheme".to_string(),
+        Value::String(trimmed.to_string()),
+    );
+    crate::config::save_user_map(config_path, &map)?;
+
+    let config = Config::load_from(config_path);
+    let mut st = lock_state(state);
+    st.config = config;
+    st.state_seq = st.state_seq.wrapping_add(1);
+    Ok((st.visible, st.version))
+}
+
+/// Apply a `set_theme` plugin effect using the standard user config path.
+pub(super) fn apply_set_theme_effect(
+    state: &Mutex<DaemonState>,
+    name: &str,
+) -> Result<(bool, u64), String> {
+    let path = crate::paths::config_path();
+    apply_set_theme_effect_at(state, &path, name)
+}
+
 pub(super) fn handle_command_unlocked(
     state: &Mutex<DaemonState>,
     msg: &Value,
@@ -542,5 +577,37 @@ mod tests {
             );
             std::thread::sleep(Duration::from_millis(25));
         }
+    }
+
+    #[test]
+    fn apply_set_theme_effect_at_writes_temp_config_and_bumps_state_seq() {
+        let dir = std::env::temp_dir().join(format!(
+            "neoscope-theme-effect-test-{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let cfg_path = dir.join("config.json");
+        std::fs::write(&cfg_path, r#"{"followSystem": true}"#).unwrap();
+
+        let state = Mutex::new(DaemonState::default());
+        let seq_before = state.lock().unwrap().state_seq;
+
+        apply_set_theme_effect_at(&state, &cfg_path, "lovi-sophia").unwrap();
+
+        let st = state.lock().unwrap();
+        assert!(!st.config.follow_system);
+        assert_eq!(st.config.active_colorscheme, "lovi-sophia");
+        assert_eq!(st.state_seq, seq_before.wrapping_add(1));
+        drop(st);
+
+        let saved: Value =
+            serde_json::from_str(&std::fs::read_to_string(&cfg_path).unwrap()).unwrap();
+        assert_eq!(saved.get("followSystem"), Some(&json!(false)));
+        assert_eq!(saved.get("activeColorscheme"), Some(&json!("lovi-sophia")));
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

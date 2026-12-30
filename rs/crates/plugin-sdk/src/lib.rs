@@ -3,7 +3,7 @@
 //! Shared plugin protocol types/helpers for the Rust rewrite of Neoscope.
 //!
 //! Protocol v4: JSONL request/response envelopes over stdio (see
-//! `docs/rewrite/plugin-protocol.md`).
+//! `PROTOCOL.md` in this crate).
 
 use std::io::{self, BufRead, Write};
 use std::process::{Command, Stdio};
@@ -68,6 +68,74 @@ impl Response {
                 message: message.into(),
             }),
         }
+    }
+}
+
+/// Confirmation prompt returned by a plugin from `activate` when a second
+/// confirmation press is required before executing the action.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct ConfirmPrompt {
+    /// Human-readable message shown in the UI (e.g. `"Press Enter again to confirm"`).
+    pub message: String,
+    /// Opaque payload passed back to `activate` when the user confirms.
+    pub payload: Value,
+}
+
+/// Core side effect requested by a plugin in its `activate` reply.
+///
+/// Core executes effects after releasing the plugin process so plugins never
+/// call back into the daemon during `activate`.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum Effect {
+    /// Clear plugin caches and reload desktop applications.
+    ClearCache,
+    /// Persist and apply the named colorscheme (`followSystem = false`).
+    SetTheme {
+        /// Colorscheme identifier (e.g. `"lovi-sophia"`).
+        name: String,
+    },
+}
+
+/// Structured reply returned by a plugin's `activate` handler.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+pub struct ActivateReply {
+    /// Optional boolean status for legacy/simple callers.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ok: Option<bool>,
+    /// Optional confirmation prompt requiring a second activation.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub confirm: Option<ConfirmPrompt>,
+    /// Optional list of core effects to run after the plugin is released.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub effects: Vec<Effect>,
+}
+
+impl ActivateReply {
+    /// Build a reply that asks the user to confirm before proceeding.
+    pub fn confirm(message: impl Into<String>, payload: Value) -> Self {
+        Self {
+            ok: None,
+            confirm: Some(ConfirmPrompt {
+                message: message.into(),
+                payload,
+            }),
+            effects: Vec::new(),
+        }
+    }
+
+    /// Build a reply that requests one or more core effects.
+    pub fn effects(effects: Vec<Effect>) -> Self {
+        Self {
+            ok: None,
+            confirm: None,
+            effects,
+        }
+    }
+
+    /// Convert this reply into a JSON [`Value`] for [`Response::ok`].
+    pub fn into_value(self) -> Value {
+        serde_json::to_value(self).unwrap_or_else(|_| json!({}))
     }
 }
 
@@ -177,4 +245,46 @@ pub fn copy_to_clipboard(text: &str) -> bool {
         }
     }
     false
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn activate_reply_confirm_serializes_expected_shape() {
+        let reply = ActivateReply::confirm("Press Enter again to confirm", json!({"id": "example"}));
+        let val = reply.into_value();
+        assert_eq!(
+            val,
+            json!({
+                "confirm": {
+                    "message": "Press Enter again to confirm",
+                    "payload": {"id": "example"}
+                }
+            })
+        );
+    }
+
+    #[test]
+    fn activate_reply_effects_serializes_and_roundtrips() {
+        let reply = ActivateReply::effects(vec![
+            Effect::ClearCache,
+            Effect::SetTheme {
+                name: "lovi-sophia".to_string(),
+            },
+        ]);
+        let val = reply.clone().into_value();
+        assert_eq!(
+            val,
+            json!({
+                "effects": [
+                    {"type": "clear_cache"},
+                    {"type": "set_theme", "name": "lovi-sophia"}
+                ]
+            })
+        );
+        let decoded: ActivateReply = serde_json::from_value(val).unwrap();
+        assert_eq!(decoded, reply);
+    }
 }

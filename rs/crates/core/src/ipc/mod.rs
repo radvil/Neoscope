@@ -713,7 +713,14 @@ fn handle_ipc(hub: &Arc<DaemonHub>, msg: &Value) -> (Value, bool, u64) {
     match cmd {
         "wait_state" => handle_wait_state(hub, msg),
         "search" => search::handle_search_unlocked(&hub.state, msg),
-        "activate" => search::handle_activate_unlocked(&hub.state, msg),
+        "activate" => {
+            let prev_seq = lock_state(&hub.state).state_seq;
+            let out = search::handle_activate_unlocked(&hub.state, msg);
+            if lock_state(&hub.state).state_seq != prev_seq {
+                hub.state_cv.notify_all();
+            }
+            out
+        }
         "action" => search::handle_action_unlocked(&hub.state, msg),
         "reload" | "reload_config" => commands::handle_reload_unlocked(&hub.state),
         "clear_cache" => commands::handle_clear_cache_unlocked(&hub.state),

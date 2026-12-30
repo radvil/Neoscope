@@ -502,7 +502,49 @@ pub(super) fn handle_activate_unlocked(
         };
     match proc.activate(payload, secondary, plugin_host::DEFAULT_TIMEOUT) {
         Ok(result) => {
-            let (visible, version) = finish_plugin_run(state, plugin_id, &gate, proc);
+            // Release the plugin gate before running effects so effects like
+            // `clear_cache` can acquire plugins without deadlocking.
+            let (mut visible, mut version) = finish_plugin_run(state, plugin_id, &gate, proc);
+            if let Some(raw_effects) = result.get("effects") {
+                let effects: Vec<neoscope_plugin_sdk::Effect> =
+                    match serde_json::from_value(raw_effects.clone()) {
+                        Ok(v) => v,
+                        Err(e) => {
+                            return (
+                                json!({"ok": false, "error": format!("invalid plugin effects: {e}")}),
+                                visible,
+                                version,
+                            );
+                        }
+                    };
+                for effect in effects {
+                    match effect {
+                        neoscope_plugin_sdk::Effect::ClearCache => {
+                            let (resp, v, ver) = super::commands::handle_clear_cache_unlocked(state);
+                            visible = v;
+                            version = ver;
+                            if resp.get("ok").and_then(Value::as_bool) != Some(true) {
+                                return (resp, visible, version);
+                            }
+                        }
+                        neoscope_plugin_sdk::Effect::SetTheme { name } => {
+                            match super::commands::apply_set_theme_effect(state, &name) {
+                                Ok((v, ver)) => {
+                                    visible = v;
+                                    version = ver;
+                                }
+                                Err(e) => {
+                                    return (
+                                        json!({"ok": false, "error": e}),
+                                        visible,
+                                        version,
+                                    );
+                                }
+                            }
+                        }
+                    }
+                }
+            }
             (json!({"ok": true, "result": result}), visible, version)
         }
         Err(e) => {
@@ -971,5 +1013,110 @@ for line in sys.stdin:
             "{last}"
         );
         assert_eq!(titles.len(), 2, "{last}");
+    }
+
+    #[test]
+    fn test_plugin_can_use_confirm_and_clear_cache_effect() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let dir = std::env::temp_dir().join(format!(
+            "neoscope-protocol-test-{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let log = dir.join("events.log");
+        let script = dir.join("plugin.py");
+        let py = r#"#!/usr/bin/env python3
+import sys, json
+LOG = "__LOG__"
+for line in sys.stdin:
+    if not line.strip():
+        continue
+    req = json.loads(line)
+    method, rid, params = req.get("method"), req.get("id"), req.get("params") or {}
+    if method == "init":
+        result = {}
+    elif method == "activate":
+        payload = params.get("payload") or {}
+        if not payload.get("confirmed"):
+            result = {
+                "confirm": {
+                    "message": "Press Enter again to confirm",
+                    "payload": {"id": payload.get("id"), "confirmed": True},
+                }
+            }
+        else:
+            result = {"effects": [{"type": "clear_cache"}]}
+    elif method == "clear_cache":
+        with open(LOG, "a") as f:
+            f.write("clear_cache\n")
+        result = {"cleared": True}
+    else:
+        result = {}
+    sys.stdout.write(json.dumps({"id": rid, "result": result}) + "\n")
+    sys.stdout.flush()
+    if method == "shutdown":
+        break
+"#
+        .replace("__LOG__", &log.to_string_lossy());
+        std::fs::write(&script, py).unwrap();
+        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+        let state = Arc::new(Mutex::new(DaemonState {
+            plugins: vec![DiscoveredPlugin {
+                dir: dir.clone(),
+                source: PluginSource::User,
+                manifest: PluginManifest {
+                    id: "proto-test".to_string(),
+                    name: "proto-test".to_string(),
+                    version: "1.0.0".to_string(),
+                    enabled: true,
+                    description: String::new(),
+                    icon: String::new(),
+                    search_bar_icon: String::new(),
+                    show_when: "always".to_string(),
+                    exec: Some(script.to_string_lossy().into_owned()),
+                    command_prefixes: Vec::new(),
+                    after: None,
+                    raw: serde_json::Map::new(),
+                },
+            }],
+            ..DaemonState::default()
+        }));
+
+        // First press returns confirm prompt without running effects.
+        let (first, _, _) = handle_activate_unlocked(
+            &state,
+            &json!({"cmd": "activate", "plugin": "proto-test", "payload": {"id": "example"}}),
+        );
+        assert_eq!(first.get("ok"), Some(&json!(true)), "{first}");
+        let confirm = first
+            .get("result")
+            .and_then(|r| r.get("confirm"))
+            .expect("confirm field missing");
+        assert_eq!(
+            confirm.get("message"),
+            Some(&json!("Press Enter again to confirm"))
+        );
+        let next_payload = confirm.get("payload").cloned().unwrap();
+        assert!(
+            !log.exists(),
+            "clear_cache should not run before confirmation"
+        );
+
+        // Second press with confirmed payload triggers clear_cache effect without deadlocking.
+        let (second, _, _) = handle_activate_unlocked(
+            &state,
+            &json!({"cmd": "activate", "plugin": "proto-test", "payload": next_payload}),
+        );
+        assert_eq!(second.get("ok"), Some(&json!(true)), "{second}");
+        let log_contents = std::fs::read_to_string(&log).unwrap();
+        assert_eq!(log_contents.trim(), "clear_cache");
+
+        state.lock().unwrap().stop_all_plugins();
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
