@@ -4,7 +4,7 @@ use std::time::Duration;
 use comfy_table::modifiers::UTF8_ROUND_CORNERS;
 use comfy_table::presets::UTF8_FULL;
 use comfy_table::{Attribute, Cell, ContentArrangement, Table};
-use console::{style, truncate_str, Term};
+use console::{measure_text_width, style, truncate_str, Term};
 use indicatif::{ProgressBar, ProgressStyle};
 
 #[derive(Debug, Clone)]
@@ -205,6 +205,63 @@ impl CliTable {
 impl std::fmt::Display for CliTable {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(f, "{}", self.inner)
+    }
+}
+
+pub struct ColumnList {
+    headers: Vec<String>,
+    rows: Vec<Vec<String>>,
+}
+
+impl ColumnList {
+    pub fn add_row<I, T>(&mut self, cells: I)
+    where
+        I: IntoIterator<Item = T>,
+        T: Into<String>,
+    {
+        self.rows
+            .push(cells.into_iter().map(Into::into).collect());
+    }
+}
+
+impl std::fmt::Display for ColumnList {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let cols = self.headers.len();
+        let mut widths: Vec<usize> = self
+            .headers
+            .iter()
+            .map(|h| measure_text_width(h))
+            .collect();
+        for row in &self.rows {
+            for (i, cell) in row.iter().enumerate().take(cols) {
+                widths[i] = widths[i].max(measure_text_width(cell));
+            }
+        }
+        let styled = stdout_styled();
+        let write_row = |f: &mut std::fmt::Formatter<'_>, cells: &[String]| -> std::fmt::Result {
+            write!(f, "  ")?;
+            for (i, cell) in cells.iter().enumerate() {
+                if i + 1 == cols {
+                    write!(f, "{cell}")?;
+                } else {
+                    let pad = widths[i].saturating_sub(measure_text_width(cell));
+                    write!(f, "{cell}{}", " ".repeat(pad + 2))?;
+                }
+            }
+            writeln!(f)
+        };
+        write_row(f, &self.headers.iter().map(|h| bold(h, styled)).collect::<Vec<_>>())?;
+        for row in &self.rows {
+            write_row(f, row)?;
+        }
+        Ok(())
+    }
+}
+
+pub fn new_list(headers: &[&str]) -> ColumnList {
+    ColumnList {
+        headers: headers.iter().map(|h| (*h).to_string()).collect(),
+        rows: Vec::new(),
     }
 }
 

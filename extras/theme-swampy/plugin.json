@@ -17,8 +17,8 @@
         "bg": "#22242E",
         "surface": "#363641",
         "fg": "#d6dbe0",
-        "muted": "#595c6a",
-        "accent": "#6087b5",
+        "muted": "#888c9b",
+        "accent": "#6a8fba",
         "border": "#737994"
       },
       "sideEffects": {

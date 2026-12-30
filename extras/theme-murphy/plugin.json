@@ -17,10 +17,10 @@
         "name": "lovi-murphy",
         "bg": "#1B2333",
         "surface": "#3B4A64",
-        "fg": "#DDE7EF",
-        "muted": "#3B4A64",
-        "accent": "#658DC0",
-        "border": "#78869B"
+        "fg": "#dde7ef",
+        "muted": "#768aae",
+        "accent": "#658dc0",
+        "border": "#78869b"
       },
       "sideEffects": {
         "dryRunByDefault": true,

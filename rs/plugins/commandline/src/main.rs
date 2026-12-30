@@ -68,7 +68,7 @@ fn kdeglobals_window_bg_is_dark(text: &str) -> Option<bool> {
 fn detect_currently_dark() -> bool {
     let scheme = read_active_colorscheme().to_lowercase();
     match scheme.as_str() {
-        "lovi-patricia" | "lovi-adelina" | "solarized-glass" => return false,
+        "lovi-patricia" | "lovi-adelina" => return false,
         "lovi-sophia" | "tokyonight" | "catppuccin" => return true,
         _ => {}
     }

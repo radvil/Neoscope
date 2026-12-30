@@ -17,10 +17,10 @@
         "name": "lovi-fuoco",
         "bg": "#292b35",
         "surface": "#3E4049",
-        "fg": "#E2DFD8",
-        "muted": "#5F6169",
-        "accent": "#FBD194",
-        "border": "#A89AA2"
+        "fg": "#e2dfd8",
+        "muted": "#92949c",
+        "accent": "#fbd194",
+        "border": "#a89aa2"
       },
       "sideEffects": {
         "dryRunByDefault": true,

@@ -17,10 +17,10 @@
         "name": "lovi-paracelsus",
         "bg": "#1E2634",
         "surface": "#3A4A62",
-        "fg": "#DDE7EF",
-        "muted": "#5D6E87",
-        "accent": "#B5D4FC",
-        "border": "#96A8B9"
+        "fg": "#dde7ef",
+        "muted": "#7f8fa7",
+        "accent": "#b5d4fc",
+        "border": "#96a8b9"
       },
       "sideEffects": {
         "dryRunByDefault": true,

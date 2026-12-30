@@ -8,7 +8,8 @@ use neoscope_core::palette::{
 };
 use serde_json::{json, Map, Value};
 use ui::{
-    badge_danger, badge_success, bold, confirm_prompt, cyan, dim, new_table, print_daemon_help,
+    badge_danger, badge_success, bold, confirm_prompt, cyan, dim, new_list, new_table,
+    print_daemon_help,
     print_gui_help, print_help, print_info, print_plugin_help, print_success, print_warn,
     stderr_styled, stdout_styled, term_width, truncate, write_stdout_line, CliError, Loader,
     Stepper,
@@ -186,7 +187,7 @@ fn run() -> Result<(), CliError> {
                 );
             } else {
                 let styled = stdout_styled();
-                let mut table = new_table(&["Colorscheme", "Status"]);
+                let mut table = new_list(&["Colorscheme", "Status"]);
                 let is_auto = cfg.is_auto_colorscheme();
                 table.add_row(vec![
                     cyan("auto", styled),
@@ -336,7 +337,7 @@ fn run() -> Result<(), CliError> {
                     table
                 ));
                 if !theme_packs.is_empty() {
-                    let mut theme_table = new_table(&["Theme Pack", "Plugin"]);
+                    let mut theme_table = new_list(&["Theme Pack", "Plugin"]);
                     for t in &theme_packs {
                         theme_table.add_row(vec![cyan(&t.name, styled), dim(&t.plugin_id, styled)]);
                     }
@@ -1865,7 +1866,7 @@ fn print_response(resp: &Value, json_out: bool) {
 
     if let Some(results) = resp.get("results").and_then(Value::as_array) {
         let max_sub = term_width().saturating_sub(54).max(16);
-        let mut table = new_table(&["Plugin", "Title", "Subtitle"]);
+        let mut table = new_list(&["Plugin", "Title", "Subtitle"]);
         for item in results {
             let plugin = item
                 .get("plugin")
@@ -1890,7 +1891,7 @@ fn print_response(resp: &Value, json_out: bool) {
     }
 
     if let Some(cleared) = resp.get("cleared").and_then(Value::as_array) {
-        let mut table = new_table(&["Plugin", "Status"]);
+        let mut table = new_list(&["Plugin", "Status"]);
         for entry in cleared {
             let plugin = entry.get("plugin").and_then(Value::as_str).unwrap_or("-");
             let ok = entry.get("ok").and_then(Value::as_bool) == Some(true);
@@ -1909,7 +1910,7 @@ fn print_response(resp: &Value, json_out: bool) {
         resp.get("apps").and_then(Value::as_u64),
         resp.get("plugins").and_then(Value::as_u64),
     ) {
-        let mut table = new_table(&["Key", "Value"]);
+        let mut table = new_list(&["Key", "Value"]);
         table.add_row(vec![dim("status", styled), badge_success(styled)]);
         table.add_row(vec![dim("apps", styled), apps.to_string()]);
         table.add_row(vec![dim("plugins", styled), plugins.to_string()]);
@@ -2085,7 +2086,7 @@ fn print_summary(
 ) {
     let s = summary_json(cfg, schemes);
     let styled = stdout_styled();
-    let mut table = new_table(&["Setting", "Value"]);
+    let mut table = new_list(&["Setting", "Value"]);
     table.add_row(vec![
         dim("activeColorscheme", styled),
         cyan(&cfg.active_colorscheme, styled),
@@ -2111,9 +2112,15 @@ fn print_summary(
         .filter_map(|v| v.as_str().map(ToOwned::to_owned))
         .collect();
     let p = &s["palette"];
+    let palette_source = if cfg.is_auto_colorscheme() {
+        "system/KDE".to_string()
+    } else {
+        format!("colorscheme '{}'", cfg.active_colorscheme)
+    };
     let pal_line = format!(
-        "palette={} bg={} surface={} fg={} accent={}",
+        "active palette ({}, {}): bg={} surface={} fg={} accent={}",
         p["name"].as_str().unwrap_or(""),
+        palette_source,
         p["bg"].as_str().unwrap_or(""),
         p["surface"].as_str().unwrap_or(""),
         p["fg"].as_str().unwrap_or(""),
@@ -2126,7 +2133,7 @@ fn print_summary(
         table,
         dim(
             &truncate(
-                &format!("colorschemes: {}", names.join(", ")),
+                &format!("available colorschemes ({}): {}", names.len(), names.join(", ")),
                 term_width().saturating_sub(4)
             ),
             styled

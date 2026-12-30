@@ -16,10 +16,10 @@
       "palette": {
         "bg": "#EFEDF7",
         "surface": "#C8CBE0",
-        "fg": "#302E43",
-        "muted": "#9FA6C3",
-        "accent": "#215B8E",
-        "border": "#79778F"
+        "fg": "#302e43",
+        "muted": "#5f6a98",
+        "accent": "#215b8e",
+        "border": "#79778f"
       },
       "sideEffects": {
         "dryRunByDefault": true,

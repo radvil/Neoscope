@@ -17,10 +17,10 @@
         "name": "lovi-victor",
         "bg": "#04313C",
         "surface": "#073642",
-        "fg": "#93a1a1",
-        "muted": "#204751",
-        "accent": "#268bd2",
-        "border": "#4B686E"
+        "fg": "#b1bbbb",
+        "muted": "#479eb4",
+        "accent": "#3f9cdc",
+        "border": "#597c83"
       },
       "sideEffects": {
         "dryRunByDefault": true,

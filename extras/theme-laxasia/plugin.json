@@ -17,10 +17,10 @@
         "name": "lovi-laxasia",
         "bg": "#fdf6e3",
         "surface": "#eee8d5",
-        "fg": "#657b83",
-        "muted": "#93a1a1",
-        "accent": "#268bd2",
-        "border": "#839496"
+        "fg": "#46555b",
+        "muted": "#657474",
+        "accent": "#2074af",
+        "border": "#809294"
       },
       "sideEffects": {
         "dryRunByDefault": true,

@@ -16,9 +16,9 @@
       "palette": {
         "bg": "#21283B",
         "surface": "#363A4F",
-        "fg": "#EEE0E7",
-        "muted": "#5c5f73",
-        "accent": "#A6B5D4",
+        "fg": "#eee0e7",
+        "muted": "#8d8fa3",
+        "accent": "#a6b5d4",
         "border": "#958997"
       },
       "sideEffects": {

@@ -17,10 +17,10 @@
         "name": "lovi-romeo",
         "bg": "#2A233B",
         "surface": "#433B53",
-        "fg": "#DCDBDD",
-        "muted": "#645D71",
-        "accent": "#9584BE",
-        "border": "#A39FAD"
+        "fg": "#dcdbdd",
+        "muted": "#928b9f",
+        "accent": "#9584be",
+        "border": "#a39fad"
       },
       "sideEffects": {
         "dryRunByDefault": true,

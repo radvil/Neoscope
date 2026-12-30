@@ -17,10 +17,10 @@
         "name": "lovi-simon",
         "bg": "#1D2E3C",
         "surface": "#2E3C50",
-        "fg": "#D3DDE1",
-        "muted": "#5A6C7E",
-        "accent": "#88B9FF",
-        "border": "#A6BAC3"
+        "fg": "#d3dde1",
+        "muted": "#8395a7",
+        "accent": "#88b9ff",
+        "border": "#a6bac3"
       },
       "sideEffects": {
         "dryRunByDefault": true,
