@@ -92,6 +92,8 @@ systemctl --user daemon-reload
 systemctl --user enable --now neoscope.service
 ```
 
+> `neoscope.service` binds to `graphical-session.target` so `DISPLAY`/`WAYLAND_DISPLAY` are available after a reboot. If you are upgrading from an older version where the service was already enabled, run `systemctl --user daemon-reload && systemctl --user reenable neoscope.service`.
+
 Check status/logs:
 
 ```bash
@@ -110,10 +112,17 @@ neoscope search <query>
 neoscope list-colorschemes
 neoscope set-colorscheme tokyonight
 neoscope follow-system on|off
+neoscope exit-on-idle on|off
 neoscope cycle-colorscheme
+neoscope run <plugin> <id> [--yes]
 neoscope plugins
 neoscope clear-cache
 ```
+
+### GUI renderer & idle memory
+
+- **Software renderer by default:** `neoscope-gui` defaults `QT_QUICK_BACKEND=software` at startup unless you already set `QT_QUICK_BACKEND` in your environment.
+- **Exit-on-idle (opt-in):** Set `"exitGuiOnIdle": true` (and optional `"guiIdleTimeoutMs": 30000`, minimum `1000`) in `~/.config/neoscope/config.json`, or run `neoscope exit-on-idle on`. When enabled (default `false`), `neoscope-gui` exits after being hidden for the timeout and reopens on demand via your `neoscope-gui toggle` / `neoscope-gui open` shortcut.
 
 ## Plugins
 
@@ -143,7 +152,7 @@ Each plugin folder should contain `plugin.json` (and the executable named by `ex
 | `calculator` | math / `= ...` | Inline calculator |
 | `clipboard` | `/clip`, `/cp` | Clipboard history via `cliphist` (optional) |
 | `color` | `#hex`, `rgb(...)`, `hsl(...)` | Color converter + copy |
-| `commandline` | `/cmd` | Allowlisted commands (dangerous commands require confirmation) |
+| `commandline` | `/cmd` | Allowlisted commands (Reboot/Power Off use KDE `LogoutPrompt`; Lock Screen requires two-step Enter; `config.json` `commands` patch defaults by `id`, and overriding `argv` without `dangerous` requires confirmation) |
 | `converter` | `100 km to miles`, `USD to IDR` | Units + currency (background rates) |
 | `emoji` | `/emoji ...`, `/emo ...`, `:smile:` | Emoji picker/copy |
 | `google` | no app match | Web search |
