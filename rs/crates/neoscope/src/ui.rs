@@ -333,7 +333,7 @@ pub fn print_help() {
     );
     help_group_row(
         "gui <subcommand>",
-        "Control GUI & appearance (open, toggle, hide, colorschemes, exit-on-idle)",
+        "Control GUI & appearance (open, toggle, hide, colorschemes, suicide-on-idle)",
         styled,
     );
     help_group_row(
@@ -466,8 +466,8 @@ pub fn print_gui_help() {
     );
     help_row("cycle-colorscheme [delta]", "Cycle colorscheme", styled);
     help_row(
-        "exit-on-idle on|off",
-        "Exit hidden GUI after idle timeout",
+        "suicide-on-idle on|off",
+        "Exit hidden GUI after respawn timeout",
         styled,
     );
     write_stdout_line("");

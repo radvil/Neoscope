@@ -116,13 +116,13 @@ neoscope gui list-colorschemes
 neoscope gui set-colorscheme tokyonight
 neoscope gui set-colorscheme auto
 neoscope gui cycle-colorscheme
-neoscope gui exit-on-idle on|off
+neoscope gui suicide-on-idle on|off
 neoscope plugin list
 ```
 
 ### GUI idle memory
 
-- **Exit-on-idle (opt-in):** Set `"exitGuiOnIdle": true` (and optional `"guiIdleTimeoutMs": 30000`, minimum `1000`) in `~/.config/neoscope/config.json`, or run `neoscope gui exit-on-idle on`. When enabled (default `false`), `neoscope-gui` exits after being hidden for the timeout and reopens on demand via your `neoscope-gui toggle` / `neoscope-gui open` shortcut.
+- **Exit-on-idle (opt-in):** Set `"suicideOnIdle": true` (and optional `"respawnTimeoutMs": 30000`, minimum `1000`) in `~/.config/neoscope/config.json`, or run `neoscope gui suicide-on-idle on`. When enabled (default `false`), `neoscope-gui` exits after being hidden for the timeout and reopens on demand via your `neoscope-gui toggle` / `neoscope-gui open` shortcut.
 
 ## Plugins
 

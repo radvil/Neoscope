@@ -35,7 +35,7 @@ fn unknown_commands_exit_with_usage_code_2() {
         vec!["daemon", "nope"],
         vec!["gui", "nope"],
         vec!["plugin", "nope"],
-        vec!["gui", "exit-on-idle", "maybe"],
+        vec!["gui", "suicide-on-idle", "maybe"],
     ] {
         let out = Command::new(neoscope_bin())
             .args(&args)

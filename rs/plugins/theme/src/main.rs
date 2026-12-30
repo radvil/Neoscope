@@ -217,14 +217,14 @@ fn search(query: &str, options: &Value, state: &mut State) -> Vec<Value> {
 
     let mut results: Vec<Value> = Vec::new();
 
-    // Follow system option (always available, like python plugin)
-    let follow_label = "Follow system colors (kdeglobals)";
+    // Auto (system colorscheme) option
+    let follow_label = "Auto (System Colorscheme)";
     let follow_hay = follow_label.to_lowercase();
     if terms.is_empty()
         || terms.iter().all(|t| follow_hay.contains(t))
         || terms
             .iter()
-            .any(|t| "system".contains(t) || "follow".contains(t))
+            .any(|t| "auto".contains(t) || "system".contains(t) || "follow".contains(t))
     {
         results.push(json!({
             "kind": "theme",

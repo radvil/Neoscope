@@ -4,7 +4,7 @@
   "version": "1.0.0",
   "api": 4,
   "enabled": true,
-  "description": "Run registered commands only: /cmd [filter]. Defaults: Reboot and Power Off (KDE confirmation dialog), Lock Screen (two-step Enter confirmation), Clear Cache (all plugin caches + app index rebuild), Switch to Dark/Light Mode. No arbitrary shell.",
+  "description": "Run registered commands only: /cmd [filter]. Defaults: Reboot and Power Off (KDE confirmation dialog), Lock Screen (two-step Enter confirmation), Clear Cache (all plugin caches + app index rebuild), Toggle Dark|Light Mode. No arbitrary shell.",
   "icon": "commandline.svg",
   "searchBarIcon": "commandline.svg",
   "showWhen": "always",
@@ -52,9 +52,9 @@
         ]
       },
       {
-        "id": "switch-dark-mode",
-        "title": "Switch to Dark Mode",
-        "description": "Apply kapture default-dark preset (+ lovi-sophia theme when not following system)",
+        "id": "toggle-dark-light-mode",
+        "title": "Toggle Dark|Light Mode",
+        "description": "Toggle kapture dark/light preset (+ lovi-sophia/lovi-patricia when not auto)",
         "icon": "weather-clear-night",
         "dangerous": false,
         "argv": [
@@ -68,25 +68,6 @@
         ],
         "effects": [
           {"type": "set_theme", "name": "lovi-sophia"}
-        ]
-      },
-      {
-        "id": "switch-light-mode",
-        "title": "Switch to Light Mode",
-        "description": "Apply kapture default-light preset (+ lovi-patricia theme when not following system)",
-        "icon": "weather-clear",
-        "dangerous": false,
-        "argv": [
-          "kapture",
-          "apply",
-          "default-light",
-          "--theme=dark",
-          "--no-overlay",
-          "--skip=wallpaper,window-rules,panel-layout",
-          "--yes"
-        ],
-        "effects": [
-          {"type": "set_theme", "name": "lovi-patricia"}
         ]
       }
     ]

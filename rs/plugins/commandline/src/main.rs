@@ -18,18 +18,93 @@ fn user_config_dir() -> std::path::PathBuf {
     }
 }
 
-fn read_auto_colorscheme() -> bool {
+fn read_active_colorscheme() -> String {
     let path = user_config_dir().join("config.json");
     let Ok(text) = std::fs::read_to_string(path) else {
-        return true;
+        return "auto".to_string();
     };
     let Ok(Value::Object(map)) = serde_json::from_str::<Value>(&text) else {
-        return true;
+        return "auto".to_string();
     };
     map.get("activeColorscheme")
         .and_then(Value::as_str)
-        .map(|s| s.trim().eq_ignore_ascii_case("auto"))
-        .unwrap_or(true)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or("auto")
+        .to_string()
+}
+
+fn read_auto_colorscheme() -> bool {
+    read_active_colorscheme().eq_ignore_ascii_case("auto")
+}
+
+fn kdeglobals_window_bg_is_dark(text: &str) -> Option<bool> {
+    let mut in_window = false;
+    for raw in text.lines() {
+        let line = raw.trim();
+        if line.starts_with('[') && line.ends_with(']') {
+            in_window = line.eq_ignore_ascii_case("[Colors:Window]");
+            continue;
+        }
+        if !in_window {
+            continue;
+        }
+        if let Some((key, val)) = line.split_once('=') {
+            if key.trim().eq_ignore_ascii_case("BackgroundNormal") {
+                let nums: Vec<f64> = val
+                    .split(',')
+                    .filter_map(|s| s.trim().parse::<f64>().ok())
+                    .collect();
+                if nums.len() >= 3 {
+                    let lum = 0.2126 * nums[0] + 0.7152 * nums[1] + 0.0722 * nums[2];
+                    return Some(lum < 128.0);
+                }
+            }
+        }
+    }
+    None
+}
+
+fn detect_currently_dark() -> bool {
+    let scheme = read_active_colorscheme().to_lowercase();
+    match scheme.as_str() {
+        "lovi-patricia" | "lovi-adelina" | "solarized-glass" => return false,
+        "lovi-sophia" | "tokyonight" | "catppuccin" => return true,
+        _ => {}
+    }
+    let kde_path = if let Some(xdg) = std::env::var_os("XDG_CONFIG_HOME").filter(|v| !v.is_empty())
+    {
+        std::path::PathBuf::from(xdg).join("kdeglobals")
+    } else if let Some(home) = std::env::var_os("HOME") {
+        std::path::PathBuf::from(home).join(".config/kdeglobals")
+    } else {
+        std::path::PathBuf::from(".config/kdeglobals")
+    };
+    if let Ok(text) = std::fs::read_to_string(kde_path) {
+        if let Some(dark) = kdeglobals_window_bg_is_dark(&text) {
+            return dark;
+        }
+    }
+    false
+}
+
+fn toggle_dark_light_plan(currently_dark: bool) -> (Vec<String>, Vec<Effect>) {
+    let (preset, theme_flag, scheme) = if currently_dark {
+        ("default-light", "--theme=dark", "lovi-patricia")
+    } else {
+        ("default-dark", "--theme=light", "lovi-sophia")
+    };
+    let argv = vec![
+        "kapture".to_string(),
+        "apply".to_string(),
+        preset.to_string(),
+        theme_flag.to_string(),
+        "--no-overlay".to_string(),
+        "--skip=wallpaper,window-rules,panel-layout".to_string(),
+        "--yes".to_string(),
+    ];
+    let effects = vec![Effect::set_theme(scheme)];
+    (argv, effects)
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -445,14 +520,24 @@ fn activate(
         }
     }
 
-    if !def.argv.is_empty() {
-        if let Err(err) = runner.run(&def.argv) {
+    let (argv, base_effects) = if def.id == "toggle-dark-light-mode" {
+        let dark = payload
+            .get("currentlyDark")
+            .and_then(Value::as_bool)
+            .unwrap_or_else(detect_currently_dark);
+        toggle_dark_light_plan(dark)
+    } else {
+        (def.argv.clone(), def.effects.clone())
+    };
+
+    if !argv.is_empty() {
+        if let Err(err) = runner.run(&argv) {
             return json!({"ok": false, "error": err});
         }
     }
 
     let effects: Vec<Effect> = if auto_colorscheme {
-        def.effects
+        base_effects
             .iter()
             .filter(
                 |e| !matches!(e, Effect::SetTheme { name } if !name.eq_ignore_ascii_case("auto")),
@@ -460,7 +545,7 @@ fn activate(
             .cloned()
             .collect()
     } else {
-        def.effects.clone()
+        base_effects
     };
 
     if !effects.is_empty() {
@@ -516,8 +601,7 @@ mod tests {
                 "poweroff",
                 "lockscreen",
                 "clear-cache",
-                "switch-dark-mode",
-                "switch-light-mode",
+                "toggle-dark-light-mode",
             ]
         );
         assert!(items
@@ -540,7 +624,7 @@ mod tests {
             .iter()
             .filter_map(|item| item.get("payload")?.get("id")?.as_str())
             .collect();
-        assert_eq!(dark_ids, vec!["switch-dark-mode"]);
+        assert_eq!(dark_ids, vec!["toggle-dark-light-mode"]);
     }
 
     #[test]
@@ -587,8 +671,7 @@ mod tests {
                 "poweroff",
                 "lockscreen",
                 "clear-cache",
-                "switch-dark-mode",
-                "switch-light-mode",
+                "toggle-dark-light-mode",
                 "custom",
             ]
         );
@@ -718,21 +801,44 @@ mod tests {
         assert_eq!(clear, json!({"effects": [{"type": "clear_cache"}]}));
         assert!(runner.recorded().is_empty());
 
-        let dark = activate(&json!({"id": "switch-dark-mode"}), &cmds, &runner, false);
+        let to_dark = activate(
+            &json!({"id": "toggle-dark-light-mode", "currentlyDark": false}),
+            &cmds,
+            &runner,
+            false,
+        );
         assert_eq!(
-            dark,
+            to_dark,
             json!({"effects": [{"type": "set_theme", "name": "lovi-sophia"}]})
         );
         assert_eq!(runner.recorded().len(), 1);
         assert_eq!(runner.recorded()[0][0], "kapture");
+
+        let to_light = activate(
+            &json!({"id": "toggle-dark-light-mode", "currentlyDark": true}),
+            &cmds,
+            &runner,
+            false,
+        );
+        assert_eq!(
+            to_light,
+            json!({"effects": [{"type": "set_theme", "name": "lovi-patricia"}]})
+        );
+        assert_eq!(runner.recorded().len(), 2);
+        assert_eq!(runner.recorded()[1][2], "default-light");
     }
 
     #[test]
-    fn switch_mode_skips_pinned_theme_when_auto_colorscheme_enabled() {
+    fn toggle_mode_skips_pinned_theme_when_auto_colorscheme_enabled() {
         let cmds = default_commands();
         let runner = RecordingCommandRunner::default();
 
-        let dark = activate(&json!({"id": "switch-dark-mode"}), &cmds, &runner, true);
+        let dark = activate(
+            &json!({"id": "toggle-dark-light-mode", "currentlyDark": false}),
+            &cmds,
+            &runner,
+            true,
+        );
         // activeColorscheme is "auto": do not pin a named theme, but still run the kapture argv.
         assert_eq!(dark, json!({"ok": true}));
         assert_eq!(runner.recorded().len(), 1);
@@ -752,10 +858,27 @@ mod tests {
             .collect::<Vec<_>>()
         );
 
-        let light = activate(&json!({"id": "switch-light-mode"}), &cmds, &runner, true);
+        let light = activate(
+            &json!({"id": "toggle-dark-light-mode", "currentlyDark": true}),
+            &cmds,
+            &runner,
+            true,
+        );
         assert_eq!(light, json!({"ok": true}));
         assert_eq!(runner.recorded().len(), 2);
-        assert_eq!(runner.recorded()[1][0], "kapture");
+        assert_eq!(runner.recorded()[1][2], "default-light");
+    }
+
+    #[test]
+    fn kdeglobals_luminance_detects_dark_and_light() {
+        assert_eq!(
+            kdeglobals_window_bg_is_dark("[Colors:Window]\nBackgroundNormal=30,30,46\n"),
+            Some(true)
+        );
+        assert_eq!(
+            kdeglobals_window_bg_is_dark("[Colors:Window]\nBackgroundNormal=245,245,245\n"),
+            Some(false)
+        );
     }
 
     struct FailingCommandRunner;
@@ -771,7 +894,12 @@ mod tests {
         let cmds = default_commands();
         let runner = FailingCommandRunner;
 
-        let res = activate(&json!({"id": "switch-dark-mode"}), &cmds, &runner, false);
+        let res = activate(
+            &json!({"id": "toggle-dark-light-mode"}),
+            &cmds,
+            &runner,
+            false,
+        );
         assert_eq!(res.get("ok"), Some(&json!(false)));
         assert!(res.get("effects").is_none());
         assert!(res
