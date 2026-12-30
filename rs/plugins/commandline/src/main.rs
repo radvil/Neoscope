@@ -57,7 +57,7 @@ fn defaults() -> Vec<CmdDef> {
         CmdDef {
             id: "switch-dark-mode",
             title: "Switch to Dark Mode",
-            description: "Apply kapture default-dark preset + lovi-sophia theme",
+            description: "Apply kapture default-dark preset (+ lovi-sophia theme when not following system)",
             dangerous: false,
             argv: Some(&[
                 "kapture",
@@ -73,7 +73,7 @@ fn defaults() -> Vec<CmdDef> {
         CmdDef {
             id: "switch-light-mode",
             title: "Switch to Light Mode",
-            description: "Apply kapture default-light preset + lovi-patricia theme",
+            description: "Apply kapture default-light preset (+ lovi-patricia theme when not following system)",
             dangerous: false,
             argv: Some(&[
                 "kapture",
@@ -367,12 +367,19 @@ fn execute_default(id: &str, argv: Option<&'static [&'static str]>) -> bool {
         "switch-dark-mode" | "switch-light-mode" => {
             let ok = run_argv(argv);
             if ok {
-                let theme = if id == "switch-dark-mode" {
-                    "lovi-sophia"
-                } else {
-                    "lovi-patricia"
-                };
-                let _ = apply_theme_name(theme);
+                let cfg = load_user_map(&config_path()).unwrap_or_default();
+                let follow_system = cfg
+                    .get("followSystem")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(true);
+                if !follow_system {
+                    let theme = if id == "switch-dark-mode" {
+                        "lovi-sophia"
+                    } else {
+                        "lovi-patricia"
+                    };
+                    let _ = apply_theme_name(theme);
+                }
             }
             ok
         }

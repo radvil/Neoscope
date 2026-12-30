@@ -83,7 +83,7 @@ fn builtin_command_entries() -> Vec<CommandEntry> {
         CommandEntry {
             id: "switch-dark-mode".into(),
             plugin: "commandline".into(),
-            description: "Apply kapture default-dark preset + lovi-sophia theme".into(),
+            description: "Apply kapture default-dark preset (+ lovi-sophia theme when not following system)".into(),
             dangerous: false,
             action: CommandAction::SwitchTheme {
                 argv: vec![
@@ -101,7 +101,7 @@ fn builtin_command_entries() -> Vec<CommandEntry> {
         CommandEntry {
             id: "switch-light-mode".into(),
             plugin: "commandline".into(),
-            description: "Apply kapture default-light preset + lovi-patricia theme".into(),
+            description: "Apply kapture default-light preset (+ lovi-patricia theme when not following system)".into(),
             dangerous: false,
             action: CommandAction::SwitchTheme {
                 argv: vec![
@@ -454,13 +454,18 @@ pub(super) fn handle_command_unlocked(
                 spawn_argv(argv)?;
                 let path = crate::paths::config_path();
                 let mut map = crate::config::load_user_map(&path)?;
-                map.insert("followSystem".to_string(), Value::Bool(false));
-                map.insert(
-                    "activeColorscheme".to_string(),
-                    Value::String(theme_name.clone()),
-                );
-                crate::config::save_user_map(&path, &map)?;
-                Ok(json!({"theme": theme_name, "spawned": true}))
+                let follow_system = Config::load_from(&path).follow_system;
+                if !follow_system {
+                    map.insert("followSystem".to_string(), Value::Bool(false));
+                    map.insert(
+                        "activeColorscheme".to_string(),
+                        Value::String(theme_name.clone()),
+                    );
+                    crate::config::save_user_map(&path, &map)?;
+                    Ok(json!({"theme": theme_name, "spawned": true}))
+                } else {
+                    Ok(json!({"theme": Value::Null, "spawned": true, "followSystem": true}))
+                }
             })();
             // Refresh cached config outside the lock acquisition.
             let config = Config::load();
