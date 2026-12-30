@@ -189,10 +189,12 @@ fn run() -> Result<(), String> {
                         "payload": confirm_payload,
                     }))?;
                     print_response(&resp2, json_out);
+                    ensure_ok_response(&resp2)?;
                     return Ok(());
                 }
             }
             print_response(&resp, json_out);
+            ensure_ok_response(&resp)?;
         }
         [cmd, ..] if cmd == "run" => {
             return Err("Usage: neoscope run <plugin> <id>".to_string());
@@ -1830,6 +1832,30 @@ fn print_response(resp: &Value, _json_out: bool) {
     );
 }
 
+fn ensure_ok_response(resp: &Value) -> Result<(), String> {
+    let top_ok = resp.get("ok").and_then(Value::as_bool) == Some(true);
+    let inner_ok = resp
+        .get("result")
+        .and_then(|r| r.get("ok"))
+        .and_then(Value::as_bool)
+        != Some(false);
+    if top_ok && inner_ok {
+        return Ok(());
+    }
+    let msg = resp
+        .get("error")
+        .and_then(Value::as_str)
+        .or_else(|| {
+            resp.get("result")
+                .and_then(|r| r.get("error"))
+                .and_then(Value::as_str)
+        })
+        .filter(|s| !s.is_empty())
+        .unwrap_or("command failed")
+        .to_string();
+    Err(msg)
+}
+
 fn usage_error(args: &[String]) -> String {
     let cmd = args.first().map(String::as_str).unwrap_or("");
     let hint = dim("Run `neoscope --help` for usage.", color_enabled_stderr());
@@ -2136,5 +2162,19 @@ mod tests {
             std::fs::read_to_string(repo_root.join("packaging/deb/debian/rules")).unwrap();
         assert!(deb_rules.contains("assets/systemd/user/neoscope.service"));
         assert!(!deb_rules.contains("WantedBy=default.target"));
+    }
+
+    #[test]
+    fn ensure_ok_response_rejects_outer_and_inner_failures() {
+        assert!(ensure_ok_response(&json!({"ok": true, "result": {"ok": true}})).is_ok());
+        assert!(ensure_ok_response(&json!({"ok": true, "result": {"effects": []}})).is_ok());
+
+        let outer_err = ensure_ok_response(&json!({"ok": false, "error": "boom"})).unwrap_err();
+        assert_eq!(outer_err, "boom");
+
+        let inner_err =
+            ensure_ok_response(&json!({"ok": true, "result": {"ok": false, "error": "inner"}}))
+                .unwrap_err();
+        assert_eq!(inner_err, "inner");
     }
 }
