@@ -2,8 +2,8 @@ use std::io::{IsTerminal, Write as _};
 use std::time::Duration;
 
 use comfy_table::modifiers::UTF8_ROUND_CORNERS;
-use comfy_table::presets::UTF8_BORDERS_ONLY;
-use comfy_table::{Cell, ContentArrangement, Table};
+use comfy_table::presets::UTF8_FULL;
+use comfy_table::{Attribute, Cell, ContentArrangement, Table};
 use console::{style, truncate_str, Term};
 use indicatif::{ProgressBar, ProgressStyle};
 
@@ -162,21 +162,66 @@ pub fn confirm_prompt(message: &str, yes: bool) -> Result<bool, CliError> {
     Ok(answer == "y" || answer == "Y" || answer == "yes" || answer == "YES")
 }
 
-pub fn new_table(headers: &[&str]) -> Table {
-    let styled = stdout_styled();
+fn strip_ansi(input: &str) -> String {
+    let bytes = input.as_bytes();
+    let mut out = String::with_capacity(input.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == 0x1b && i + 1 < bytes.len() && bytes[i + 1] == b'[' {
+            i += 2;
+            while i < bytes.len() && !(0x40..=0x7e).contains(&bytes[i]) {
+                i += 1;
+            }
+            if i < bytes.len() {
+                i += 1;
+            }
+        } else {
+            let ch = input[i..].chars().next().expect("valid utf-8 boundary");
+            out.push(ch);
+            i += ch.len_utf8();
+        }
+    }
+    out
+}
+
+pub struct CliTable {
+    inner: Table,
+}
+
+impl CliTable {
+    pub fn add_row<I, T>(&mut self, cells: I)
+    where
+        I: IntoIterator<Item = T>,
+        T: Into<String>,
+    {
+        let cells: Vec<Cell> = cells
+            .into_iter()
+            .map(|c| Cell::new(strip_ansi(&c.into())))
+            .collect();
+        self.inner.add_row(cells);
+    }
+}
+
+impl std::fmt::Display for CliTable {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}", self.inner)
+    }
+}
+
+pub fn new_table(headers: &[&str]) -> CliTable {
     let mut table = Table::new();
     table
-        .load_preset(UTF8_BORDERS_ONLY)
+        .load_preset(UTF8_FULL)
         .apply_modifier(UTF8_ROUND_CORNERS)
-        .set_content_arrangement(ContentArrangement::Dynamic)
-        .set_width(term_width() as u16);
+        .set_content_arrangement(ContentArrangement::DynamicFullWidth)
+        .set_width(term_width().saturating_sub(1).clamp(20, u16::MAX as usize) as u16);
     table.set_header(
         headers
             .iter()
-            .map(|h| Cell::new(bold(h, styled)))
+            .map(|h| Cell::new(*h).add_attribute(Attribute::Bold))
             .collect::<Vec<_>>(),
     );
-    table
+    CliTable { inner: table }
 }
 
 pub struct Loader {
@@ -283,23 +328,17 @@ fn help_row(cmd: &str, desc: &str, styled: bool) {
     let desc_tr = truncate(desc, max_desc);
     write_stdout_line(&format!(
         "    {:<32} {}",
-        cyan(&format!("{cmd:<32}"), styled),
+        format!("{cmd:<32}"),
         dim(&desc_tr, styled)
     ));
 }
 
 fn help_group_row(cmd: &str, desc: &str, styled: bool) {
-    let tag = if styled {
-        style("INFO").cyan().bold().to_string()
-    } else {
-        "INFO".to_string()
-    };
-    let max_desc = term_width().saturating_sub(44).max(20);
+    let max_desc = term_width().saturating_sub(38).max(24);
     let desc_tr = truncate(desc, max_desc);
     write_stdout_line(&format!(
-        "    {:<25} [{}] {}",
-        cyan(&format!("{cmd:<25}"), styled),
-        tag,
+        "    {:<32} {}",
+        cyan(&format!("{cmd:<32}"), styled),
         dim(&desc_tr, styled)
     ));
 }

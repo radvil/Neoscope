@@ -218,7 +218,7 @@ fn search(query: &str, options: &Value, state: &mut State) -> Vec<Value> {
     let mut results: Vec<Value> = Vec::new();
 
     // Auto (system colorscheme) option
-    let follow_label = "Auto (System Colorscheme)";
+    let follow_label = "Auto (System Theme)";
     let follow_hay = follow_label.to_lowercase();
     if terms.is_empty()
         || terms.iter().all(|t| follow_hay.contains(t))

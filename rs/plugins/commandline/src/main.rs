@@ -520,7 +520,7 @@ fn activate(
         }
     }
 
-    let (argv, base_effects) = if def.id == "toggle-dark-light-mode" {
+    let (argv, base_effects) = if def.id == "toggle-dark-mode" {
         let dark = payload
             .get("currentlyDark")
             .and_then(Value::as_bool)
@@ -601,7 +601,7 @@ mod tests {
                 "poweroff",
                 "lockscreen",
                 "clear-cache",
-                "toggle-dark-light-mode",
+                "toggle-dark-mode",
             ]
         );
         assert!(items
@@ -624,7 +624,7 @@ mod tests {
             .iter()
             .filter_map(|item| item.get("payload")?.get("id")?.as_str())
             .collect();
-        assert_eq!(dark_ids, vec!["toggle-dark-light-mode"]);
+        assert_eq!(dark_ids, vec!["toggle-dark-mode"]);
     }
 
     #[test]
@@ -671,7 +671,7 @@ mod tests {
                 "poweroff",
                 "lockscreen",
                 "clear-cache",
-                "toggle-dark-light-mode",
+                "toggle-dark-mode",
                 "custom",
             ]
         );
@@ -802,7 +802,7 @@ mod tests {
         assert!(runner.recorded().is_empty());
 
         let to_dark = activate(
-            &json!({"id": "toggle-dark-light-mode", "currentlyDark": false}),
+            &json!({"id": "toggle-dark-mode", "currentlyDark": false}),
             &cmds,
             &runner,
             false,
@@ -815,7 +815,7 @@ mod tests {
         assert_eq!(runner.recorded()[0][0], "kapture");
 
         let to_light = activate(
-            &json!({"id": "toggle-dark-light-mode", "currentlyDark": true}),
+            &json!({"id": "toggle-dark-mode", "currentlyDark": true}),
             &cmds,
             &runner,
             false,
@@ -834,7 +834,7 @@ mod tests {
         let runner = RecordingCommandRunner::default();
 
         let dark = activate(
-            &json!({"id": "toggle-dark-light-mode", "currentlyDark": false}),
+            &json!({"id": "toggle-dark-mode", "currentlyDark": false}),
             &cmds,
             &runner,
             true,
@@ -859,7 +859,7 @@ mod tests {
         );
 
         let light = activate(
-            &json!({"id": "toggle-dark-light-mode", "currentlyDark": true}),
+            &json!({"id": "toggle-dark-mode", "currentlyDark": true}),
             &cmds,
             &runner,
             true,
@@ -895,7 +895,7 @@ mod tests {
         let runner = FailingCommandRunner;
 
         let res = activate(
-            &json!({"id": "toggle-dark-light-mode"}),
+            &json!({"id": "toggle-dark-mode"}),
             &cmds,
             &runner,
             false,

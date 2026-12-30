@@ -399,13 +399,34 @@ fn run() -> Result<(), CliError> {
                         .unwrap_or_else(|_| "{}".to_string())
                 );
             } else {
-                println!("apps={}", apps.len());
+                let styled = stdout_styled();
+                let usable = term_width().saturating_sub(16).max(40);
+                let term_max = 8usize;
+                let rest = usable.saturating_sub(term_max);
+                let id_max = (rest * 20 / 100).max(10);
+                let name_max = (rest * 25 / 100).max(12);
+                let exec_max = (rest * 40 / 100).max(14);
+                let icon_max = (rest * 15 / 100).max(8);
+                let mut table =
+                    new_table(&["ID", "Name", "Exec", "Icon", "Terminal"]);
                 for app in &apps {
-                    println!(
-                        "app: {} name={:?} exec={:?} icon={} terminal={}",
-                        app.id, app.name, app.exec, app.icon, app.terminal
-                    );
+                    table.add_row(vec![
+                        truncate(&app.id, id_max),
+                        truncate(&app.name, name_max),
+                        truncate(&app.exec, exec_max),
+                        truncate(&app.icon, icon_max),
+                        truncate(
+                            if app.terminal { "yes" } else { "no" },
+                            term_max,
+                        ),
+                    ]);
                 }
+                write_stdout_line(&format!(
+                    "\n  {} {}\n\n{}",
+                    bold("Applications", styled),
+                    dim(&format!("({} discovered)", apps.len()), styled),
+                    table
+                ));
             }
         }
         [cmd, query] if cmd == "--search-apps" => {

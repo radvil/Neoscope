@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Build local neoscope + neoscope-gui from this working tree and install them
 # into the local prefix (~/.local by default), then restart the daemon so you
-# can test immediately with: neoscope-gui toggle
+# can test immediately with: neoscope gui toggle
 #
 # Safe to run while the installed daemon/GUI are active: it stops them first,
 # replaces the binaries + UI, then starts the daemon again.
@@ -43,27 +43,38 @@ install -m 0755 rs/target/release/neoscope "$LIB_DIR/neoscope"
 install -m 0755 rs/target/release/neoscope-gui "$LIB_DIR/neoscope-gui"
 cp -R assets/ui/. "$UI_DIR/"
 
+if [ "$HAS_SYSTEMD_UNIT" -eq 1 ]; then
+  SYSTEMD_USER_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
+  echo "==> Refreshing systemd unit..."
+  install -d "$SYSTEMD_USER_DIR"
+  sed "s|^ExecStart=.*|ExecStart=$PREFIX/bin/neoscope daemon start|" \
+    assets/systemd/user/neoscope.service \
+    > "$SYSTEMD_USER_DIR/neoscope.service"
+  chmod 0644 "$SYSTEMD_USER_DIR/neoscope.service"
+  systemctl --user daemon-reload >/dev/null 2>&1 || true
+fi
+
 echo "==> Starting neoscope daemon..."
 if [ "$HAS_SYSTEMD_UNIT" -eq 1 ]; then
   systemctl --user start neoscope.service
 else
-  nohup "$LIB_DIR/neoscope" daemon >/tmp/neoscope-daemon.log 2>&1 &
+  nohup "$LIB_DIR/neoscope" daemon start >/tmp/neoscope-daemon.log 2>&1 &
   disown || true
 fi
 
 # Wait briefly for the daemon to respond.
 for _ in $(seq 1 30); do
-  if "$LIB_DIR/neoscope" ping >/dev/null 2>&1; then
+  if "$LIB_DIR/neoscope" daemon status >/dev/null 2>&1; then
     break
   fi
   sleep 0.1
 done
 
-if "$LIB_DIR/neoscope" ping >/dev/null 2>&1; then
+if "$LIB_DIR/neoscope" daemon status >/dev/null 2>&1; then
   echo "==> Daemon is up."
 else
-  echo "==> Warning: daemon did not respond to ping yet." >&2
+  echo "==> Warning: daemon did not respond yet." >&2
   echo "    Check: systemctl --user status neoscope.service --no-pager" >&2
 fi
 
-echo "==> Done. Test with: neoscope-gui toggle"
+echo "==> Done. Test with: neoscope gui toggle"
