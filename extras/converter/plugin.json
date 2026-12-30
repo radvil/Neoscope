@@ -5,8 +5,8 @@
   "api": 4,
   "enabled": true,
   "description": "Unit and currency converter. 100 km to miles, 72f, 5 kg, 50rb IDR to USD. Enter copies the result, Alt+Enter copies the full equation. Currency rates refresh in the background (cached in memory).",
-  "icon": "converter.svg",
-  "searchBarIcon": "converter.svg",
+  "icon": "accessories-calculator",
+  "searchBarIcon": "accessories-calculator",
   "showWhen": "always",
   "exec": "converter",
   "options": {

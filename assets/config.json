@@ -1,10 +1,11 @@
 {
-  "activeColorscheme": "lovi-sophia",
+  "colorscheme": "lovi-sophia",
+  "colorschemeLivePreview": true,
   "bufferTimeoutMs": 2000,
   "maxResults": 12,
   "searchPosition": "center",
   "animateSearch": false,
-  "hideCursorOnShow": false,
+  "hideCursorOnShow": true,
   "suicideOnIdle": false,
   "respawnTimeoutMs": 30000,
   "plugins": {

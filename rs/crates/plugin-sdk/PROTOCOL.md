@@ -83,7 +83,7 @@ Request one or more core side effects to run after `activate` finishes:
 Supported effect variants:
 
 - `{"type": "clear_cache"}` — Clears all plugin caches and reloads desktop applications.
-- `{"type": "set_theme", "name": "<colorscheme|auto>"}` — Persists `activeColorscheme = "<colorscheme|auto>"` in user config, then reloads daemon config.
+- `{"type": "set_theme", "name": "<colorscheme|auto>"}` — Persists `colorscheme = "<colorscheme|auto>"` in user config, then reloads daemon config.
 
 > [!IMPORTANT]
 > Core executes `effects` **after** releasing the plugin's execution gate.

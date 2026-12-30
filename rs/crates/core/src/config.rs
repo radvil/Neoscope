@@ -35,9 +35,11 @@ impl SearchPosition {
 /// Loaded user settings.
 #[derive(Debug, Clone)]
 pub struct Config {
-    /// Active colorscheme name (`activeColorscheme`, default `"auto"`).
+    /// Active colorscheme name (`colorscheme`, default `"auto"`).
     /// `"auto"` follows the system/KDE colorscheme.
-    pub active_colorscheme: String,
+    pub colorscheme: String,
+    /// Preview the highlighted theme while navigating theme results (`colorschemeLivePreview`, default `true`).
+    pub colorscheme_live_preview: bool,
     /// Unflushed buffer timeout in ms (`bufferTimeoutMs`, default 2000, min 0).
     pub buffer_timeout_ms: i64,
     /// Search debounce in ms (`searchDebounceMs`, default 180, min 0; 0 disables).
@@ -51,7 +53,7 @@ pub struct Config {
     pub search_position: SearchPosition,
     /// Enable UI open/results animations (`animateSearch`, default `false`).
     pub animate_search: bool,
-    /// Hide cursor when launcher is shown (`hideCursorOnShow`, default `false`).
+    /// Hide cursor when launcher is shown (`hideCursorOnShow`, default `true`).
     /// Cursor reappears on mouse movement.
     pub hide_cursor_on_show: bool,
     /// Exit the GUI process after being hidden for `respawnTimeoutMs` (`suicideOnIdle`, default `false`).
@@ -67,14 +69,15 @@ pub struct Config {
 impl Default for Config {
     fn default() -> Self {
         Self {
-            active_colorscheme: "auto".to_string(),
+            colorscheme: "auto".to_string(),
+            colorscheme_live_preview: true,
             buffer_timeout_ms: 2000,
             search_debounce_ms: 180,
             max_results: 12,
             max_visible_rows: None,
             search_position: SearchPosition::Center,
             animate_search: false,
-            hide_cursor_on_show: false,
+            hide_cursor_on_show: true,
             suicide_on_idle: false,
             respawn_timeout_ms: 30_000,
             plugins: Map::new(),
@@ -89,9 +92,9 @@ impl Config {
         Self::load_from(&crate::paths::config_path())
     }
 
-    /// True when `activeColorscheme` is `"auto"` (follow system/KDE palette).
+    /// True when `colorscheme` is `"auto"` (follow system/KDE palette).
     pub fn is_auto_colorscheme(&self) -> bool {
-        self.active_colorscheme.eq_ignore_ascii_case("auto")
+        self.colorscheme.eq_ignore_ascii_case("auto")
     }
 
     /// Load the config from `path`, falling back to defaults as Python does.
@@ -119,10 +122,13 @@ impl Config {
     fn apply(&mut self, map: Map<String, Value>) {
         for (key, value) in map {
             match key.as_str() {
-                "activeColorscheme" => {
+                "colorscheme" => {
                     if let Some(name) = value.as_str().map(str::trim).filter(|s| !s.is_empty()) {
-                        self.active_colorscheme = name.to_string();
+                        self.colorscheme = name.to_string();
                     }
+                }
+                "colorschemeLivePreview" => {
+                    self.colorscheme_live_preview = python_truthy(&value);
                 }
                 "bufferTimeoutMs" => {
                     self.buffer_timeout_ms = coerce_int_or(&value, 2000, "bufferTimeoutMs")

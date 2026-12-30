@@ -9,14 +9,14 @@ use serde_json::{json, Value};
 
 #[derive(Clone, Debug)]
 struct Config {
-    active_colorscheme: String,
+    colorscheme: String,
     plugins: BTreeMap<String, Value>,
 }
 
 impl Default for Config {
     fn default() -> Self {
         Self {
-            active_colorscheme: "auto".to_string(),
+            colorscheme: "auto".to_string(),
             plugins: BTreeMap::new(),
         }
     }
@@ -24,7 +24,7 @@ impl Default for Config {
 
 impl Config {
     fn is_auto(&self) -> bool {
-        self.active_colorscheme.eq_ignore_ascii_case("auto")
+        self.colorscheme.eq_ignore_ascii_case("auto")
     }
 
     fn load() -> Self {
@@ -35,9 +35,9 @@ impl Config {
         let Ok(Value::Object(map)) = serde_json::from_str::<Value>(&text) else {
             return cfg;
         };
-        if let Some(s) = map.get("activeColorscheme").and_then(Value::as_str) {
+        if let Some(s) = map.get("colorscheme").and_then(Value::as_str) {
             if !s.trim().is_empty() {
-                cfg.active_colorscheme = s.trim().to_string();
+                cfg.colorscheme = s.trim().to_string();
             }
         }
         if let Some(Value::Object(plugins)) = map.get("plugins") {
@@ -212,7 +212,7 @@ fn search(query: &str, options: &Value, state: &mut State) -> Vec<Value> {
         .collect();
 
     let cache = state.refresh();
-    let active = cache.config.active_colorscheme.to_lowercase();
+    let active = cache.config.colorscheme.to_lowercase();
     let follow = cache.config.is_auto();
 
     let mut results: Vec<Value> = Vec::new();

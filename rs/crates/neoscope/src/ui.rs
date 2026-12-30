@@ -104,19 +104,19 @@ pub fn red(text: &str, styled: bool) -> String {
 }
 
 pub fn badge_info(styled: bool) -> String {
-    cyan("- INFO", styled)
+    cyan("INFO", styled)
 }
 
 pub fn badge_success(styled: bool) -> String {
-    green("✓ SUCCESS", styled)
+    green("SUCCESS", styled)
 }
 
 pub fn badge_warn(styled: bool) -> String {
-    yellow("! WARN", styled)
+    yellow("WARN", styled)
 }
 
-pub fn badge_danger(styled: bool) -> String {
-    red("✗ DANGER", styled)
+pub fn badge_error(styled: bool) -> String {
+    red("ERROR", styled)
 }
 
 pub fn print_info(msg: &str) {
@@ -200,6 +200,13 @@ impl CliTable {
             .collect();
         self.inner.add_row(cells);
     }
+
+    pub fn add_row_cells<I>(&mut self, cells: I)
+    where
+        I: IntoIterator<Item = Cell>,
+    {
+        self.inner.add_row(cells.into_iter().collect::<Vec<_>>());
+    }
 }
 
 impl std::fmt::Display for CliTable {
@@ -219,19 +226,14 @@ impl ColumnList {
         I: IntoIterator<Item = T>,
         T: Into<String>,
     {
-        self.rows
-            .push(cells.into_iter().map(Into::into).collect());
+        self.rows.push(cells.into_iter().map(Into::into).collect());
     }
 }
 
 impl std::fmt::Display for ColumnList {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         let cols = self.headers.len();
-        let mut widths: Vec<usize> = self
-            .headers
-            .iter()
-            .map(|h| measure_text_width(h))
-            .collect();
+        let mut widths: Vec<usize> = self.headers.iter().map(|h| measure_text_width(h)).collect();
         for row in &self.rows {
             for (i, cell) in row.iter().enumerate().take(cols) {
                 widths[i] = widths[i].max(measure_text_width(cell));
@@ -250,7 +252,14 @@ impl std::fmt::Display for ColumnList {
             }
             writeln!(f)
         };
-        write_row(f, &self.headers.iter().map(|h| bold(h, styled)).collect::<Vec<_>>())?;
+        write_row(
+            f,
+            &self
+                .headers
+                .iter()
+                .map(|h| bold(h, styled))
+                .collect::<Vec<_>>(),
+        )?;
         for row in &self.rows {
             write_row(f, row)?;
         }
@@ -340,7 +349,7 @@ impl Loader {
         if let Some(pb) = self.pb.take() {
             pb.finish_and_clear();
         }
-        eprintln!("  {} {text}", red("✗", styled));
+        eprintln!("  {} {text}", red("ERROR", styled));
     }
 }
 
@@ -462,7 +471,7 @@ pub fn print_help() {
     );
     help_row("--launch <file.desktop>", "Launch desktop entry", styled);
     help_row(
-        "--plugin-search <id> <query>",
+        "--search-plugin <id> <query>",
         "Run a plugin search manually",
         styled,
     );
@@ -585,6 +594,11 @@ pub fn print_plugin_help() {
     ));
     help_section("Subcommands", styled);
     help_row("list", "List discovered plugins and theme packs", styled);
+    help_row(
+        "show <plugin-name>",
+        "Show plugin metadata and default/current options",
+        styled,
+    );
     help_row(
         "install <url-or-path>",
         "Install plugin into ~/.config/neoscope/plugins/<id>/",

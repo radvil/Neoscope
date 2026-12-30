@@ -41,6 +41,9 @@ public:
     Q_INVOKABLE void notifyHidden();
     Q_INVOKABLE void launchResultAsync(const QVariantMap &result, bool secondary, int rowIndex);
     Q_INVOKABLE void cycleColorscheme(int delta);
+    Q_INVOKABLE bool colorschemeLivePreview() const;
+    Q_INVOKABLE void previewColorscheme(const QString &name);
+    Q_INVOKABLE void clearColorschemePreview();
 
 Q_SIGNALS:
     void paletteChanged();

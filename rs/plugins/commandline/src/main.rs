@@ -18,7 +18,7 @@ fn user_config_dir() -> std::path::PathBuf {
     }
 }
 
-fn read_active_colorscheme() -> String {
+fn read_colorscheme() -> String {
     let path = user_config_dir().join("config.json");
     let Ok(text) = std::fs::read_to_string(path) else {
         return "auto".to_string();
@@ -26,7 +26,7 @@ fn read_active_colorscheme() -> String {
     let Ok(Value::Object(map)) = serde_json::from_str::<Value>(&text) else {
         return "auto".to_string();
     };
-    map.get("activeColorscheme")
+    map.get("colorscheme")
         .and_then(Value::as_str)
         .map(str::trim)
         .filter(|s| !s.is_empty())
@@ -35,7 +35,7 @@ fn read_active_colorscheme() -> String {
 }
 
 fn read_auto_colorscheme() -> bool {
-    read_active_colorscheme().eq_ignore_ascii_case("auto")
+    read_colorscheme().eq_ignore_ascii_case("auto")
 }
 
 fn kdeglobals_window_bg_is_dark(text: &str) -> Option<bool> {
@@ -66,7 +66,7 @@ fn kdeglobals_window_bg_is_dark(text: &str) -> Option<bool> {
 }
 
 fn detect_currently_dark() -> bool {
-    let scheme = read_active_colorscheme().to_lowercase();
+    let scheme = read_colorscheme().to_lowercase();
     match scheme.as_str() {
         "lovi-patricia" | "lovi-adelina" => return false,
         "lovi-sophia" | "tokyonight" | "catppuccin" => return true,
@@ -471,7 +471,7 @@ fn search(query: &str, commands: &[CmdDef]) -> Vec<Value> {
             "title": def.title,
             "subtitle": format!("Command · {hint}"),
             "icon": def.icon,
-            "searchBarIcon": "commandline.svg",
+            "searchBarIcon": "utilities-terminal",
             "uiSlot": "",
             "payload": {
                 "id": def.id
@@ -839,7 +839,7 @@ mod tests {
             &runner,
             true,
         );
-        // activeColorscheme is "auto": do not pin a named theme, but still run the kapture argv.
+        // colorscheme is "auto": do not pin a named theme, but still run the kapture argv.
         assert_eq!(dark, json!({"ok": true}));
         assert_eq!(runner.recorded().len(), 1);
         assert_eq!(
@@ -894,12 +894,7 @@ mod tests {
         let cmds = default_commands();
         let runner = FailingCommandRunner;
 
-        let res = activate(
-            &json!({"id": "toggle-dark-mode"}),
-            &cmds,
-            &runner,
-            false,
-        );
+        let res = activate(&json!({"id": "toggle-dark-mode"}), &cmds, &runner, false);
         assert_eq!(res.get("ok"), Some(&json!(false)));
         assert!(res.get("effects").is_none());
         assert!(res

@@ -12,6 +12,7 @@ struct GuiState {
     config: Config,
     schemes: std::collections::BTreeMap<String, Palette>,
     system_palette: Palette,
+    preview_palette: Option<Palette>,
     kdeglobals_mtime: Option<SystemTime>,
     /// Mtime of `config.json` when `config`/`schemes`/`plugins` were loaded.
     config_mtime: Option<SystemTime>,
@@ -40,6 +41,7 @@ impl GuiState {
             self.config = Config::load();
             self.plugins = neoscope_core::plugins::discover_plugins(&self.config);
             self.schemes = palette::load_theme_registry_with_plugins(&self.config, &self.plugins);
+            self.preview_palette = None;
             self.config_generation = self.config_generation.wrapping_add(1);
         }
     }
@@ -57,6 +59,7 @@ fn load_state() -> GuiState {
         config,
         schemes,
         system_palette,
+        preview_palette: None,
         kdeglobals_mtime,
         config_mtime: config_mtime(),
         plugins,
@@ -98,8 +101,65 @@ pub extern "C" fn neoscope_gui_palette_json() -> *mut c_char {
     // external config writes (theme plugin) are visible without GUI
     // restart but polls don't reread everything every call.
     st.refresh_config_if_changed();
-    let p = palette::effective_palette(&st.config, &st.schemes, &st.system_palette);
+    let p = st
+        .preview_palette
+        .clone()
+        .unwrap_or_else(|| palette::effective_palette(&st.config, &st.schemes, &st.system_palette));
     cstring(palette_to_json(&p))
+}
+
+#[no_mangle]
+pub extern "C" fn neoscope_gui_colorscheme_live_preview() -> bool {
+    let mut st = match state().lock() {
+        Ok(s) => s,
+        Err(_) => return true,
+    };
+    st.refresh_config_if_changed();
+    st.config.colorscheme_live_preview
+}
+
+#[no_mangle]
+pub extern "C" fn neoscope_gui_preview_colorscheme(name: *const c_char) -> bool {
+    let mut st = match state().lock() {
+        Ok(s) => s,
+        Err(_) => return false,
+    };
+    st.refresh_config_if_changed();
+    if name.is_null() {
+        st.preview_palette = None;
+        return true;
+    }
+    let name = match unsafe { CStr::from_ptr(name) }.to_str() {
+        Ok(s) => s.trim(),
+        Err(_) => return false,
+    };
+    if name.is_empty() {
+        st.preview_palette = None;
+        return true;
+    }
+    let key = name.to_lowercase();
+    let pal = if key == "auto" {
+        Some(st.system_palette.clone())
+    } else {
+        st.schemes.get(&key).cloned()
+    };
+    match pal {
+        Some(p) => {
+            st.preview_palette = Some(p);
+            true
+        }
+        None => {
+            st.preview_palette = None;
+            false
+        }
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn neoscope_gui_clear_theme_preview() {
+    if let Ok(mut st) = state().lock() {
+        st.preview_palette = None;
+    }
 }
 
 #[no_mangle]
@@ -180,12 +240,11 @@ pub extern "C" fn neoscope_gui_cycle_colorscheme(delta: i32) -> bool {
     };
     st.refresh_config_if_changed();
     let names: Vec<String> = st.schemes.keys().cloned().collect();
-    let Some(next) =
-        palette::cycle_colorscheme(&names, &st.config.active_colorscheme, delta as i64)
+    let Some(next) = palette::cycle_colorscheme(&names, &st.config.colorscheme, delta as i64)
     else {
         return false;
     };
-    st.config.active_colorscheme = next.clone();
+    st.config.colorscheme = next.clone();
 
     // BUG-04 safe save: mutate only user map keys.
     let path = paths::config_path();
@@ -196,7 +255,7 @@ pub extern "C" fn neoscope_gui_cycle_colorscheme(delta: i32) -> bool {
             return true;
         }
     };
-    map.insert("activeColorscheme".to_string(), json!(next));
+    map.insert("colorscheme".to_string(), json!(next));
     if let Err(e) = save_user_map(&path, &map) {
         eprintln!("neoscope-gui: failed to save config: {e}");
     } else {

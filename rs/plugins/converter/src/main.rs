@@ -622,8 +622,8 @@ fn unit_result(query: &str) -> Option<Value> {
         "provider": "converter",
         "title": full,
         "subtitle": "Converter · Enter: copy result · Alt+Enter: copy full",
-        "icon": "converter.svg",
-        "searchBarIcon": "converter.svg",
+        "icon": "accessories-calculator",
+        "searchBarIcon": "accessories-calculator",
         "uiSlot": "",
         "payload": {"value": format!("{converted_str} {dst_disp}"), "full": full},
         "actions": []
@@ -704,8 +704,8 @@ fn currency_result(query: &str, state: &State) -> Option<Value> {
         "provider": "converter",
         "title": full,
         "subtitle": format!("Currency{stale} · Enter: copy result · Alt+Enter: copy full"),
-        "icon": "converter.svg",
-        "searchBarIcon": "converter.svg",
+        "icon": "accessories-calculator",
+        "searchBarIcon": "accessories-calculator",
         "uiSlot": "",
         "payload": {"value": format!("{converted_str} {to_code}"), "full": full},
         "actions": []

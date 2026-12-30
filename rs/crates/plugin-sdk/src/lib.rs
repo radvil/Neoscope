@@ -104,7 +104,7 @@ impl Effect {
         Self::SetTheme { name: name.into() }
     }
 
-    /// Construct a `set_theme` effect that sets `activeColorscheme = "auto"`.
+    /// Construct a `set_theme` effect that sets `colorscheme = "auto"`.
     pub fn auto_theme() -> Self {
         Self::SetTheme {
             name: "auto".to_string(),

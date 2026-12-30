@@ -206,6 +206,7 @@ Window {
 
     function resetToEmpty() {
         hideDebounce.stop()
+        backend.clearColorschemePreview()
         backend.cancelSearches()
         root.pendingSubmit = false
         root.pendingSecondary = false
@@ -227,12 +228,31 @@ Window {
         root.dropdownShown = false
     }
 
+    function previewSelectedTheme() {
+        if (!backend.colorschemeLivePreview())
+            return
+        const row = root.selectedResult
+        const payload = (row && row.payload) ? row.payload : ({})
+        if (row && (row.kind === "theme" || row.plugin === "theme")) {
+            if (payload.action === "follow-system") {
+                backend.previewColorscheme("auto")
+            } else if (payload.action === "set-colorscheme" && payload.name) {
+                backend.previewColorscheme(payload.name)
+            } else {
+                backend.clearColorschemePreview()
+            }
+        } else {
+            backend.clearColorschemePreview()
+        }
+    }
+
     // Launch results[rowIndex] in the background (T6). Blocked while a
     // launch is already in flight (double-submit guard, mirrored in the
     // backend). Completion annotates the captured row via onLaunchFinished.
     function launchRow(rowIndex, secondary) {
         if (root.launchInFlight || rowIndex < 0 || rowIndex >= root.results.length)
             return
+        backend.clearColorschemePreview()
         root.launchInFlight = true
         root.pendingLaunchRow = rowIndex
         root.pendingLaunchGeneration = root.resultsGeneration
@@ -306,6 +326,7 @@ Window {
     // remembered Enter. searchPending stays set until the final results
     // land (apps-stage arrivals don't clear it).
     function requestResults(text, preserveSelection) {
+        backend.clearColorschemePreview()
         root.pendingSubmit = false
         root.pendingSecondary = false
         root.searchPending = true
@@ -452,12 +473,16 @@ Window {
             }
             event.accepted = true
         } else if (event.key === Qt.Key_Down || (ctrl && event.key === Qt.Key_N)) {
-            if (root.results.length > 0)
+            if (root.results.length > 0) {
                 root.selectedIndex = (root.selectedIndex + 1) % root.results.length
+                root.previewSelectedTheme()
+            }
             event.accepted = true
         } else if (event.key === Qt.Key_Up || (ctrl && event.key === Qt.Key_P)) {
-            if (root.results.length > 0)
+            if (root.results.length > 0) {
                 root.selectedIndex = (root.selectedIndex - 1 + root.results.length) % root.results.length
+                root.previewSelectedTheme()
+            }
             event.accepted = true
         } else if (ctrl && event.key === Qt.Key_H) {
             backend.cycleColorscheme(-1)
@@ -739,6 +764,7 @@ Window {
                 if (root.hideCursorOnShow && root.cursorHidePending)
                     return
                 root.selectedIndex = index
+                backend.clearColorschemePreview()
             }
         }
 

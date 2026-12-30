@@ -55,7 +55,7 @@ pub fn effective_palette(
         return kde.clone();
     }
     schemes
-        .get(&cfg.active_colorscheme.to_lowercase())
+        .get(&cfg.colorscheme.to_lowercase())
         .cloned()
         .unwrap_or_else(|| kde.clone())
 }

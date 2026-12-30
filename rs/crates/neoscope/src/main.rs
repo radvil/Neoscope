@@ -1,5 +1,6 @@
 mod ui;
 
+use comfy_table::{Cell, Color};
 use neoscope_core::config::{load_user_map, save_user_map, Config};
 use neoscope_core::ipc;
 use neoscope_core::palette::{
@@ -8,17 +9,16 @@ use neoscope_core::palette::{
 };
 use serde_json::{json, Map, Value};
 use ui::{
-    badge_danger, badge_success, bold, confirm_prompt, cyan, dim, new_list, new_table,
-    print_daemon_help,
-    print_gui_help, print_help, print_info, print_plugin_help, print_success, print_warn,
-    stderr_styled, stdout_styled, term_width, truncate, write_stdout_line, CliError, Loader,
-    Stepper,
+    badge_error, badge_success, bold, confirm_prompt, cyan, dim, new_list, new_table,
+    print_daemon_help, print_gui_help, print_help, print_info, print_plugin_help, print_success,
+    print_warn, stderr_styled, stdout_styled, term_width, truncate, write_stdout_line, CliError,
+    Loader, Stepper,
 };
 
 fn main() -> std::process::ExitCode {
     if let Err(err) = run() {
         let styled = stderr_styled();
-        eprintln!("  {}: {}", badge_danger(styled), err.message());
+        eprintln!("  {}: {}", badge_error(styled), err.message());
         return std::process::ExitCode::from(err.exit_code());
     }
     std::process::ExitCode::SUCCESS
@@ -66,8 +66,7 @@ fn run() -> Result<(), CliError> {
             ipc::serve(&neoscope_core::paths::socket_path())?;
         }
         [grp, sub] if grp == "daemon" && sub == "status" => {
-            let resp = send(&json!({"cmd":"ping"}))?;
-            print_response(&resp, json_out);
+            print_daemon_status(json_out)?;
         }
         [grp, sub] if grp == "daemon" && sub == "reload" => {
             let resp = send(&json!({"cmd":"reload_config"}))?;
@@ -197,7 +196,7 @@ fn run() -> Result<(), CliError> {
                         dim("system/kdeglobals", styled)
                     },
                 ]);
-                let active = cfg.active_colorscheme.to_lowercase();
+                let active = cfg.colorscheme.to_lowercase();
                 for name in &names {
                     let status = if !is_auto && name == &active {
                         badge_success(styled)
@@ -232,7 +231,7 @@ fn run() -> Result<(), CliError> {
                 key
             };
             save_user_change(|map| {
-                map.insert("activeColorscheme".to_string(), Value::String(value));
+                map.insert("colorscheme".to_string(), Value::String(value));
             })?;
             let cfg = Config::load();
             if json_out {
@@ -315,19 +314,26 @@ fn run() -> Result<(), CliError> {
             } else {
                 let styled = stdout_styled();
                 let max_dir = term_width().saturating_sub(62).max(16);
-                let mut table = new_table(&["ID", "Version", "Source", "Enabled", "Directory"]);
+                let mut table = new_table(&["ID", "Prefix", "Source", "Enabled", "Directory"]);
                 for p in &plugins {
-                    let enabled_cell = if p.manifest.enabled {
-                        badge_success(styled)
+                    let prefix = if p.manifest.command_prefixes.is_empty() {
+                        "<empty>".to_string()
                     } else {
-                        dim("disabled", styled)
+                        p.manifest.command_prefixes.join(", ")
                     };
-                    table.add_row(vec![
-                        cyan(&p.manifest.id, styled),
-                        p.manifest.version.clone(),
-                        dim(p.source.as_str(), styled),
+                    let enabled = p.manifest.enabled;
+                    let enabled_cell = Cell::new(if enabled { "true" } else { "false" });
+                    let enabled_cell = if enabled {
+                        enabled_cell.fg(Color::Green)
+                    } else {
+                        enabled_cell
+                    };
+                    table.add_row_cells(vec![
+                        Cell::new(&p.manifest.id),
+                        Cell::new(truncate(&prefix, 24)),
+                        Cell::new(p.source.as_str()),
                         enabled_cell,
-                        dim(&truncate(&p.dir.display().to_string(), max_dir), styled),
+                        Cell::new(truncate(&p.dir.display().to_string(), max_dir)),
                     ]);
                 }
                 write_stdout_line(&format!(
@@ -349,6 +355,14 @@ fn run() -> Result<(), CliError> {
                     ));
                 }
             }
+        }
+        [grp, sub, name] if grp == "plugin" && sub == "show" => {
+            plugin_show(name, json_out)?;
+        }
+        [grp, sub] if grp == "plugin" && sub == "show" => {
+            return Err(CliError::Usage(
+                "missing plugin name. Usage: neoscope plugin show <plugin-name>".to_string(),
+            ));
         }
         [grp, sub, src] if grp == "plugin" && sub == "install" => {
             plugin_install(src, yes, json_out)?;
@@ -408,18 +422,14 @@ fn run() -> Result<(), CliError> {
                 let name_max = (rest * 25 / 100).max(12);
                 let exec_max = (rest * 40 / 100).max(14);
                 let icon_max = (rest * 15 / 100).max(8);
-                let mut table =
-                    new_table(&["ID", "Name", "Exec", "Icon", "Terminal"]);
+                let mut table = new_table(&["ID", "Name", "Exec", "Icon", "Terminal"]);
                 for app in &apps {
                     table.add_row(vec![
                         truncate(&app.id, id_max),
                         truncate(&app.name, name_max),
                         truncate(&app.exec, exec_max),
                         truncate(&app.icon, icon_max),
-                        truncate(
-                            if app.terminal { "yes" } else { "no" },
-                            term_max,
-                        ),
+                        truncate(if app.terminal { "yes" } else { "no" }, term_max),
                     ]);
                 }
                 write_stdout_line(&format!(
@@ -477,7 +487,7 @@ fn run() -> Result<(), CliError> {
                 println!("pid={pid}");
             }
         }
-        [cmd, id, query] if cmd == "--plugin-search" => {
+        [cmd, id, query] if cmd == "--search-plugin" => {
             let cfg = Config::load();
             let plugins = neoscope_core::plugins::discover_plugins(&cfg);
             let plugin = plugins
@@ -1512,6 +1522,7 @@ fn plugin_install_inner(
         )));
     }
     let (id, name, version) = read_plugin_manifest_meta(&manifest_path)?;
+    validate_plugin_manifest(&manifest_path, &source_dir)?;
     let target = neoscope_core::paths::user_plugins_dir().join(&id);
 
     print_warn(&format!(
@@ -1591,6 +1602,7 @@ fn plugin_install_inner(
         let _ = std::fs::remove_dir_all(&backup);
     }
 
+    let _ = send(&json!({"cmd":"reload_config"}));
     if json_out {
         println!(
             "{}",
@@ -1606,6 +1618,46 @@ fn plugin_install_inner(
         );
     } else {
         println!("Installed plugin {name} ({id}) to {}", target.display());
+    }
+    Ok(())
+}
+
+fn validate_plugin_manifest(
+    manifest_path: &std::path::Path,
+    source_dir: &std::path::Path,
+) -> Result<(), String> {
+    let text = std::fs::read_to_string(manifest_path)
+        .map_err(|e| format!("cannot read {}: {e}", manifest_path.display()))?;
+    let v: Value = serde_json::from_str(&text).map_err(|e| format!("invalid plugin.json: {e}"))?;
+    let obj = v
+        .as_object()
+        .ok_or_else(|| "invalid plugin.json: expected object".to_string())?;
+    let api = obj.get("api").and_then(Value::as_i64).unwrap_or(-1);
+    if api != neoscope_core::plugins::PLUGIN_API {
+        return Err(format!(
+            "unsupported plugin api {api} (supported: {})",
+            neoscope_core::plugins::PLUGIN_API
+        ));
+    }
+    if let Some(exec) = obj.get("exec").and_then(Value::as_str) {
+        let exec = exec.trim();
+        if !exec.is_empty() {
+            let path = std::path::Path::new(exec);
+            if path.is_absolute()
+                || path
+                    .components()
+                    .any(|c| matches!(c, std::path::Component::ParentDir))
+            {
+                return Err(format!("unsafe plugin exec path: {exec}"));
+            }
+            let resolved = source_dir.join(path);
+            if !resolved.is_file() {
+                return Err(format!(
+                    "plugin exec not found in source directory: {}",
+                    resolved.display()
+                ));
+            }
+        }
     }
     Ok(())
 }
@@ -1811,6 +1863,13 @@ fn copy_dir_recursive(src: &std::path::Path, dst: &std::path::Path) -> Result<()
             {
                 let target = std::fs::read_link(&p)
                     .map_err(|e| format!("cannot read symlink {}: {e}", p.display()))?;
+                if target.is_absolute()
+                    || target
+                        .components()
+                        .any(|c| matches!(c, std::path::Component::ParentDir))
+                {
+                    return Err(format!("unsafe symlink in plugin: {}", p.display()));
+                }
                 std::os::unix::fs::symlink(&target, &to)
                     .map_err(|e| format!("cannot create symlink {}: {e}", to.display()))?;
             }
@@ -1847,6 +1906,197 @@ fn send(req: &Value) -> Result<Value, String> {
     ipc::send_request(&neoscope_core::paths::socket_path(), req)
 }
 
+fn print_daemon_status(json_out: bool) -> Result<(), CliError> {
+    let resp = send(&json!({"cmd":"state"}))
+        .map_err(|e| CliError::Operational(format!("daemon is not reachable: {e}")))?;
+    let pids = find_daemon_pids();
+    let cfg = Config::load();
+    let socket = neoscope_core::paths::socket_path();
+    if json_out {
+        let out = json!({
+            "ok": true,
+            "running": true,
+            "pids": pids,
+            "socket": socket.display().to_string(),
+            "visible": resp.get("visible"),
+            "version": resp.get("version"),
+            "apps": resp.get("apps"),
+            "plugins": resp.get("plugins"),
+            "colorscheme": cfg.colorscheme,
+        });
+        write_stdout_line(&serde_json::to_string(&out).unwrap_or_else(|_| "{}".to_string()));
+        return Ok(());
+    }
+    let styled = stdout_styled();
+    let mut list = new_list(&["Daemon", "Value"]);
+    list.add_row(vec!["status".to_string(), "running".to_string()]);
+    list.add_row(vec![
+        "pid".to_string(),
+        if pids.is_empty() {
+            "-".to_string()
+        } else {
+            pids.iter()
+                .map(u32::to_string)
+                .collect::<Vec<_>>()
+                .join(", ")
+        },
+    ]);
+    list.add_row(vec!["socket".to_string(), socket.display().to_string()]);
+    if let Some(v) = resp.get("version") {
+        list.add_row(vec!["state version".to_string(), v.to_string()]);
+    }
+    if let Some(apps) = resp.get("apps") {
+        list.add_row(vec!["indexed apps".to_string(), apps.to_string()]);
+    }
+    if let Some(plugins) = resp.get("plugins") {
+        list.add_row(vec!["plugins".to_string(), plugins.to_string()]);
+    }
+    if let Some(vis) = resp.get("visible").and_then(Value::as_bool) {
+        list.add_row(vec!["gui visible".to_string(), vis.to_string()]);
+    }
+    list.add_row(vec!["colorscheme".to_string(), cfg.colorscheme.clone()]);
+    write_stdout_line(&format!(
+        "\n  {} {}\n\n{}",
+        bold("Daemon Status", styled),
+        dim("(connected)", styled),
+        list
+    ));
+    Ok(())
+}
+
+fn plugin_show(plugin_name: &str, json_out: bool) -> Result<(), CliError> {
+    let cfg = Config::load();
+    let plugins = neoscope_core::plugins::discover_plugins(&cfg);
+    let Some(p) = plugins.iter().find(|p| p.manifest.id == plugin_name) else {
+        return Err(CliError::Operational(format!(
+            "plugin not found: {plugin_name}"
+        )));
+    };
+    let enabled = cfg
+        .plugins
+        .get(&p.manifest.id)
+        .and_then(|v| v.get("enabled"))
+        .and_then(Value::as_bool)
+        .unwrap_or(p.manifest.enabled);
+    if !enabled {
+        return Err(CliError::Operational(format!(
+            "plugin is disabled: {plugin_name}"
+        )));
+    }
+    let defaults = p
+        .manifest
+        .raw
+        .get("options")
+        .and_then(Value::as_object)
+        .cloned()
+        .unwrap_or_default();
+    let user = cfg
+        .plugins
+        .get(&p.manifest.id)
+        .and_then(Value::as_object)
+        .cloned()
+        .unwrap_or_default();
+    let effective = neoscope_core::plugins::effective_plugin_options(
+        &p.manifest.id,
+        p.manifest.raw.get("options"),
+        cfg.plugins.get(&p.manifest.id),
+    );
+    let mut keys: Vec<String> = defaults
+        .keys()
+        .chain(user.keys())
+        .filter(|k| k.as_str() != "enabled")
+        .cloned()
+        .collect();
+    keys.sort();
+    keys.dedup();
+    let rows: Vec<Value> = keys
+        .iter()
+        .map(|k| {
+            let def = defaults.get(k).cloned().unwrap_or(Value::Null);
+            let cur = effective.get(k).cloned().unwrap_or(Value::Null);
+            json!({"key": k, "default": def, "current": cur, "overridden": def != cur})
+        })
+        .collect();
+    if json_out {
+        let out = json!({
+            "ok": true,
+            "plugin": {
+                "id": p.manifest.id,
+                "name": p.manifest.name,
+                "version": p.manifest.version,
+                "enabled": enabled,
+                "source": p.source.as_str(),
+                "dir": p.dir.display().to_string(),
+                "api": neoscope_core::plugins::PLUGIN_API,
+                "description": p.manifest.description,
+            },
+            "options": rows,
+        });
+        write_stdout_line(&serde_json::to_string(&out).unwrap_or_else(|_| "{}".to_string()));
+        return Ok(());
+    }
+    let styled = stdout_styled();
+    let mut meta = new_list(&["Field", "Value"]);
+    meta.add_row(vec!["id".to_string(), p.manifest.id.clone()]);
+    meta.add_row(vec!["name".to_string(), p.manifest.name.clone()]);
+    meta.add_row(vec!["version".to_string(), p.manifest.version.clone()]);
+    meta.add_row(vec![
+        "enabled".to_string(),
+        if p.manifest.enabled {
+            "yes".to_string()
+        } else {
+            "no".to_string()
+        },
+    ]);
+    meta.add_row(vec!["source".to_string(), p.source.as_str().to_string()]);
+    meta.add_row(vec!["directory".to_string(), p.dir.display().to_string()]);
+    if !p.manifest.description.is_empty() {
+        meta.add_row(vec![
+            "description".to_string(),
+            p.manifest.description.clone(),
+        ]);
+    }
+    fn format_opt_value(v: &Value) -> String {
+        match v {
+            Value::String(s) => s.clone(),
+            _ => serde_json::to_string_pretty(v).unwrap_or_else(|_| v.to_string()),
+        }
+    }
+    fn indent_block(text: &str, prefix: &str) -> String {
+        text.lines()
+            .map(|line| format!("{prefix}{line}"))
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+    let mut opts = String::new();
+    for row in &rows {
+        let key = row["key"].as_str().unwrap_or("");
+        let def = format_opt_value(&row["default"]);
+        let cur = format_opt_value(&row["current"]);
+        let overridden = row["overridden"].as_bool() == Some(true);
+        if overridden {
+            opts.push_str(&format!("  {key} (overridden)\n"));
+            opts.push_str(&format!("    default:\n{}\n", indent_block(&def, "      ")));
+            opts.push_str(&format!("    current:\n{}\n", indent_block(&cur, "      ")));
+        } else {
+            opts.push_str(&format!("  {key}\n"));
+            opts.push_str(&format!("{}\n", indent_block(&cur, "    ")));
+        }
+    }
+    if opts.is_empty() {
+        opts.push_str("  (no options)\n");
+    }
+    write_stdout_line(&format!(
+        "\n  {} {}\n\n{}\n\n  {}\n\n{}",
+        bold(&p.manifest.name, styled),
+        dim(&format!("v{}", p.manifest.version), styled),
+        meta,
+        bold("Options", styled),
+        opts
+    ));
+    Ok(())
+}
+
 fn print_response(resp: &Value, json_out: bool) {
     if json_out {
         let line = serde_json::to_string(resp).unwrap_or_else(|_| "{}".to_string());
@@ -1860,7 +2110,7 @@ fn print_response(resp: &Value, json_out: bool) {
             .get("error")
             .and_then(Value::as_str)
             .unwrap_or("request failed");
-        write_stdout_line(&format!("  {}: {err}", badge_danger(styled)));
+        write_stdout_line(&format!("  {}: {err}", badge_error(styled)));
         return;
     }
 
@@ -1898,7 +2148,7 @@ fn print_response(resp: &Value, json_out: bool) {
             let status = if ok {
                 badge_success(styled)
             } else {
-                badge_danger(styled)
+                badge_error(styled)
             };
             table.add_row(vec![cyan(plugin, styled), status]);
         }
@@ -2008,10 +2258,10 @@ fn cycle_and_print(
     json_out: bool,
 ) -> Result<(), String> {
     let cfg = Config::load();
-    let next = cycle_colorscheme(names, &cfg.active_colorscheme, delta)
+    let next = cycle_colorscheme(names, &cfg.colorscheme, delta)
         .ok_or_else(|| "no colorschemes available to cycle".to_string())?;
     save_user_change(|map| {
-        map.insert("activeColorscheme".to_string(), Value::String(next));
+        map.insert("colorscheme".to_string(), Value::String(next));
     })?;
     let cfg = Config::load();
     if json_out {
@@ -2044,7 +2294,7 @@ fn summary_json(
         "ok": true,
         "name": neoscope_core::PROGRAM_NAME,
         "config": {
-            "activeColorscheme": cfg.active_colorscheme,
+            "colorscheme": cfg.colorscheme,
             "suicideOnIdle": cfg.suicide_on_idle,
             "respawnTimeoutMs": cfg.respawn_timeout_ms,
             "bufferTimeoutMs": cfg.buffer_timeout_ms,
@@ -2088,8 +2338,8 @@ fn print_summary(
     let styled = stdout_styled();
     let mut table = new_list(&["Setting", "Value"]);
     table.add_row(vec![
-        dim("activeColorscheme", styled),
-        cyan(&cfg.active_colorscheme, styled),
+        dim("colorscheme", styled),
+        cyan(&cfg.colorscheme, styled),
     ]);
     table.add_row(vec![
         dim("suicideOnIdle", styled),
@@ -2115,7 +2365,7 @@ fn print_summary(
     let palette_source = if cfg.is_auto_colorscheme() {
         "system/KDE".to_string()
     } else {
-        format!("colorscheme '{}'", cfg.active_colorscheme)
+        format!("colorscheme '{}'", cfg.colorscheme)
     };
     let pal_line = format!(
         "active palette ({}, {}): bg={} surface={} fg={} accent={}",
@@ -2133,7 +2383,11 @@ fn print_summary(
         table,
         dim(
             &truncate(
-                &format!("available colorschemes ({}): {}", names.len(), names.join(", ")),
+                &format!(
+                    "available colorschemes ({}): {}",
+                    names.len(),
+                    names.join(", ")
+                ),
                 term_width().saturating_sub(4)
             ),
             styled

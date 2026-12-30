@@ -118,7 +118,7 @@ pub(super) fn handle_clear_cache_unlocked(state: &Mutex<DaemonState>) -> (Value,
     (resp, st.visible, st.version)
 }
 
-/// Persist `activeColorscheme = name` (or `"auto"`) in `config_path`,
+/// Persist `colorscheme = name` (or `"auto"`) in `config_path`,
 /// reload `DaemonState::config`, bump `state_seq`, and return `(visible, version)`.
 pub(super) fn apply_set_theme_effect_at(
     state: &Mutex<DaemonState>,
@@ -131,7 +131,7 @@ pub(super) fn apply_set_theme_effect_at(
     }
     let mut map = crate::config::load_user_map(config_path)?;
     map.insert(
-        "activeColorscheme".to_string(),
+        "colorscheme".to_string(),
         Value::String(trimmed.to_string()),
     );
     crate::config::save_user_map(config_path, &map)?;
@@ -173,7 +173,7 @@ mod tests {
     fn apply_set_theme_effect_at_writes_temp_config_and_bumps_state_seq() {
         let dir = temp_test_dir("neoscope-theme-effect-test");
         let cfg_path = dir.join("config.json");
-        std::fs::write(&cfg_path, r#"{"activeColorscheme": "auto"}"#).unwrap();
+        std::fs::write(&cfg_path, r#"{"colorscheme": "auto"}"#).unwrap();
 
         let state = Mutex::new(DaemonState::default());
         let seq_before = state.lock().unwrap().state_seq;
@@ -182,13 +182,13 @@ mod tests {
 
         let st = state.lock().unwrap();
         assert!(!st.config.is_auto_colorscheme());
-        assert_eq!(st.config.active_colorscheme, "lovi-sophia");
+        assert_eq!(st.config.colorscheme, "lovi-sophia");
         assert_eq!(st.state_seq, seq_before.wrapping_add(1));
         drop(st);
 
         let saved: Value =
             serde_json::from_str(&std::fs::read_to_string(&cfg_path).unwrap()).unwrap();
-        assert_eq!(saved.get("activeColorscheme"), Some(&json!("lovi-sophia")));
+        assert_eq!(saved.get("colorscheme"), Some(&json!("lovi-sophia")));
 
         let _ = std::fs::remove_dir_all(&dir);
     }
