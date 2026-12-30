@@ -117,23 +117,29 @@ pub(super) fn handle_clear_cache_unlocked(state: &Mutex<DaemonState>) -> (Value,
     (resp, st.visible, st.version)
 }
 
-/// Persist `activeColorscheme = name` (`followSystem = false`) in `config_path`,
-/// reload `DaemonState::config`, bump `state_seq`, and return `(visible, version)`.
+/// Persist `activeColorscheme = name` (`followSystem = false`) or
+/// `followSystem = true` in `config_path`, reload `DaemonState::config`,
+/// bump `state_seq`, and return `(visible, version)`.
 pub(super) fn apply_set_theme_effect_at(
     state: &Mutex<DaemonState>,
     config_path: &std::path::Path,
-    name: &str,
+    name: Option<&str>,
+    follow_system: bool,
 ) -> Result<(bool, u64), String> {
-    let trimmed = name.trim();
-    if trimmed.is_empty() {
-        return Err("set_theme effect requires a non-empty name".to_string());
-    }
     let mut map = crate::config::load_user_map(config_path)?;
-    map.insert("followSystem".to_string(), Value::Bool(false));
-    map.insert(
-        "activeColorscheme".to_string(),
-        Value::String(trimmed.to_string()),
-    );
+    if follow_system {
+        map.insert("followSystem".to_string(), Value::Bool(true));
+    } else {
+        let trimmed = name.unwrap_or("").trim();
+        if trimmed.is_empty() {
+            return Err("set_theme effect requires a non-empty name".to_string());
+        }
+        map.insert("followSystem".to_string(), Value::Bool(false));
+        map.insert(
+            "activeColorscheme".to_string(),
+            Value::String(trimmed.to_string()),
+        );
+    }
     crate::config::save_user_map(config_path, &map)?;
 
     let config = Config::load_from(config_path);
@@ -146,10 +152,11 @@ pub(super) fn apply_set_theme_effect_at(
 /// Apply a `set_theme` plugin effect using the standard user config path.
 pub(super) fn apply_set_theme_effect(
     state: &Mutex<DaemonState>,
-    name: &str,
+    name: Option<&str>,
+    follow_system: bool,
 ) -> Result<(bool, u64), String> {
     let path = crate::paths::config_path();
-    apply_set_theme_effect_at(state, &path, name)
+    apply_set_theme_effect_at(state, &path, name, follow_system)
 }
 
 #[cfg(test)]
@@ -178,7 +185,7 @@ mod tests {
         let state = Mutex::new(DaemonState::default());
         let seq_before = state.lock().unwrap().state_seq;
 
-        apply_set_theme_effect_at(&state, &cfg_path, "lovi-sophia").unwrap();
+        apply_set_theme_effect_at(&state, &cfg_path, Some("lovi-sophia"), false).unwrap();
 
         let st = state.lock().unwrap();
         assert!(!st.config.follow_system);

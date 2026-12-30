@@ -8,6 +8,6 @@ name = "theme"
 path = "src/main.rs"
 
 [dependencies]
-neoscope-core = { path = "../../crates/core" }
+neoscope-palette = { path = "../../crates/palette" }
 neoscope-plugin-sdk = { path = "../../crates/plugin-sdk" }
 serde_json = "1"

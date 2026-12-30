@@ -346,6 +346,7 @@ dependencies = [
 name = "neoscope-core"
 version = "1.2.4"
 dependencies = [
+ "neoscope-palette",
  "neoscope-plugin-sdk",
  "serde",
  "serde_json",
@@ -360,6 +361,13 @@ dependencies = [
  "cxx-qt-build",
  "cxx-qt-lib",
  "neoscope-core",
+ "serde_json",
+]
+
+[[package]]
+name = "neoscope-palette"
+version = "1.2.4"
+dependencies = [
  "serde_json",
 ]
 
@@ -455,7 +463,7 @@ dependencies = [
 name = "neoscope-plugin-theme"
 version = "1.2.4"
 dependencies = [
- "neoscope-core",
+ "neoscope-palette",
  "neoscope-plugin-sdk",
  "serde_json",
 ]

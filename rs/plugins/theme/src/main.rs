@@ -3,11 +3,100 @@ use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::time::SystemTime;
 
-use neoscope_core::config::{load_user_map, save_user_map, Config};
-use neoscope_core::palette::{load_theme_registry, Palette};
-use neoscope_core::paths::config_path;
-use neoscope_plugin_sdk::{run_plugin, Request, Response};
-use serde_json::{json, Map, Value};
+use neoscope_palette::{
+    discover_theme_packs_in_dir, load_builtin_themes, Palette,
+};
+use neoscope_plugin_sdk::{run_plugin, Effect, Request, Response};
+use serde_json::{json, Value};
+
+#[derive(Clone, Debug)]
+struct Config {
+    follow_system: bool,
+    active_colorscheme: String,
+    plugins: BTreeMap<String, Value>,
+}
+
+impl Default for Config {
+    fn default() -> Self {
+        Self {
+            follow_system: true,
+            active_colorscheme: "tokyonight".to_string(),
+            plugins: BTreeMap::new(),
+        }
+    }
+}
+
+impl Config {
+    fn load() -> Self {
+        let mut cfg = Self::default();
+        let Ok(text) = std::fs::read_to_string(config_path()) else {
+            return cfg;
+        };
+        let Ok(Value::Object(map)) = serde_json::from_str::<Value>(&text) else {
+            return cfg;
+        };
+        if let Some(v) = map.get("followSystem").and_then(Value::as_bool) {
+            cfg.follow_system = v;
+        }
+        if let Some(s) = map.get("activeColorscheme").and_then(Value::as_str) {
+            if !s.trim().is_empty() {
+                cfg.active_colorscheme = s.trim().to_string();
+            }
+        }
+        if let Some(Value::Object(plugins)) = map.get("plugins") {
+            cfg.plugins = plugins.iter().map(|(k, v)| (k.clone(), v.clone())).collect();
+        }
+        cfg
+    }
+}
+
+fn user_config_dir() -> PathBuf {
+    if let Ok(path) = std::env::var("NEO_SCOPE_CONFIG_DIR") {
+        if !path.is_empty() {
+            return PathBuf::from(path);
+        }
+    }
+    if let Some(xdg) = std::env::var_os("XDG_CONFIG_HOME").filter(|v| !v.is_empty()) {
+        return PathBuf::from(xdg).join("neoscope");
+    }
+    match std::env::var_os("HOME") {
+        Some(home) => PathBuf::from(home).join(".config/neoscope"),
+        None => PathBuf::from(".config/neoscope"),
+    }
+}
+
+fn config_path() -> PathBuf {
+    user_config_dir().join("config.json")
+}
+
+fn base_dir() -> PathBuf {
+    if let Ok(dir) = std::env::var("NEO_SCOPE_DIR") {
+        if !dir.is_empty() {
+            return PathBuf::from(dir);
+        }
+    }
+    if PathBuf::from("assets/config.json").exists() {
+        return PathBuf::from("assets");
+    }
+    let system = PathBuf::from("/usr/share/neoscope");
+    if system.join("config.json").exists() {
+        return system;
+    }
+    PathBuf::from(".")
+}
+
+fn load_themes() -> BTreeMap<String, Palette> {
+    let base = base_dir();
+    let mut themes = load_builtin_themes(&base.join("colorschemes"));
+    for dir in [
+        base.join("extras"),
+        PathBuf::from("extras"),
+        user_config_dir().join("plugins"),
+    ] {
+        discover_theme_packs_in_dir(&dir, &mut themes);
+    }
+    themes
+}
 
 struct ThemeCache {
     mtime: Option<SystemTime>,
@@ -33,7 +122,7 @@ impl State {
         let stale = self.cache.as_ref().is_none_or(|c| c.mtime != mtime);
         if stale {
             let config = Config::load();
-            let themes = load_theme_registry(&config);
+            let themes = load_themes();
             self.cache = Some(ThemeCache {
                 mtime,
                 config,
@@ -205,19 +294,12 @@ fn search(query: &str, options: &Value, state: &mut State) -> Vec<Value> {
 
 fn activate(payload: &Value, options: &Value, state: &mut State) -> Value {
     let action = payload.get("action").and_then(Value::as_str).unwrap_or("");
-    let path = config_path();
-    let mut map: Map<String, Value> = match load_user_map(&path) {
-        Ok(m) => m,
-        Err(e) => return json!({"ok": false, "error": e}),
-    };
     match action {
-        "follow-system" => {
-            map.insert("followSystem".to_string(), Value::Bool(true));
-            match save_user_map(&path, &map) {
-                Ok(()) => json!({"ok": true, "action": "follow-system"}),
-                Err(e) => json!({"ok": false, "error": e}),
-            }
-        }
+        "follow-system" => json!({
+            "ok": true,
+            "action": "follow-system",
+            "effects": [Effect::follow_system()],
+        }),
         "set-colorscheme" => {
             let name = payload
                 .get("name")
@@ -234,20 +316,14 @@ fn activate(payload: &Value, options: &Value, state: &mut State) -> Value {
                 return json!({"ok": false, "error": "unknown colorscheme"});
             };
             let side_effects = plan_side_effects(&name, &theme, &cache.config);
-            map.insert("followSystem".to_string(), Value::Bool(false));
-            map.insert("activeColorscheme".to_string(), Value::String(name.clone()));
-            match save_user_map(&path, &map) {
-                Ok(()) => {
-                    let (mode, applied) = apply_side_effects(&side_effects, options);
-                    json!({
-                        "ok": true,
-                        "action": "set-colorscheme",
-                        "name": name,
-                        "sideEffects": {"mode": mode, "planned": side_effects, "applied": applied}
-                    })
-                }
-                Err(e) => json!({"ok": false, "error": e}),
-            }
+            let (mode, applied) = apply_side_effects(&side_effects, options);
+            json!({
+                "ok": true,
+                "action": "set-colorscheme",
+                "name": name,
+                "sideEffects": {"mode": mode, "planned": side_effects, "applied": applied},
+                "effects": [Effect::set_theme(name)],
+            })
         }
         _ => json!({"ok": false, "error": "unknown action"}),
     }
@@ -262,7 +338,7 @@ struct PlannedAction {
 
 fn plan_side_effects(
     theme_name: &str,
-    theme: &neoscope_core::palette::Palette,
+    theme: &Palette,
     cfg: &Config,
 ) -> Vec<Value> {
     let mut actions: Vec<PlannedAction> = Vec::new();

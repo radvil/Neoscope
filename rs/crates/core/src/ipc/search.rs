@@ -521,8 +521,12 @@ pub(super) fn handle_activate_unlocked(
                                 return (resp, visible, version);
                             }
                         }
-                        neoscope_plugin_sdk::Effect::SetTheme { name } => {
-                            match super::lifecycle::apply_set_theme_effect(state, &name) {
+                        neoscope_plugin_sdk::Effect::SetTheme { name, follow_system } => {
+                            match super::lifecycle::apply_set_theme_effect(
+                                state,
+                                name.as_deref(),
+                                follow_system.unwrap_or(false),
+                            ) {
                                 Ok((v, ver)) => {
                                     visible = v;
                                     version = ver;

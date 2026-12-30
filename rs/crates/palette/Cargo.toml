@@ -1,0 +1,11 @@
+[package]
+name = "neoscope-palette"
+version.workspace = true
+edition.workspace = true
+
+[lib]
+name = "neoscope_palette"
+path = "src/lib.rs"
+
+[dependencies]
+serde_json = "1"

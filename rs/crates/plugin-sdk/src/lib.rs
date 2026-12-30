@@ -90,11 +90,34 @@ pub struct ConfirmPrompt {
 pub enum Effect {
     /// Clear plugin caches and reload desktop applications.
     ClearCache,
-    /// Persist and apply the named colorscheme (`followSystem = false`).
+    /// Persist and apply the named colorscheme (`followSystem = false`),
+    /// or re-enable `followSystem = true`.
     SetTheme {
         /// Colorscheme identifier (e.g. `"lovi-sophia"`).
-        name: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        name: Option<String>,
+        /// When `Some(true)`, enable `followSystem = true` instead of setting a scheme.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        follow_system: Option<bool>,
     },
+}
+
+impl Effect {
+    /// Construct a `set_theme` effect for a named colorscheme.
+    pub fn set_theme(name: impl Into<String>) -> Self {
+        Self::SetTheme {
+            name: Some(name.into()),
+            follow_system: None,
+        }
+    }
+
+    /// Construct a `set_theme` effect that enables `followSystem = true`.
+    pub fn follow_system() -> Self {
+        Self::SetTheme {
+            name: None,
+            follow_system: Some(true),
+        }
+    }
 }
 
 /// Structured reply returned by a plugin's `activate` handler.
@@ -270,9 +293,8 @@ mod tests {
     fn activate_reply_effects_serializes_and_roundtrips() {
         let reply = ActivateReply::effects(vec![
             Effect::ClearCache,
-            Effect::SetTheme {
-                name: "lovi-sophia".to_string(),
-            },
+            Effect::set_theme("lovi-sophia"),
+            Effect::follow_system(),
         ]);
         let val = reply.clone().into_value();
         assert_eq!(
@@ -280,7 +302,8 @@ mod tests {
             json!({
                 "effects": [
                     {"type": "clear_cache"},
-                    {"type": "set_theme", "name": "lovi-sophia"}
+                    {"type": "set_theme", "name": "lovi-sophia"},
+                    {"type": "set_theme", "follow_system": true}
                 ]
             })
         );

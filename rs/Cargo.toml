@@ -2,6 +2,7 @@
 members = [
     "crates/core",
     "crates/neoscope",
+    "crates/palette",
     "crates/plugin-sdk",
     "crates/gui",
     "plugins/calculator",
