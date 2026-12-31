@@ -21,6 +21,7 @@ struct ResolvedCmd {
 
 #[derive(Default)]
 struct State {
+    command_remainder: Option<String>,
     prefixes: Vec<String>,
     options: Value,
     resolved: Option<ResolvedCmd>,
@@ -54,6 +55,11 @@ fn main() {
 }
 
 fn handle(req: &Request, state: &mut State) -> Response {
+    state.command_remainder = req
+        .params
+        .get("remainder")
+        .and_then(Value::as_str)
+        .map(ToOwned::to_owned);
     if let Some(arr) = req.params.get("prefixes").and_then(Value::as_array) {
         state.prefixes = arr
             .iter()
@@ -141,7 +147,10 @@ fn handle(req: &Request, state: &mut State) -> Response {
     }
 }
 
-fn extract(query: &str, prefixes: &[String]) -> Option<String> {
+fn extract(query: &str, prefixes: &[String], remainder: Option<&str>) -> Option<String> {
+    if let Some(rest) = remainder {
+        return Some(rest.to_string());
+    }
     if query.trim().is_empty() {
         return Some(String::new());
     }
@@ -446,7 +455,7 @@ fn mru_enabled(options: &Value) -> bool {
 }
 
 fn search(query: &str, state: &mut State) -> Vec<Value> {
-    let Some(rest) = extract(query, &state.prefixes) else {
+    let Some(rest) = extract(query, &state.prefixes, state.command_remainder.as_deref()) else {
         return vec![];
     };
 

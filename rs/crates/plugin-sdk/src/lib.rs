@@ -158,6 +158,15 @@ fn default_params() -> Value {
     Value::Object(serde_json::Map::new())
 }
 
+/// Get the search remainder from a search request `params` if core already
+/// resolved a command prefix, otherwise fall back to manifest prefixes.
+pub fn search_remainder(params: &Value, query: &str, prefixes: &[String]) -> Option<String> {
+    if let Some(remainder) = params.get("remainder").and_then(Value::as_str) {
+        return Some(remainder.to_string());
+    }
+    extract_prefix(query, prefixes)
+}
+
 /// Match `query` against a plugin's configured command prefixes and return
 /// the remaining search text.
 ///

@@ -223,14 +223,22 @@ impl PluginProcess {
         config: Value,
         options: Value,
         prefixes: &[String],
+        matched_prefix: Option<&str>,
+        remainder: Option<&str>,
         timeout: Duration,
     ) -> Result<Value, String> {
-        let params = json!({
+        let mut params = json!({
             "query": query,
             "options": options,
             "config": config,
             "prefixes": prefixes,
         });
+        if let Some(prefix) = matched_prefix {
+            params["matchedPrefix"] = json!(prefix);
+        }
+        if let Some(remainder) = remainder {
+            params["remainder"] = json!(remainder);
+        }
         self.call("search", params, timeout)
     }
 
@@ -452,7 +460,15 @@ for line in sys.stdin:
     fn delayed_search_response_is_delivered() {
         let (dir, mut proc) = spawn_fake("delayed");
         let result = proc
-            .search("hello", json!({}), json!({}), &[], Duration::from_secs(3))
+            .search(
+                "hello",
+                json!({}),
+                json!({}),
+                &[],
+                None,
+                None,
+                Duration::from_secs(3),
+            )
             .unwrap();
         assert_eq!(
             result

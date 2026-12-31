@@ -14,12 +14,14 @@ struct Entry {
 }
 
 struct State {
+    command_remainder: Option<String>,
     prefixes: Vec<String>,
     index: Vec<Entry>,
 }
 
 fn main() {
     let mut state = State {
+        command_remainder: None,
         prefixes: Vec::new(),
         index: build_index(),
     };
@@ -27,6 +29,11 @@ fn main() {
 }
 
 fn handle(req: &Request, state: &mut State) -> Response {
+    state.command_remainder = req
+        .params
+        .get("remainder")
+        .and_then(Value::as_str)
+        .map(ToOwned::to_owned);
     if let Some(arr) = req.params.get("prefixes").and_then(Value::as_array) {
         state.prefixes = arr
             .iter()
@@ -44,7 +51,7 @@ fn handle(req: &Request, state: &mut State) -> Response {
                 .unwrap_or("");
             Response::ok(
                 req.id,
-                json!({"items": search(query, &state.index, &state.prefixes)}),
+                json!({"items": search(query, &state.index, &state.prefixes, state.command_remainder.as_deref())}),
             )
         }
         "activate" => {
@@ -127,7 +134,10 @@ fn slug(name: &str) -> String {
     name.split_whitespace().collect::<Vec<_>>().join("-")
 }
 
-fn extract(query: &str, prefixes: &[String]) -> Option<String> {
+fn extract(query: &str, prefixes: &[String], remainder: Option<&str>) -> Option<String> {
+    if let Some(rest) = remainder {
+        return Some(rest.trim_end_matches(':').trim().to_string());
+    }
     if let Some(rest) = neoscope_plugin_sdk::extract_prefix(query, prefixes) {
         return Some(rest.trim_end_matches(':').trim().to_string());
     }
@@ -159,8 +169,13 @@ fn score(entry: &Entry, phrase: &str, terms: &[&str]) -> Option<i32> {
     None
 }
 
-fn search(query: &str, index: &[Entry], prefixes: &[String]) -> Vec<Value> {
-    let Some(rest) = extract(query, prefixes) else {
+fn search(
+    query: &str,
+    index: &[Entry],
+    prefixes: &[String],
+    remainder: Option<&str>,
+) -> Vec<Value> {
+    let Some(rest) = extract(query, prefixes, remainder) else {
         return vec![];
     };
     let phrase = rest
