@@ -28,7 +28,7 @@ int neoscope_gui_search_debounce_ms();
 bool neoscope_gui_cycle_colorscheme(int delta);
 bool neoscope_gui_colorscheme_live_preview();
 bool neoscope_gui_preview_colorscheme(const char *name);
-void neoscope_gui_clear_theme_preview();
+bool neoscope_gui_clear_theme_preview();
 bool neoscope_gui_poll_kdeglobals();
 quint64 neoscope_gui_config_generation();
 char *neoscope_gui_wait_daemon_state_json(qint64 since_seq);
@@ -807,8 +807,9 @@ void GuiBackend::previewColorscheme(const QString &name)
 
 void GuiBackend::clearColorschemePreview()
 {
-    neoscope_gui_clear_theme_preview();
-    Q_EMIT paletteChanged();
+    if (neoscope_gui_clear_theme_preview()) {
+        Q_EMIT paletteChanged();
+    }
 }
 
 extern "C" bool try_single_instance_lock()

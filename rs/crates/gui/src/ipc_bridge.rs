@@ -156,9 +156,13 @@ pub extern "C" fn neoscope_gui_preview_colorscheme(name: *const c_char) -> bool 
 }
 
 #[no_mangle]
-pub extern "C" fn neoscope_gui_clear_theme_preview() {
+pub extern "C" fn neoscope_gui_clear_theme_preview() -> bool {
     if let Ok(mut st) = state().lock() {
+        let had_preview = st.preview_palette.is_some();
         st.preview_palette = None;
+        had_preview
+    } else {
+        false
     }
 }
 
