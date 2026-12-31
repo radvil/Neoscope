@@ -136,3 +136,98 @@ fn checkhealth_emits_json_shape() {
     assert!(val.get("findings").and_then(Value::as_array).is_some());
     assert!(val.get("errors").is_some());
 }
+
+fn make_temp_dir(tag: &str) -> std::path::PathBuf {
+    let dir = std::env::temp_dir().join(format!(
+        "neoscope-test-{tag}-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    std::fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+fn make_plugin_source(root: &std::path::Path, manifest: &str) -> std::path::PathBuf {
+    let dir = root.join("src-plugin");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("plugin.json"), manifest).unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let exe = dir.join("demo");
+        std::fs::write(&exe, "#!/bin/sh\nexit 0\n").unwrap();
+        std::fs::set_permissions(&exe, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    dir
+}
+
+#[test]
+fn plugin_install_local_dir_and_unknown_source() {
+    let root = make_temp_dir("install");
+    let out_dir = root.join("installed");
+    let src = make_plugin_source(
+        &root,
+        r#"{"id":"test-demo","name":"Test Demo","version":"1.0.0","api":4,"enabled":true,"exec":"demo"}"#,
+    );
+    let out = Command::new(neoscope_bin())
+        .args([
+            "--json",
+            "plugin",
+            "install",
+            src.to_str().unwrap(),
+            "--yes",
+        ])
+        .env("NEO_SCOPE_USER_PLUGINS_DIR", &out_dir)
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "stderr={}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let val: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(val.get("id"), Some(&Value::String("test-demo".into())));
+    assert!(out_dir.join("test-demo/plugin.json").is_file());
+
+    let missing = Command::new(neoscope_bin())
+        .args(["plugin", "install", "/definitely/not/a/plugin", "--yes"])
+        .env("NEO_SCOPE_USER_PLUGINS_DIR", &out_dir)
+        .output()
+        .unwrap();
+    assert!(!missing.status.success());
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn plugin_install_rejects_invalid_manifest_and_unsafe_exec() {
+    let root = make_temp_dir("bad-install");
+    let out_dir = root.join("installed");
+
+    let bad_api = make_plugin_source(
+        &root.join("a"),
+        r#"{"id":"bad-api","name":"Bad","version":"1.0.0","api":3,"exec":"demo"}"#,
+    );
+    let out = Command::new(neoscope_bin())
+        .args(["plugin", "install", bad_api.to_str().unwrap(), "--yes"])
+        .env("NEO_SCOPE_USER_PLUGINS_DIR", &out_dir)
+        .output()
+        .unwrap();
+    assert!(!out.status.success());
+    assert!(!out_dir.join("bad-api").exists());
+
+    let unsafe_exec = make_plugin_source(
+        &root.join("b"),
+        r#"{"id":"bad-exec","name":"Bad","version":"1.0.0","api":4,"exec":"../demo"}"#,
+    );
+    let out = Command::new(neoscope_bin())
+        .args(["plugin", "install", unsafe_exec.to_str().unwrap(), "--yes"])
+        .env("NEO_SCOPE_USER_PLUGINS_DIR", &out_dir)
+        .output()
+        .unwrap();
+    assert!(!out.status.success());
+    assert!(!out_dir.join("bad-exec").exists());
+    let _ = std::fs::remove_dir_all(&root);
+}
