@@ -98,3 +98,10 @@ fn duplicate_prefixes_are_deterministic() {
     assert_eq!(m.plugin_indices, vec![0, 1]);
     assert_eq!(m.remainder, "x");
 }
+
+#[test]
+fn slash_without_command_is_not_command_mode() {
+    let plugins = vec![plugin("cmd", &["/cmd"]), plugin("window", &["/w"])];
+    let reg = registry(&plugins);
+    assert!(reg.match_command("/").is_none());
+}

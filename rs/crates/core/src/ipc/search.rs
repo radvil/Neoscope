@@ -87,6 +87,7 @@ fn prepare_search(state: &Mutex<DaemonState>, msg: &Value) -> SearchPrep {
     let timing_start = std::time::Instant::now();
     let query = msg.get("query").and_then(Value::as_str).unwrap_or("");
     let apps_only = msg.get("appsOnly").and_then(Value::as_bool) == Some(true);
+    let slash_only = query.trim() == "/";
     let mut st = lock_state(state);
     st.flush_if_expired();
     let command_match = st.runtime_registry.match_command(query);
@@ -96,7 +97,7 @@ fn prepare_search(state: &Mutex<DaemonState>, msg: &Value) -> SearchPrep {
         .and_then(Value::as_u64)
         .map(|v| v as usize)
         .unwrap_or(st.config.max_results as usize);
-    let results: Vec<Value> = if command_mode {
+    let results: Vec<Value> = if command_mode || slash_only {
         Vec::new()
     } else {
         apps::search_apps(&st.apps, query, limit)
@@ -116,7 +117,7 @@ fn prepare_search(state: &Mutex<DaemonState>, msg: &Value) -> SearchPrep {
             .collect()
     };
 
-    if query.trim().is_empty() {
+    if query.trim().is_empty() || slash_only {
         crate::timing::log_line(format!(
             "daemon search empty total={:.2}ms results={}",
             timing_start.elapsed().as_secs_f64() * 1000.0,

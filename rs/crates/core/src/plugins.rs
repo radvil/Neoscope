@@ -530,22 +530,6 @@ impl PluginRuntimeRegistry {
             return None;
         }
         let lower = q.to_lowercase();
-        if lower == "/" {
-            let plugin_indices: Vec<usize> = self
-                .entries
-                .iter()
-                .filter(|e| !e.prefixes.is_empty())
-                .map(|e| e.plugin_index)
-                .collect();
-            if plugin_indices.is_empty() {
-                return None;
-            }
-            return Some(CommandMatch {
-                prefix: "/".to_string(),
-                remainder: String::new(),
-                plugin_indices,
-            });
-        }
         let mut best: Option<(&String, usize, Vec<usize>)> = None;
         for (prefix, owners) in &self.prefix_index {
             if !prefix_matches(&lower, prefix) {
