@@ -65,25 +65,6 @@ fn prepare_plugin_exec(
     Ok((plugin.dir.clone(), exec, section, options))
 }
 
-fn command_prefix_matches(trimmed_lower: &str, prefixes: &[String]) -> bool {
-    if trimmed_lower == "/" {
-        return true;
-    }
-    prefixes.iter().any(|prefix| {
-        let lp = prefix.to_lowercase();
-        if lp.starts_with(trimmed_lower) {
-            return true;
-        }
-        if lp.ends_with(' ') {
-            trimmed_lower.starts_with(&lp)
-        } else {
-            trimmed_lower == lp
-                || (trimmed_lower.starts_with(&lp)
-                    && matches!(trimmed_lower.as_bytes().get(lp.len()), Some(b' ')))
-        }
-    })
-}
-
 struct PreparedSearch {
     apps_results: Vec<Value>,
     jobs: Vec<PluginSearchJob>,
@@ -103,11 +84,10 @@ fn prepare_search(state: &Mutex<DaemonState>, msg: &Value) -> SearchPrep {
     let timing_start = std::time::Instant::now();
     let query = msg.get("query").and_then(Value::as_str).unwrap_or("");
     let apps_only = msg.get("appsOnly").and_then(Value::as_bool) == Some(true);
-    let trimmed_lower = query.trim_start().to_lowercase();
-    let command_mode = trimmed_lower.starts_with('/');
-
     let mut st = lock_state(state);
     st.flush_if_expired();
+    let command_match = st.runtime_registry.match_command(query);
+    let command_mode = command_match.is_some();
     let limit = msg
         .get("limit")
         .and_then(Value::as_u64)
@@ -161,26 +141,16 @@ fn prepare_search(state: &Mutex<DaemonState>, msg: &Value) -> SearchPrep {
 
     let plugins_start = std::time::Instant::now();
     let app_count = results.len();
-    let plugin_order: Vec<usize> = if command_mode {
-        (0..st.plugins.len()).collect()
-    } else {
-        crate::plugins::order_for_normal_search(&st.plugins)
+    let plugin_order: Vec<usize> = match &command_match {
+        Some(cm) => cm.plugin_indices.clone(),
+        None => crate::plugins::order_for_normal_search(&st.plugins),
     };
 
     let mut jobs: Vec<PluginSearchJob> = Vec::new();
     for idx in plugin_order {
         let (plugin_id, plugin_dir, exec, section, options, prefixes) = {
             let plugin = &st.plugins[idx];
-            let section_for_prefixes = st.config.plugins.get(&plugin.manifest.id);
-            let prefixes = crate::plugins::effective_command_prefixes(
-                &plugin.manifest.command_prefixes,
-                section_for_prefixes,
-            );
-            if command_mode
-                && (prefixes.is_empty() || !command_prefix_matches(&trimmed_lower, &prefixes))
-            {
-                continue;
-            }
+            let prefixes = st.runtime_registry.prefixes_for(idx).to_vec();
             if plugin.manifest.show_when == "no_results" && app_count > 0 {
                 continue;
             }

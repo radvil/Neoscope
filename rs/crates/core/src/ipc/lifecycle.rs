@@ -31,6 +31,7 @@ pub(super) fn handle_reload_unlocked(state: &Mutex<DaemonState>) -> (Value, bool
     st.config = config;
     st.apps = apps;
     st.plugins = plugins;
+    st.runtime_registry = plugins::PluginRuntimeRegistry::resolve(&st.plugins, &st.config);
     let resp = json!({
         "ok": true,
         "reloaded": true,

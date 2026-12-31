@@ -433,6 +433,153 @@ fn warn_option_once(plugin_id: &str, key: &str, reason: &str) {
     }
 }
 
+/// Resolved plugin prefix information for command routing.
+#[derive(Debug, Clone, Default)]
+pub struct PluginRuntimeRegistry {
+    entries: Vec<ResolvedPlugin>,
+    prefix_index: BTreeMap<String, Vec<usize>>,
+}
+
+/// One plugin with its resolved command prefixes and normal-search order.
+#[derive(Debug, Clone)]
+pub struct ResolvedPlugin {
+    /// Index into the daemon's `plugins` vector.
+    pub plugin_index: usize,
+    /// Plugin id.
+    pub id: String,
+    /// Normalized command prefixes (trimmed, lowercase).
+    pub prefixes: Vec<String>,
+}
+
+/// Resolved command-mode match for a query.
+#[derive(Debug, Clone)]
+pub struct CommandMatch {
+    /// Matched prefix (empty or "/" for legacy slash-all).
+    pub prefix: String,
+    /// Search text after the prefix.
+    pub remainder: String,
+    /// Plugin indices to query, in deterministic order.
+    pub plugin_indices: Vec<usize>,
+}
+
+impl PluginRuntimeRegistry {
+    /// Resolve all config/plugin prefixes once for runtime routing.
+    pub fn resolve(plugins: &[DiscoveredPlugin], cfg: &Config) -> Self {
+        let order = order_for_normal_search(plugins);
+        let mut entries = Vec::new();
+        let mut prefix_index: BTreeMap<String, Vec<usize>> = BTreeMap::new();
+        for plugin_index in order {
+            let plugin = &plugins[plugin_index];
+            let section = cfg.plugins.get(&plugin.manifest.id);
+            let raw_prefixes =
+                effective_command_prefixes(&plugin.manifest.command_prefixes, section);
+            let mut prefixes: Vec<String> = Vec::new();
+            for raw in raw_prefixes {
+                let normalized = raw.trim().to_lowercase();
+                if normalized.is_empty() || prefixes.contains(&normalized) {
+                    continue;
+                }
+                prefixes.push(normalized.clone());
+            }
+            let entry_idx = entries.len();
+            for prefix in &prefixes {
+                prefix_index
+                    .entry(prefix.clone())
+                    .or_default()
+                    .push(entry_idx);
+            }
+            entries.push(ResolvedPlugin {
+                plugin_index,
+                id: plugin.manifest.id.clone(),
+                prefixes,
+            });
+        }
+        for (prefix, owners) in &prefix_index {
+            if owners.len() > 1 {
+                let ids: Vec<&str> = owners.iter().map(|&i| entries[i].id.as_str()).collect();
+                eprintln!(
+                    "warning: command prefix '{prefix}' is claimed by multiple plugins: {}",
+                    ids.join(", ")
+                );
+            }
+        }
+        Self {
+            entries,
+            prefix_index,
+        }
+    }
+
+    /// Normalized prefixes for a plugin index.
+    pub fn prefixes_for(&self, plugin_index: usize) -> &[String] {
+        self.entries
+            .iter()
+            .find(|e| e.plugin_index == plugin_index)
+            .map(|e| e.prefixes.as_slice())
+            .unwrap_or(&[])
+    }
+
+    /// Resolve a query against the configured plugin prefixes.
+    pub fn match_command(&self, query: &str) -> Option<CommandMatch> {
+        let q = query.trim_start();
+        if q.is_empty() {
+            return None;
+        }
+        let lower = q.to_lowercase();
+        if lower == "/" {
+            let plugin_indices: Vec<usize> = self
+                .entries
+                .iter()
+                .filter(|e| !e.prefixes.is_empty())
+                .map(|e| e.plugin_index)
+                .collect();
+            if plugin_indices.is_empty() {
+                return None;
+            }
+            return Some(CommandMatch {
+                prefix: "/".to_string(),
+                remainder: String::new(),
+                plugin_indices,
+            });
+        }
+        let mut best: Option<(&String, usize, Vec<usize>)> = None;
+        for (prefix, owners) in &self.prefix_index {
+            if !prefix_matches(&lower, prefix) {
+                continue;
+            }
+            let better = match &best {
+                Some((best_prefix, _, _)) => prefix.len() > best_prefix.len(),
+                None => true,
+            };
+            if better {
+                let plugin_indices: Vec<usize> = owners
+                    .iter()
+                    .map(|&entry_idx| self.entries[entry_idx].plugin_index)
+                    .collect();
+                best = Some((prefix, prefix.len(), plugin_indices));
+            }
+        }
+        let (prefix, len, plugin_indices) = best?;
+        let remainder = q.get(len..).unwrap_or("").trim_start().to_string();
+        Some(CommandMatch {
+            prefix: prefix.clone(),
+            remainder,
+            plugin_indices,
+        })
+    }
+}
+
+fn prefix_matches(lower_query: &str, prefix: &str) -> bool {
+    if prefix.ends_with(':') {
+        return lower_query.starts_with(prefix);
+    }
+    lower_query == prefix
+        || (lower_query.starts_with(prefix)
+            && lower_query
+                .as_bytes()
+                .get(prefix.len())
+                .is_some_and(u8::is_ascii_whitespace))
+}
+
 /// Effective command prefixes for a plugin: manifest `commandPrefixes`,
 /// optionally overridden by `config.plugins.<id>.commandPrefixes`.
 pub fn effective_command_prefixes(
@@ -531,5 +678,70 @@ mod tests {
     fn effective_plugin_options_handles_missing_and_unknown_keys() {
         let eff = effective_plugin_options("custom", None, Some(&json!({"foo": "bar"})));
         assert_eq!(eff, json!({"foo": "bar"}));
+    }
+}
+
+#[cfg(test)]
+mod registry_tests {
+    use super::*;
+    use serde_json::json;
+
+    fn plugin(id: &str, prefixes: &[&str]) -> DiscoveredPlugin {
+        DiscoveredPlugin {
+            manifest: PluginManifest {
+                id: id.to_string(),
+                name: id.to_string(),
+                version: "1.0.0".to_string(),
+                enabled: true,
+                description: String::new(),
+                icon: String::new(),
+                search_bar_icon: String::new(),
+                show_when: "always".to_string(),
+                exec: None,
+                command_prefixes: prefixes.iter().map(|p| p.to_string()).collect(),
+                after: None,
+                raw: serde_json::Map::new(),
+            },
+            dir: PathBuf::from("/tmp").join(id),
+            source: PluginSource::Bundled,
+        }
+    }
+
+    #[test]
+    fn longest_prefix_wins_for_colon() {
+        let plugins = vec![
+            plugin("alpha", &[":", "/emo"]),
+            plugin("beta", &["/w", ":w"]),
+            plugin("gamma", &[]),
+        ];
+        let reg = PluginRuntimeRegistry::resolve(&plugins, &Config::default());
+        let cm = reg.match_command(":w ").expect("window prefix");
+        assert_eq!(cm.prefix, ":w");
+        assert_eq!(cm.plugin_indices, vec![1]);
+        assert_eq!(cm.remainder, "");
+        let cm = reg.match_command(":rocket:").expect("emoji colon");
+        assert_eq!(cm.prefix, ":");
+        assert_eq!(cm.plugin_indices, vec![0]);
+        assert_eq!(cm.remainder, "rocket:");
+        assert!(reg.match_command("hello").is_none());
+    }
+
+    #[test]
+    fn config_overrides_prefixes() {
+        let plugins = vec![plugin("beta", &["/w"])];
+        let mut cfg = Config::default();
+        cfg.plugins.insert(
+            "beta".to_string(),
+            json!({"enabled": true, "commandPrefixes": [":win "]})
+                .as_object()
+                .unwrap()
+                .clone()
+                .into(),
+        );
+        let reg = PluginRuntimeRegistry::resolve(&plugins, &cfg);
+        let cm = reg.match_command(":win foo").expect("override prefix");
+        assert_eq!(cm.prefix, ":win");
+        assert_eq!(cm.remainder, "foo");
+        assert!(reg.match_command("/w foo").is_none());
     }
 }

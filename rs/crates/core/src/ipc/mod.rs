@@ -290,6 +290,8 @@ pub struct DaemonState {
     pub config: Config,
     /// Discovered plugins.
     pub plugins: Vec<DiscoveredPlugin>,
+    /// Resolved plugin prefix registry (built at boot/reload).
+    pub runtime_registry: plugins::PluginRuntimeRegistry,
     /// Persistent (reused) plugin sessions, keyed by plugin id.
     pub plugin_sessions: HashMap<String, PluginSession>,
     /// Incremented on `reload` so in-flight searches don't re-insert stale processes.
@@ -566,13 +568,14 @@ pub fn serve(socket: &Path) -> Result<(), String> {
     eprintln!("neoscope-rs daemon listening on {}", socket.display());
     let config = Config::load();
     let discovered = plugins::discover_plugins(&config);
-    let st = DaemonState {
+    let mut st = DaemonState {
         buffer_path: crate::paths::buffer_path(),
         apps: apps::load_desktop_apps(),
         config,
         plugins: discovered,
         ..Default::default()
     };
+    st.runtime_registry = plugins::PluginRuntimeRegistry::resolve(&st.plugins, &st.config);
     let hub = Arc::new(DaemonHub {
         state: Mutex::new(st),
         state_cv: Condvar::new(),

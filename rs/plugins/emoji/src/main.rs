@@ -129,7 +129,7 @@ fn slug(name: &str) -> String {
 
 fn extract(query: &str, prefixes: &[String]) -> Option<String> {
     if let Some(rest) = neoscope_plugin_sdk::extract_prefix(query, prefixes) {
-        return Some(rest);
+        return Some(rest.trim_end_matches(':').trim().to_string());
     }
     let q = query.trim();
     let lowered = q.to_lowercase();
