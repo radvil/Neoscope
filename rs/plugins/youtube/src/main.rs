@@ -29,7 +29,18 @@ fn handle(req: &Request, state: &mut State) -> Response {
                 .get("query")
                 .and_then(Value::as_str)
                 .unwrap_or("");
-            Response::ok(req.id, json!({"items": search(query)}))
+            let prefixes: Vec<String> = req
+                .params
+                .get("prefixes")
+                .and_then(Value::as_array)
+                .map(|arr| {
+                    arr.iter()
+                        .filter_map(Value::as_str)
+                        .map(ToOwned::to_owned)
+                        .collect()
+                })
+                .unwrap_or_default();
+            Response::ok(req.id, json!({"items": search(query, &prefixes)}))
         }
         "activate" => {
             let payload = req.params.get("payload").cloned().unwrap_or(Value::Null);
@@ -70,21 +81,8 @@ fn handle(req: &Request, state: &mut State) -> Response {
     }
 }
 
-const PREFIXES: &[&str] = &["/yt ", "/youtube "];
-
-fn strip_prefix(query: &str) -> Option<String> {
-    let q = query.trim();
-    let lowered = q.to_lowercase();
-    for prefix in PREFIXES {
-        if lowered.starts_with(prefix) {
-            return Some(q[prefix.len()..].trim().to_string());
-        }
-    }
-    None
-}
-
-fn search(query: &str) -> Vec<Value> {
-    let Some(rest) = strip_prefix(query) else {
+fn search(query: &str, prefixes: &[String]) -> Vec<Value> {
+    let Some(rest) = neoscope_plugin_sdk::extract_prefix(query, prefixes) else {
         return vec![];
     };
     if rest.is_empty() {

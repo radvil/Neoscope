@@ -14,17 +14,26 @@ struct Entry {
 }
 
 struct State {
+    prefixes: Vec<String>,
     index: Vec<Entry>,
 }
 
 fn main() {
     let mut state = State {
+        prefixes: Vec::new(),
         index: build_index(),
     };
     run_plugin(|req| handle(req, &mut state));
 }
 
 fn handle(req: &Request, state: &mut State) -> Response {
+    if let Some(arr) = req.params.get("prefixes").and_then(Value::as_array) {
+        state.prefixes = arr
+            .iter()
+            .filter_map(Value::as_str)
+            .map(ToOwned::to_owned)
+            .collect();
+    }
     match req.method.as_str() {
         "init" => Response::ok(req.id, json!({"ready": true, "count": state.index.len()})),
         "search" => {
@@ -33,7 +42,10 @@ fn handle(req: &Request, state: &mut State) -> Response {
                 .get("query")
                 .and_then(Value::as_str)
                 .unwrap_or("");
-            Response::ok(req.id, json!({"items": search(query, &state.index)}))
+            Response::ok(
+                req.id,
+                json!({"items": search(query, &state.index, &state.prefixes)}),
+            )
         }
         "activate" => {
             let payload = req.params.get("payload").cloned().unwrap_or(Value::Null);
@@ -115,14 +127,12 @@ fn slug(name: &str) -> String {
     name.split_whitespace().collect::<Vec<_>>().join("-")
 }
 
-fn extract(query: &str) -> Option<String> {
+fn extract(query: &str, prefixes: &[String]) -> Option<String> {
+    if let Some(rest) = neoscope_plugin_sdk::extract_prefix(query, prefixes) {
+        return Some(rest);
+    }
     let q = query.trim();
     let lowered = q.to_lowercase();
-    for prefix in ["/emoji ", "/emo ", "emoji "] {
-        if lowered.starts_with(prefix) {
-            return Some(q[prefix.len()..].trim().to_string());
-        }
-    }
     if lowered.starts_with(':') {
         let rest = &q[1..];
         let rest = rest.trim_end_matches(':').trim();
@@ -149,8 +159,8 @@ fn score(entry: &Entry, phrase: &str, terms: &[&str]) -> Option<i32> {
     None
 }
 
-fn search(query: &str, index: &[Entry]) -> Vec<Value> {
-    let Some(rest) = extract(query) else {
+fn search(query: &str, index: &[Entry], prefixes: &[String]) -> Vec<Value> {
+    let Some(rest) = extract(query, prefixes) else {
         return vec![];
     };
     let phrase = rest

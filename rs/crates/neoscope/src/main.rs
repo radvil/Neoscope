@@ -517,10 +517,15 @@ fn run() -> Result<(), CliError> {
                 options.clone(),
                 neoscope_core::plugin_host::DEFAULT_TIMEOUT,
             )?;
+            let prefixes = neoscope_core::plugins::effective_command_prefixes(
+                &plugin.manifest.command_prefixes,
+                Some(&section),
+            );
             let result = proc.search(
                 query,
                 section,
                 options,
+                &prefixes,
                 neoscope_core::plugin_host::DEFAULT_TIMEOUT,
             )?;
             let _ = proc.shutdown(neoscope_core::plugin_host::DEFAULT_TIMEOUT);

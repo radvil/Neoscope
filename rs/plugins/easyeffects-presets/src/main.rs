@@ -21,6 +21,7 @@ struct ResolvedCmd {
 
 #[derive(Default)]
 struct State {
+    prefixes: Vec<String>,
     options: Value,
     resolved: Option<ResolvedCmd>,
     last_query: String,
@@ -53,6 +54,13 @@ fn main() {
 }
 
 fn handle(req: &Request, state: &mut State) -> Response {
+    if let Some(arr) = req.params.get("prefixes").and_then(Value::as_array) {
+        state.prefixes = arr
+            .iter()
+            .filter_map(Value::as_str)
+            .map(ToOwned::to_owned)
+            .collect();
+    }
     match req.method.as_str() {
         "init" => {
             let opts = req.params.get("options");
@@ -133,17 +141,12 @@ fn handle(req: &Request, state: &mut State) -> Response {
     }
 }
 
-fn extract(query: &str) -> Option<String> {
-    let q = query.trim();
-    if q.is_empty() {
+fn extract(query: &str, prefixes: &[String]) -> Option<String> {
+    if query.trim().is_empty() {
         return Some(String::new());
     }
-    let rest = q
-        .strip_prefix("/easyeffects")
-        .or_else(|| q.strip_prefix("/preset"))
-        .or_else(|| q.strip_prefix("/fx"))
-        .or_else(|| q.strip_prefix("/ee"))?;
-    Some(rest.trim_start_matches([':', ' ']).trim().to_string())
+    let rest = neoscope_plugin_sdk::extract_prefix(query, prefixes)?;
+    Some(rest.trim_start_matches(':').trim().to_string())
 }
 
 fn touch_mru(mru: &mut Vec<String>, id: &str) {
@@ -443,7 +446,7 @@ fn mru_enabled(options: &Value) -> bool {
 }
 
 fn search(query: &str, state: &mut State) -> Vec<Value> {
-    let Some(rest) = extract(query) else {
+    let Some(rest) = extract(query, &state.prefixes) else {
         return vec![];
     };
 

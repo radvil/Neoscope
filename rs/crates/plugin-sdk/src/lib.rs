@@ -158,6 +158,37 @@ fn default_params() -> Value {
     Value::Object(serde_json::Map::new())
 }
 
+/// Match `query` against a plugin's configured command prefixes and return
+/// the remaining search text.
+///
+/// A prefix matches when the query equals it (empty remainder) or starts with
+/// it followed by whitespace (remainder trimmed). Matching is
+/// case-insensitive. Plugins should use this instead of hardcoding prefixes.
+pub fn extract_prefix(query: &str, prefixes: &[String]) -> Option<String> {
+    let q = query.trim_start();
+    if q.is_empty() {
+        return None;
+    }
+    let lower = q.to_lowercase();
+    for raw in prefixes {
+        let prefix = raw.trim();
+        if prefix.is_empty() {
+            continue;
+        }
+        let lp = prefix.to_lowercase();
+        if lower == lp {
+            return Some(String::new());
+        }
+        if lower.starts_with(&lp) {
+            let rest = &q[prefix.len()..];
+            if rest.is_empty() || rest.chars().next().is_some_and(|c| c.is_whitespace()) {
+                return Some(rest.trim().to_string());
+            }
+        }
+    }
+    None
+}
+
 /// Encode a message as a single JSON line.
 pub fn encode_line<T: Serialize>(value: &T) -> Result<String, serde_json::Error> {
     let mut s = serde_json::to_string(value)?;
@@ -302,5 +333,20 @@ mod tests {
         );
         let decoded: ActivateReply = serde_json::from_value(val).unwrap();
         assert_eq!(decoded, reply);
+    }
+}
+
+#[cfg(test)]
+mod prefix_tests {
+    use super::extract_prefix;
+
+    #[test]
+    fn matches_prefix_with_optional_space_and_case() {
+        let prefixes: Vec<String> = vec!["/emo".into(), ":w".into()];
+        assert_eq!(extract_prefix("/emo", &prefixes), Some(String::new()));
+        assert_eq!(extract_prefix("/EMO fire", &prefixes), Some("fire".into()));
+        assert_eq!(extract_prefix(":w foo", &prefixes), Some("foo".into()));
+        assert_eq!(extract_prefix(":wave", &prefixes), None);
+        assert_eq!(extract_prefix("/emoji fire", &prefixes), None);
     }
 }

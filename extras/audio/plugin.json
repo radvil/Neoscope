@@ -11,7 +11,9 @@
   "exec": "audio",
   "commandPrefixes": [
     "/sink",
-    "/audio"
+    "/audio",
+    "sink",
+    "audio"
   ],
   "keybindings": {
     "mute": "Ctrl+D"

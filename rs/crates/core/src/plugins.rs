@@ -433,6 +433,30 @@ fn warn_option_once(plugin_id: &str, key: &str, reason: &str) {
     }
 }
 
+/// Effective command prefixes for a plugin: manifest `commandPrefixes`,
+/// optionally overridden by `config.plugins.<id>.commandPrefixes`.
+pub fn effective_command_prefixes(
+    manifest_prefixes: &[String],
+    user_section: Option<&Value>,
+) -> Vec<String> {
+    if let Some(arr) = user_section
+        .and_then(|s| s.get("commandPrefixes"))
+        .and_then(Value::as_array)
+    {
+        let overridden: Vec<String> = arr
+            .iter()
+            .filter_map(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(ToOwned::to_owned)
+            .collect();
+        if !overridden.is_empty() {
+            return overridden;
+        }
+    }
+    manifest_prefixes.to_vec()
+}
+
 /// Build the single effective `options` object for a plugin by shallow-merging
 /// `config.plugins.<id>` (`user_section`) over `manifest.options`.
 ///

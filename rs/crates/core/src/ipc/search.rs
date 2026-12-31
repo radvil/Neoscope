@@ -19,6 +19,7 @@ struct PluginSearchJob {
     exec: String,
     section: Value,
     options: Value,
+    prefixes: Vec<String>,
     gate: Arc<PluginGate>,
     search_token: u64,
 }
@@ -168,11 +169,15 @@ fn prepare_search(state: &Mutex<DaemonState>, msg: &Value) -> SearchPrep {
 
     let mut jobs: Vec<PluginSearchJob> = Vec::new();
     for idx in plugin_order {
-        let (plugin_id, plugin_dir, exec, section, options) = {
+        let (plugin_id, plugin_dir, exec, section, options, prefixes) = {
             let plugin = &st.plugins[idx];
+            let section_for_prefixes = st.config.plugins.get(&plugin.manifest.id);
+            let prefixes = crate::plugins::effective_command_prefixes(
+                &plugin.manifest.command_prefixes,
+                section_for_prefixes,
+            );
             if command_mode
-                && (plugin.manifest.command_prefixes.is_empty()
-                    || !command_prefix_matches(&trimmed_lower, &plugin.manifest.command_prefixes))
+                && (prefixes.is_empty() || !command_prefix_matches(&trimmed_lower, &prefixes))
             {
                 continue;
             }
@@ -199,6 +204,7 @@ fn prepare_search(state: &Mutex<DaemonState>, msg: &Value) -> SearchPrep {
                 exec,
                 section,
                 options,
+                prefixes,
             )
         };
 
@@ -220,6 +226,7 @@ fn prepare_search(state: &Mutex<DaemonState>, msg: &Value) -> SearchPrep {
             exec,
             section,
             options,
+            prefixes,
             gate,
             search_token,
         });
@@ -306,6 +313,7 @@ fn execute_plugin_search(
                         query_ref,
                         job.section,
                         job.options,
+                        &job.prefixes,
                         plugin_host::DEFAULT_TIMEOUT,
                     );
                     PluginSearchOutcome::Searched(proc, result)

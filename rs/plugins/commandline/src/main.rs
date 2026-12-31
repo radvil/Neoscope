@@ -211,6 +211,7 @@ fn read_stderr(stderr: Option<std::process::ChildStderr>) -> String {
 struct State {
     plugin_dir: Option<std::path::PathBuf>,
     commands: Vec<CmdDef>,
+    prefixes: Vec<String>,
     auto_colorscheme: bool,
 }
 
@@ -219,6 +220,7 @@ impl Default for State {
         Self {
             plugin_dir: None,
             commands: default_commands(),
+            prefixes: Vec::new(),
             auto_colorscheme: read_auto_colorscheme(),
         }
     }
@@ -393,6 +395,13 @@ fn main() {
 }
 
 fn handle(req: &Request, state: &mut State, runner: &dyn CommandRunner) -> Response {
+    if let Some(arr) = req.params.get("prefixes").and_then(Value::as_array) {
+        state.prefixes = arr
+            .iter()
+            .filter_map(Value::as_str)
+            .map(ToOwned::to_owned)
+            .collect();
+    }
     match req.method.as_str() {
         "init" => {
             if let Some(dir) = req
@@ -415,7 +424,10 @@ fn handle(req: &Request, state: &mut State, runner: &dyn CommandRunner) -> Respo
                 .get("query")
                 .and_then(Value::as_str)
                 .unwrap_or("");
-            Response::ok(req.id, json!({"items": search(query, &state.commands)}))
+            Response::ok(
+                req.id,
+                json!({"items": search(query, &state.commands, &state.prefixes)}),
+            )
         }
         "activate" => {
             let payload = req.params.get("payload").cloned().unwrap_or(Value::Null);
@@ -434,21 +446,12 @@ fn handle(req: &Request, state: &mut State, runner: &dyn CommandRunner) -> Respo
     }
 }
 
-fn trigger_filter(query: &str) -> Option<String> {
-    let q = query.trim();
-    let lowered = q.to_lowercase();
-    if lowered == "/cmd" {
-        return Some(String::new());
-    }
-    let prefix = "/cmd ";
-    if lowered.starts_with(prefix) {
-        return Some(q[prefix.len()..].trim().to_lowercase());
-    }
-    None
+fn trigger_filter(query: &str, prefixes: &[String]) -> Option<String> {
+    neoscope_plugin_sdk::extract_prefix(query, prefixes).map(|s| s.to_lowercase())
 }
 
-fn search(query: &str, commands: &[CmdDef]) -> Vec<Value> {
-    let Some(needle) = trigger_filter(query) else {
+fn search(query: &str, commands: &[CmdDef], prefixes: &[String]) -> Vec<Value> {
+    let Some(needle) = trigger_filter(query, prefixes) else {
         return vec![];
     };
 
@@ -581,15 +584,15 @@ mod tests {
     #[test]
     fn search_ignores_queries_without_cmd_prefix() {
         let cmds = default_commands();
-        assert!(search("", &cmds).is_empty());
-        assert!(search("reboot", &cmds).is_empty());
-        assert!(search("/other", &cmds).is_empty());
+        assert!(search("", &cmds, &["/cmd".to_string()]).is_empty());
+        assert!(search("reboot", &cmds, &["/cmd".to_string()]).is_empty());
+        assert!(search("/other", &cmds, &["/cmd".to_string()]).is_empty());
     }
 
     #[test]
     fn search_lists_commands_with_cmd_prefix_as_plugin_rows() {
         let cmds = default_commands();
-        let items = search("/cmd", &cmds);
+        let items = search("/cmd", &cmds, &["/cmd".to_string()]);
         let ids: Vec<&str> = items
             .iter()
             .filter_map(|item| item.get("payload")?.get("id")?.as_str())
@@ -612,14 +615,14 @@ mod tests {
     #[test]
     fn search_filters_commands_by_query() {
         let cmds = default_commands();
-        let cache_items = search("/cmd cache", &cmds);
+        let cache_items = search("/cmd cache", &cmds, &["/cmd".to_string()]);
         let cache_ids: Vec<&str> = cache_items
             .iter()
             .filter_map(|item| item.get("payload")?.get("id")?.as_str())
             .collect();
         assert_eq!(cache_ids, vec!["clear-cache"]);
 
-        let dark_items = search("/cmd dark", &cmds);
+        let dark_items = search("/cmd dark", &cmds, &["/cmd".to_string()]);
         let dark_ids: Vec<&str> = dark_items
             .iter()
             .filter_map(|item| item.get("payload")?.get("id")?.as_str())
@@ -658,7 +661,7 @@ mod tests {
         let resp = handle(&req, &mut state, &runner);
         assert_eq!(resp.result, Some(json!({"ready": true})));
 
-        let items = search("/cmd", &state.commands);
+        let items = search("/cmd", &state.commands, &["/cmd".to_string()]);
         let ids: Vec<&str> = items
             .iter()
             .filter_map(|item| item.get("payload")?.get("id")?.as_str())
