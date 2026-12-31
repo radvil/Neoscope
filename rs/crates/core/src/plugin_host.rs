@@ -217,6 +217,7 @@ impl PluginProcess {
     }
 
     /// Send `search` and return the result value.
+    #[allow(clippy::too_many_arguments)]
     pub fn search(
         &mut self,
         query: &str,
