@@ -490,6 +490,8 @@ for line in sys.stdin:
                 json!({}),
                 json!({}),
                 &[],
+                None,
+                None,
                 Duration::from_millis(300),
             )
             .unwrap_err();
