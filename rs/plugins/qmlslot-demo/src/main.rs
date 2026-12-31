@@ -14,7 +14,18 @@ fn handle(req: &Request) -> Response {
                 .get("query")
                 .and_then(Value::as_str)
                 .unwrap_or("");
-            Response::ok(req.id, json!({"items": search(query)}))
+            let prefixes: Vec<String> = req
+                .params
+                .get("prefixes")
+                .and_then(Value::as_array)
+                .map(|arr| {
+                    arr.iter()
+                        .filter_map(Value::as_str)
+                        .map(ToOwned::to_owned)
+                        .collect()
+                })
+                .unwrap_or_default();
+            Response::ok(req.id, json!({"items": search(query, &prefixes)}))
         }
         "activate" => Response::ok(req.id, json!({"ok": true})),
         "shutdown" => Response::ok(req.id, json!({"ok": true})),
@@ -26,16 +37,11 @@ fn handle(req: &Request) -> Response {
     }
 }
 
-fn search(query: &str) -> Vec<Value> {
-    let q = query.trim();
-    let lowered = q.to_lowercase();
-    let rest = if lowered == "/slotdemo" {
-        ""
-    } else if lowered.starts_with("/slotdemo ") {
-        q["/slotdemo".len() + 1..].trim()
-    } else {
+fn search(query: &str, prefixes: &[String]) -> Vec<Value> {
+    let Some(rest) = neoscope_plugin_sdk::extract_prefix(query, prefixes) else {
         return vec![];
     };
+    let rest = rest.as_str();
     let text = if rest.is_empty() {
         "hello from qml slot".to_string()
     } else {

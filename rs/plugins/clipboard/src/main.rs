@@ -13,6 +13,7 @@ struct Entry {
 
 #[derive(Default)]
 struct State {
+    prefixes: Vec<String>,
     options: Value,
     cache_at: Option<Instant>,
     cache: Vec<Entry>,
@@ -24,6 +25,13 @@ fn main() {
 }
 
 fn handle(req: &Request, state: &mut State) -> Response {
+    if let Some(arr) = req.params.get("prefixes").and_then(Value::as_array) {
+        state.prefixes = arr
+            .iter()
+            .filter_map(Value::as_str)
+            .map(ToOwned::to_owned)
+            .collect();
+    }
     match req.method.as_str() {
         "init" => {
             if let Some(opts) = req.params.get("options") {
@@ -83,24 +91,12 @@ fn handle(req: &Request, state: &mut State) -> Response {
     }
 }
 
-fn extract(query: &str) -> Option<String> {
-    let q = query.trim();
-    let lowered = q.to_lowercase();
-    // Slash-command convention (DF-1): /clip, /cp (and args).
-    if lowered == "/clip" || lowered == "/cp" {
-        return Some(String::new());
-    }
-    if lowered.starts_with("/clip ") {
-        return Some(q["/clip".len()..].trim_start().trim().to_string());
-    }
-    if lowered.starts_with("/cp ") {
-        return Some(q["/cp".len()..].trim_start().trim().to_string());
-    }
-    None
+fn extract(query: &str, prefixes: &[String]) -> Option<String> {
+    neoscope_plugin_sdk::extract_prefix(query, prefixes)
 }
 
 fn search(query: &str, state: &mut State) -> Vec<Value> {
-    let Some(rest) = extract(query) else {
+    let Some(rest) = extract(query, &state.prefixes) else {
         return vec![];
     };
     let limit = state

@@ -7,6 +7,7 @@ use serde_json::{json, Value};
 
 #[derive(Default)]
 struct State {
+    prefixes: Vec<String>,
     options: Value,
     busctl_checked: bool,
     busctl_available: bool,
@@ -26,6 +27,13 @@ fn main() {
 }
 
 fn handle(req: &Request, state: &mut State) -> Response {
+    if let Some(arr) = req.params.get("prefixes").and_then(Value::as_array) {
+        state.prefixes = arr
+            .iter()
+            .filter_map(Value::as_str)
+            .map(ToOwned::to_owned)
+            .collect();
+    }
     match req.method.as_str() {
         "init" => {
             if let Some(opts) = req.params.get("options") {
@@ -86,22 +94,12 @@ fn handle(req: &Request, state: &mut State) -> Response {
     }
 }
 
-fn extract(query: &str) -> Option<String> {
-    let q = query.trim();
-    let lowered = q.to_lowercase();
-    if matches!(lowered.as_str(), "/w" | "/win" | "/window") {
-        return Some(String::new());
-    }
-    for prefix in ["/w ", "/win ", "/window "] {
-        if lowered.starts_with(prefix) {
-            return Some(q[prefix.len()..].trim().to_string());
-        }
-    }
-    None
+fn extract(query: &str, prefixes: &[String]) -> Option<String> {
+    neoscope_plugin_sdk::extract_prefix(query, prefixes)
 }
 
 fn search(query: &str, state: &mut State) -> Vec<Value> {
-    let Some(rest) = extract(query) else {
+    let Some(rest) = extract(query, &state.prefixes) else {
         return vec![];
     };
     let limit = state

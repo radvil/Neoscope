@@ -9,7 +9,12 @@
   "searchBarIcon": "window.svg",
   "showWhen": "always",
   "exec": "window",
-  "commandPrefixes": ["/w", ":w "],
+  "commandPrefixes": [
+    "/w",
+    "/win",
+    "/window",
+    ":w"
+  ],
   "options": {
     "limit": 8,
     "mru": true
