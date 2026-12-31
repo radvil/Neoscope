@@ -82,7 +82,7 @@ fn search(query: &str) -> Vec<Value> {
         "provider": "calculator",
         "title": format!("= {formatted}"),
         "subtitle": format!("{expr} · Enter: copy result · Alt+Enter: copy expression + result"),
-        "icon": "calculator.svg",
+        "icon": "accessories-calculator",
         "searchBarIcon": "",
         "uiSlot": "",
         "payload": {"expression": expr, "value": formatted},

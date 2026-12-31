@@ -23,7 +23,16 @@
         "description": "Restart the system",
         "icon": "system-reboot",
         "dangerous": false,
-        "argv": ["busctl", "--user", "call", "org.kde.LogoutPrompt", "/LogoutPrompt", "org.kde.LogoutPrompt", "promptReboot"]
+        "argv": [
+          "busctl",
+          "--user",
+          "call",
+          "org.kde.LogoutPrompt",
+          "/LogoutPrompt",
+          "org.kde.LogoutPrompt",
+          "promptReboot"
+        ],
+        "badge": "WARN"
       },
       {
         "id": "poweroff",
@@ -31,7 +40,16 @@
         "description": "Shut down the system",
         "icon": "system-shutdown",
         "dangerous": false,
-        "argv": ["busctl", "--user", "call", "org.kde.LogoutPrompt", "/LogoutPrompt", "org.kde.LogoutPrompt", "promptShutDown"]
+        "argv": [
+          "busctl",
+          "--user",
+          "call",
+          "org.kde.LogoutPrompt",
+          "/LogoutPrompt",
+          "org.kde.LogoutPrompt",
+          "promptShutDown"
+        ],
+        "badge": "WARN"
       },
       {
         "id": "lockscreen",
@@ -39,7 +57,11 @@
         "description": "Lock the current session",
         "icon": "system-lock-screen",
         "dangerous": true,
-        "argv": ["loginctl", "lock-session"]
+        "argv": [
+          "loginctl",
+          "lock-session"
+        ],
+        "badge": "WARN"
       },
       {
         "id": "clear-cache",
@@ -48,7 +70,9 @@
         "icon": "edit-clear-history",
         "dangerous": false,
         "effects": [
-          {"type": "clear_cache"}
+          {
+            "type": "clear_cache"
+          }
         ]
       },
       {
@@ -67,7 +91,10 @@
           "--yes"
         ],
         "effects": [
-          {"type": "set_theme", "name": "lovi-sophia"}
+          {
+            "type": "set_theme",
+            "name": "lovi-sophia"
+          }
         ]
       }
     ]
