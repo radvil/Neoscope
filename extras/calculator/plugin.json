@@ -5,8 +5,8 @@
   "api": 4,
   "enabled": true,
   "description": "Inline calculator. Shows when the query is an arithmetic expression or prefixed with = or calc.",
-  "icon": "calculator.svg",
-  "searchBarIcon": "calculator.svg",
+  "icon": "accessories-calculator",
+  "searchBarIcon": "accessories-calculator",
   "showWhen": "always",
   "exec": "calculator"
 }
