@@ -104,3 +104,17 @@ Core computes a single effective `options` object for every plugin before
 
 Plugins should read `params.options` for runtime behavior. `params.config` is
 still sent alongside `params.options` for backward compatibility.
+
+## Plugin Prefix Standard
+
+Plugin manifests declare command prefixes via `commandPrefixes` in `plugin.json`.
+These are resolved once by core at boot/reload and passed to plugins on each
+`search` request (`prefixes`).
+
+- Prefixes are matched case-insensitively, longest-match-first.
+- `prefixes` from core are the single source of truth; plugins must not hardcode
+  prefix arrays.
+- Reserved core namespace prefixes (do not declare these exactly): `/` and `:`.
+  Use named prefixes such as `/emo`, `emoji`, `:emo`, `/w`.
+- Duplicate prefixes across plugins should be avoided; core reports conflicts.
+- Plugins may be overridden via `config.plugins.<id>.commandPrefixes`.

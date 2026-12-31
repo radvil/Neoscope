@@ -11,9 +11,7 @@
   "exec": "tmux",
   "commandPrefixes": [
     "/tmux",
-    "/mx",
-    "tmux",
-    "mx"
+    "/mx"
   ],
   "keybindings": {
     "delete": "Ctrl+D"

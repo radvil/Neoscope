@@ -509,6 +509,11 @@ impl PluginRuntimeRegistry {
         }
     }
 
+    /// Resolved plugins in effective normal-search order.
+    pub fn resolved(&self) -> &[ResolvedPlugin] {
+        &self.entries
+    }
+
     /// Normalized prefixes for a plugin index.
     pub fn prefixes_for(&self, plugin_index: usize) -> &[String] {
         self.entries

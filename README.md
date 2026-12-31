@@ -142,6 +142,20 @@ cp -r /path/to/plugin-folder ~/.config/neoscope/plugins/
 
 Each plugin folder should contain `plugin.json` (and the executable named by `exec` for executable plugins). See `extras/<plugin>/README.md`.
 
+### Plugin prefix standard
+
+Plugin `commandPrefixes` must be unambiguous and owned by the plugin. The following single-character prefixes are reserved by core syntax and MUST NOT be declared by plugins:
+
+- `/` — slash-command namespace/root
+- `:` — colon/shortcode namespace/root
+
+Rules for plugin authors:
+
+- Use a named prefix such as `/emo`, `/emoji`, `emoji`, `/w`, or `:emo`; never declare a bare reserved delimiter like `"/"` or `":"`.
+- Prefix matching is case-insensitive and longest-prefix-first. Avoid claiming prefixes owned by another plugin; duplicates emit a warning.
+- A plugin's prefix list lives in `plugin.json` `commandPrefixes` and may be overridden by `config.plugins.<id>.commandPrefixes`.
+- Plugin-specific syntax must be handled by the plugin using the resolved prefixes; core only routes by manifest/config data.
+
 > Future plan: `neoscope plugin install <url-or-path>` for easier plugin installs.
 
 ### Bundled extra plugins

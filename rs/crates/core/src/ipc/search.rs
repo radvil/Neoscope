@@ -20,6 +20,7 @@ struct PluginSearchJob {
     section: Value,
     options: Value,
     prefixes: Vec<String>,
+    is_no_results: bool,
     gate: Arc<PluginGate>,
     search_token: u64,
 }
@@ -148,10 +149,11 @@ fn prepare_search(state: &Mutex<DaemonState>, msg: &Value) -> SearchPrep {
 
     let mut jobs: Vec<PluginSearchJob> = Vec::new();
     for idx in plugin_order {
-        let (plugin_id, plugin_dir, exec, section, options, prefixes) = {
+        let (plugin_id, plugin_dir, exec, section, options, prefixes, is_no_results) = {
             let plugin = &st.plugins[idx];
             let prefixes = st.runtime_registry.prefixes_for(idx).to_vec();
-            if plugin.manifest.show_when == "no_results" && app_count > 0 {
+            let is_no_results = plugin.manifest.show_when == "no_results";
+            if is_no_results && app_count > 0 {
                 continue;
             }
             let Some(exec) = plugin.manifest.exec.clone() else {
@@ -175,6 +177,7 @@ fn prepare_search(state: &Mutex<DaemonState>, msg: &Value) -> SearchPrep {
                 section,
                 options,
                 prefixes,
+                is_no_results,
             )
         };
 
@@ -197,6 +200,7 @@ fn prepare_search(state: &Mutex<DaemonState>, msg: &Value) -> SearchPrep {
             section,
             options,
             prefixes,
+            is_no_results,
             gate,
             search_token,
         });
@@ -235,9 +239,9 @@ fn execute_plugin_search(
     } = plan;
     let mut results = apps_results;
 
-    let job_meta: Vec<(String, Arc<PluginGate>)> = jobs
+    let job_meta: Vec<(String, Arc<PluginGate>, bool)> = jobs
         .iter()
-        .map(|j| (j.plugin_id.clone(), j.gate.clone()))
+        .map(|j| (j.plugin_id.clone(), j.gate.clone(), j.is_no_results))
         .collect();
     let job_count = jobs.len();
     let mut received = vec![false; job_count];
@@ -296,7 +300,7 @@ fn execute_plugin_search(
         // Coordinator (this thread): handle each outcome as it finishes.
         while let Ok((idx, outcome)) = rx.recv() {
             received[idx] = true;
-            let (plugin_id, gate) = job_meta[idx].clone();
+            let (plugin_id, gate, is_no_results) = job_meta[idx].clone();
             let claimed = !matches!(outcome, PluginSearchOutcome::Superseded);
             let mut chunk_items: Option<Vec<Value>> = None;
             {
@@ -339,14 +343,16 @@ fn execute_plugin_search(
             if claimed {
                 gate.release();
             }
-            on_items(idx, &plugin_id, chunk_items.as_deref());
+            if !is_no_results {
+                on_items(idx, &plugin_id, chunk_items.as_deref());
+            }
         }
     });
 
     // Workers that panicked never sent an outcome: record and release.
     for idx in 0..job_count {
         if !received[idx] {
-            let (plugin_id, gate) = &job_meta[idx];
+            let (plugin_id, gate, _) = &job_meta[idx];
             eprintln!("warning: plugin {plugin_id} search failed: worker thread panicked");
             {
                 let mut st = lock_state(state);
@@ -366,8 +372,21 @@ fn execute_plugin_search(
         });
     }
 
-    for items in items_by_idx.into_iter().flatten() {
-        results.extend(items);
+    let mut deferred: Vec<(usize, String, Vec<Value>)> = Vec::new();
+    for (idx, items) in items_by_idx.into_iter().enumerate() {
+        let Some(items) = items else { continue };
+        let (plugin_id, _, is_no_results) = &job_meta[idx];
+        if *is_no_results {
+            deferred.push((idx, plugin_id.clone(), items));
+        } else {
+            results.extend(items);
+        }
+    }
+    if results.is_empty() && !deferred.is_empty() {
+        for (idx, plugin_id, items) in deferred {
+            on_items(idx, &plugin_id, Some(&items));
+            results.extend(items);
+        }
     }
     let (visible, version) = {
         let st = lock_state(state);

@@ -11,7 +11,6 @@
   "exec": "emoji",
   "commandPrefixes": [
     "/emoji",
-    "/emo",
-    ":"
+    "/emo"
   ]
 }

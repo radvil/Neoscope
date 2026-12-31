@@ -382,7 +382,7 @@ pub extern "C" fn neoscope_gui_command_mode_json(query: *const c_char) -> *mut c
             };
             if is_exact || is_arg_prefix {
                 let (stored_prefix, remainder) = if is_exact {
-                    let normalized = if is_delim_prefix {
+                    let normalized = if is_delim_prefix || prefix.ends_with(':') {
                         prefix.clone()
                     } else {
                         format!("{prefix} ")

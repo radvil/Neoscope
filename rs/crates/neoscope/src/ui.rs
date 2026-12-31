@@ -456,6 +456,11 @@ pub fn print_help() {
         "Remove installer-managed install (default: keep config/plugins)",
         styled,
     );
+    help_row(
+        "checkhealth",
+        "Diagnose config, plugins, prefixes, icons, and executables",
+        styled,
+    );
 
     help_section("Debug / manual", styled);
     help_row("--list-apps", "List launchable desktop apps", styled);

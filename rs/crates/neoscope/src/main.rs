@@ -9,10 +9,10 @@ use neoscope_core::palette::{
 };
 use serde_json::{json, Map, Value};
 use ui::{
-    badge_error, badge_success, bold, confirm_prompt, cyan, dim, new_list, new_table,
-    print_daemon_help, print_gui_help, print_help, print_info, print_plugin_help, print_success,
-    print_warn, stderr_styled, stdout_styled, term_width, truncate, write_stdout_line, CliError,
-    Loader, Stepper,
+    badge_error, badge_info, badge_success, badge_warn, bold, confirm_prompt, cyan, dim, new_list,
+    new_table, print_daemon_help, print_gui_help, print_help, print_info, print_plugin_help,
+    print_success, print_warn, stderr_styled, stdout_styled, term_width, truncate,
+    write_stdout_line, CliError, Loader, Stepper,
 };
 
 fn main() -> std::process::ExitCode {
@@ -61,12 +61,19 @@ fn run() -> Result<(), CliError> {
             print_help();
         }
 
+        [cmd] if cmd == "checkhealth" => {
+            run_checkhealth(json_out)?;
+        }
+
         // Daemon commands (`neoscope daemon <subcommand>`)
         [grp, sub] if grp == "daemon" && sub == "start" => {
             ipc::serve(&neoscope_core::paths::socket_path())?;
         }
         [grp, sub] if grp == "daemon" && sub == "status" => {
             print_daemon_status(json_out)?;
+        }
+        [grp, sub] if grp == "daemon" && sub == "check-config" => {
+            check_resolved_config(json_out)?;
         }
         [grp, sub] if grp == "daemon" && sub == "reload" => {
             let resp = send(&json!({"cmd":"reload_config"}))?;
@@ -1909,6 +1916,322 @@ fn take_flag(args: &mut Vec<String>, flag: &str) -> bool {
 
 fn send(req: &Value) -> Result<Value, String> {
     ipc::send_request(&neoscope_core::paths::socket_path(), req)
+}
+
+#[derive(Debug, Clone)]
+struct HealthFinding {
+    severity: &'static str,
+    plugin: String,
+    message: String,
+}
+
+fn looks_like_icon_asset(value: &str) -> bool {
+    value.contains('/')
+        || value.rsplit_once('.').is_some_and(|(_, ext)| {
+            matches!(
+                ext.to_ascii_lowercase().as_str(),
+                "svg" | "png" | "jpg" | "jpeg" | "xpm" | "ico"
+            )
+        })
+}
+
+fn check_manifest_icons(
+    plugin: &neoscope_core::plugins::DiscoveredPlugin,
+    field: &str,
+    value: &str,
+    findings: &mut Vec<HealthFinding>,
+) {
+    if value.trim().is_empty() {
+        return;
+    }
+    if !looks_like_icon_asset(value) {
+        return;
+    }
+    let path = std::path::Path::new(value);
+    if path.is_absolute() {
+        if !path.exists() {
+            findings.push(HealthFinding {
+                severity: "ERROR",
+                plugin: plugin.manifest.id.clone(),
+                message: format!("{field} asset not found: {value}"),
+            });
+        }
+        return;
+    }
+    let candidate = plugin.dir.join(path);
+    if !candidate.exists() {
+        findings.push(HealthFinding {
+            severity: "ERROR",
+            plugin: plugin.manifest.id.clone(),
+            message: format!("{field} asset not found: {value}"),
+        });
+    } else {
+        findings.push(HealthFinding {
+            severity: "WARN",
+            plugin: plugin.manifest.id.clone(),
+            message: format!(
+                "{field} uses relative asset '{value}' (ship an absolute path or theme icon name)"
+            ),
+        });
+    }
+}
+
+fn run_checkhealth(json_out: bool) -> Result<(), CliError> {
+    let cfg = Config::load();
+    let plugins = neoscope_core::plugins::discover_plugins(&cfg);
+    let registry = neoscope_core::plugins::PluginRuntimeRegistry::resolve(&plugins, &cfg);
+    let mut findings: Vec<HealthFinding> = Vec::new();
+
+    // Config sections that refer to unknown/disabled plugins.
+    let known: std::collections::BTreeSet<&str> =
+        plugins.iter().map(|p| p.manifest.id.as_str()).collect();
+    for id in cfg.plugins.keys() {
+        if !known.contains(id.as_str()) {
+            findings.push(HealthFinding {
+                severity: "WARN",
+                plugin: id.clone(),
+                message: "config.plugins contains an entry with no enabled plugin".to_string(),
+            });
+        }
+    }
+
+    // Colorscheme existence.
+    if !cfg.is_auto_colorscheme() {
+        let schemes = neoscope_core::palette::load_theme_registry_with_plugins(&cfg, &plugins);
+        if !schemes.contains_key(&cfg.colorscheme.to_lowercase()) {
+            findings.push(HealthFinding {
+                severity: "WARN",
+                plugin: String::new(),
+                message: format!("colorscheme '{}' is not available", cfg.colorscheme),
+            });
+        }
+    }
+
+    // Plugin-level checks.
+    for p in &plugins {
+        if let Some(exec) = &p.manifest.exec {
+            let path = p.dir.join(exec);
+            if !path.is_file() {
+                findings.push(HealthFinding {
+                    severity: "ERROR",
+                    plugin: p.manifest.id.clone(),
+                    message: format!("executable not found: {}", path.display()),
+                });
+            } else {
+                #[cfg(unix)]
+                {
+                    use std::os::unix::fs::PermissionsExt;
+                    if let Ok(meta) = std::fs::metadata(&path) {
+                        if meta.permissions().mode() & 0o111 == 0 {
+                            findings.push(HealthFinding {
+                                severity: "WARN",
+                                plugin: p.manifest.id.clone(),
+                                message: format!(
+                                    "executable is not executable: {}",
+                                    path.display()
+                                ),
+                            });
+                        }
+                    }
+                }
+            }
+        }
+        check_manifest_icons(p, "icon", &p.manifest.icon, &mut findings);
+        check_manifest_icons(
+            p,
+            "searchBarIcon",
+            &p.manifest.search_bar_icon,
+            &mut findings,
+        );
+        if !matches!(p.manifest.show_when.as_str(), "always" | "no_results") {
+            findings.push(HealthFinding {
+                severity: "WARN",
+                plugin: p.manifest.id.clone(),
+                message: format!("unknown showWhen value: '{}'", p.manifest.show_when),
+            });
+        }
+    }
+
+    // Prefix checks (reserved, duplicate, overlapping).
+    let mut all_prefixes: Vec<(String, String)> = Vec::new();
+    for (idx, p) in plugins.iter().enumerate() {
+        let prefixes = registry.prefixes_for(idx);
+        for prefix in prefixes {
+            if prefix == "/" || prefix == ":" {
+                findings.push(HealthFinding {
+                    severity: "ERROR",
+                    plugin: p.manifest.id.clone(),
+                    message: format!("prefix '{prefix}' is reserved by core syntax"),
+                });
+            }
+            all_prefixes.push((prefix.clone(), p.manifest.id.clone()));
+        }
+    }
+    for i in 0..all_prefixes.len() {
+        for j in (i + 1)..all_prefixes.len() {
+            let (p1, id1) = &all_prefixes[i];
+            let (p2, id2) = &all_prefixes[j];
+            if p1 == p2 {
+                if id1 != id2 {
+                    findings.push(HealthFinding {
+                        severity: "WARN",
+                        plugin: id1.clone(),
+                        message: format!("duplicate prefix '{p1}' is also claimed by '{id2}'"),
+                    });
+                }
+            } else if p2.starts_with(p1.as_str()) || p1.starts_with(p2.as_str()) {
+                let severity = if id1 == id2 { "INFO" } else { "WARN" };
+                let (short, long, other) = if p1.len() < p2.len() {
+                    (p1, p2, id2)
+                } else {
+                    (p2, p1, id1)
+                };
+                findings.push(HealthFinding {
+                    severity,
+                    plugin: id1.clone(),
+                    message: format!(
+                        "prefix '{short}' overlaps '{long}'{} (longest-prefix wins)",
+                        if other != id1 {
+                            format!(" from '{other}'")
+                        } else {
+                            String::new()
+                        }
+                    ),
+                });
+            }
+        }
+    }
+
+    let errors = findings.iter().filter(|f| f.severity == "ERROR").count();
+    let warnings = findings.iter().filter(|f| f.severity == "WARN").count();
+    if json_out {
+        let items: Vec<Value> = findings
+            .iter()
+            .map(|f| json!({"severity": f.severity, "plugin": f.plugin, "message": f.message}))
+            .collect();
+        write_stdout_line(
+            &serde_json::to_string(&json!({
+                "ok": errors == 0,
+                "errors": errors,
+                "warnings": warnings,
+                "findings": items,
+            }))
+            .unwrap_or_else(|_| "{}".to_string()),
+        );
+        if errors > 0 {
+            return Err(CliError::Operational(format!(
+                "checkhealth found {errors} error(s)"
+            )));
+        }
+        return Ok(());
+    }
+
+    let styled = stdout_styled();
+    if findings.is_empty() {
+        write_stdout_line(&format!(
+            "\n  {} {}",
+            badge_success(styled),
+            bold("No issues found", styled)
+        ));
+        return Ok(());
+    }
+    let mut list = new_list(&["Severity", "Plugin", "Message"]);
+    for f in &findings {
+        let severity = match f.severity {
+            "ERROR" => badge_error(styled),
+            "WARN" => badge_warn(styled),
+            _ => badge_info(styled),
+        };
+        list.add_row(vec![severity, f.plugin.clone(), dim(&f.message, styled)]);
+    }
+    write_stdout_line(&format!(
+        "\n  {} {} {}\n\n{}\n",
+        bold("Check health", styled),
+        dim(
+            &format!("({errors} error(s), {warnings} warning(s))"),
+            styled
+        ),
+        "",
+        list
+    ));
+    if errors > 0 {
+        return Err(CliError::Operational(format!(
+            "checkhealth found {errors} error(s)"
+        )));
+    }
+    Ok(())
+}
+
+fn check_resolved_config(json_out: bool) -> Result<(), CliError> {
+    let cfg = Config::load();
+    let plugins = neoscope_core::plugins::discover_plugins(&cfg);
+    let registry = neoscope_core::plugins::PluginRuntimeRegistry::resolve(&plugins, &cfg);
+    if json_out {
+        let items: Vec<Value> = registry
+            .resolved()
+            .iter()
+            .enumerate()
+            .map(|(order, entry)| {
+                let p = &plugins[entry.plugin_index];
+                json!({
+                    "order": order + 1,
+                    "id": entry.id,
+                    "prefixes": entry.prefixes,
+                    "showWhen": p.manifest.show_when,
+                    "after": p.manifest.after,
+                    "source": p.source.as_str(),
+                    "exec": p.manifest.exec,
+                })
+            })
+            .collect();
+        write_stdout_line(
+            &serde_json::to_string(&json!({"ok": true, "plugins": items}))
+                .unwrap_or_else(|_| "{}".to_string()),
+        );
+        return Ok(());
+    }
+    let styled = stdout_styled();
+    let max_exec = term_width().saturating_sub(74).max(12);
+    let mut table = new_table(&[
+        "Order", "Plugin", "Prefixes", "ShowWhen", "After", "Source", "Exec",
+    ]);
+    for (order, entry) in registry.resolved().iter().enumerate() {
+        let p = &plugins[entry.plugin_index];
+        let prefixes = if entry.prefixes.is_empty() {
+            "<none>".to_string()
+        } else {
+            entry.prefixes.join(", ")
+        };
+        let after = p.manifest.after.clone().unwrap_or_else(|| "-".to_string());
+        let exec = p
+            .manifest
+            .exec
+            .clone()
+            .map(|e| truncate(&e, max_exec))
+            .unwrap_or_else(|| "-".to_string());
+        table.add_row(vec![
+            (order + 1).to_string(),
+            entry.id.clone(),
+            truncate(&prefixes, 28),
+            p.manifest.show_when.clone(),
+            after,
+            p.source.as_str().to_string(),
+            exec,
+        ]);
+    }
+    write_stdout_line(&format!(
+        "\n  {} {}\n\n{}",
+        bold("Resolved Config", styled),
+        dim(
+            &format!(
+                "({} enabled plugins, resolved order)",
+                registry.resolved().len()
+            ),
+            styled
+        ),
+        table
+    ));
+    Ok(())
 }
 
 fn print_daemon_status(json_out: bool) -> Result<(), CliError> {
