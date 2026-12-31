@@ -2092,7 +2092,7 @@ fn run_checkhealth(json_out: bool) -> Result<(), CliError> {
                     severity,
                     plugin: id1.clone(),
                     message: format!(
-                        "prefix '{short}' overlaps '{long}'{} (longest-prefix wins)",
+                        "prefix '{short}' overlaps '{long}'{}: shorter prefix activates first while typing (daemon resolves longest prefix)",
                         if other != id1 {
                             format!(" from '{other}'")
                         } else {
