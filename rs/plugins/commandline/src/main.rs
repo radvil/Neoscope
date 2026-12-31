@@ -113,6 +113,7 @@ struct CmdDef {
     title: String,
     description: String,
     dangerous: bool,
+    badge: Option<String>,
     argv: Vec<String>,
     effects: Vec<Effect>,
     icon: String,
@@ -278,6 +279,12 @@ fn parse_command_entry(val: &Value) -> Option<CmdDef> {
         .get("dangerous")
         .and_then(Value::as_bool)
         .unwrap_or(false);
+    let badge = val
+        .get("badge")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(|s| s.to_ascii_uppercase());
     let icon = val
         .get("icon")
         .and_then(Value::as_str)
@@ -304,6 +311,7 @@ fn parse_command_entry(val: &Value) -> Option<CmdDef> {
         title,
         description,
         dangerous,
+        badge,
         argv,
         effects,
         icon,
@@ -348,6 +356,14 @@ fn apply_command_patch(existing: &mut CmdDef, patch: &Value) {
         if let Ok(effects) = serde_json::from_value::<Vec<Effect>>(effects_val.clone()) {
             existing.effects = effects;
         }
+    }
+    if let Some(badge) = patch
+        .get("badge")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        existing.badge = Some(badge.to_ascii_uppercase());
     }
     if let Some(dangerous) = patch.get("dangerous").and_then(Value::as_bool) {
         existing.dangerous = dangerous;
@@ -496,8 +512,12 @@ fn search(
             },
             "actions": []
         });
-        if def.dangerous {
-            item["badges"] = json!(["⚠ Danger"]);
+        let badge = def
+            .badge
+            .clone()
+            .or_else(|| def.dangerous.then(|| "DANGER".to_string()));
+        if let Some(badge) = badge {
+            item["badges"] = json!([format!("⚠ {badge}")]);
             item["ui"] = json!({"row": {"badgeTone": "warning"}});
         }
         out.push(item);
