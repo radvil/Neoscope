@@ -93,3 +93,46 @@ fn non_tty_confirmation_fails_fast_with_yes_hint() {
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert!(stderr.contains("--yes"), "stderr={stderr}");
 }
+
+#[test]
+fn plugin_show_reports_unknown_plugin() {
+    let out = Command::new(neoscope_bin())
+        .args(["plugin", "show", "definitely-not-a-plugin"])
+        .env("NO_COLOR", "1")
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(1));
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        stderr.contains("not found") || stderr.contains("unknown"),
+        "{stderr}"
+    );
+}
+
+#[test]
+fn plugin_show_json_for_bundled_plugin() {
+    let repo_root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
+    let out = Command::new(neoscope_bin())
+        .args(["--json", "plugin", "show", "commandline"])
+        .current_dir(repo_root)
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "status={}", out.status);
+    let val: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(val.get("ok"), Some(&Value::Bool(true)));
+    assert!(val.get("plugin").and_then(|p| p.get("id")).is_some());
+    assert!(val.get("options").and_then(Value::as_array).is_some());
+}
+
+#[test]
+fn checkhealth_emits_json_shape() {
+    let out = Command::new(neoscope_bin())
+        .args(["--json", "checkhealth"])
+        .env("NO_COLOR", "1")
+        .output()
+        .unwrap();
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    let val: Value = serde_json::from_str(stdout.trim()).expect(&stdout);
+    assert!(val.get("findings").and_then(Value::as_array).is_some());
+    assert!(val.get("errors").is_some());
+}
