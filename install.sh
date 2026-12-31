@@ -2,10 +2,10 @@
 # Neoscope installer (user-local, no sudo).
 #
 # Prebuilt (recommended when release asset exists):
-#   curl -fsSL https://raw.githubusercontent.com/radvil/Neoscope/v1.2.6/install.sh | bash
+#   curl -fsSL https://raw.githubusercontent.com/radvil/Neoscope/v1.2.7/install.sh | bash
 #
 # Build from source:
-#   NEOSCOPE_MODE=source curl -fsSL https://raw.githubusercontent.com/radvil/Neoscope/v1.2.6/install.sh | bash
+#   NEOSCOPE_MODE=source curl -fsSL https://raw.githubusercontent.com/radvil/Neoscope/v1.2.7/install.sh | bash
 #
 # Env:
 #   NEOSCOPE_VERSION      Version (default: release version below)
@@ -17,7 +17,7 @@
 
 set -euo pipefail
 
-VERSION="${NEOSCOPE_VERSION:-1.2.6}"
+VERSION="${NEOSCOPE_VERSION:-1.2.7}"
 REPO="${NEOSCOPE_REPO:-radvil/Neoscope}"
 PREFIX="${NEOSCOPE_PREFIX:-$HOME/.local}"
 MODE="${NEOSCOPE_MODE:-auto}"
