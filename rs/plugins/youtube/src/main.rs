@@ -40,7 +40,11 @@ fn handle(req: &Request, state: &mut State) -> Response {
                         .collect()
                 })
                 .unwrap_or_default();
-            Response::ok(req.id, json!({"items": search(query, &prefixes)}))
+            let remainder = req.params.get("remainder").and_then(Value::as_str);
+            Response::ok(
+                req.id,
+                json!({"items": search(query, &prefixes, remainder)}),
+            )
         }
         "activate" => {
             let payload = req.params.get("payload").cloned().unwrap_or(Value::Null);
@@ -81,8 +85,11 @@ fn handle(req: &Request, state: &mut State) -> Response {
     }
 }
 
-fn search(query: &str, prefixes: &[String]) -> Vec<Value> {
-    let Some(rest) = neoscope_plugin_sdk::extract_prefix(query, prefixes) else {
+fn search(query: &str, prefixes: &[String], remainder: Option<&str>) -> Vec<Value> {
+    let Some(rest) = remainder
+        .map(ToOwned::to_owned)
+        .or_else(|| neoscope_plugin_sdk::extract_prefix(query, prefixes))
+    else {
         return vec![];
     };
     if rest.is_empty() {

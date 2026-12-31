@@ -20,6 +20,8 @@ struct PluginSearchJob {
     section: Value,
     options: Value,
     prefixes: Vec<String>,
+    matched_prefix: Option<String>,
+    remainder: Option<String>,
     is_no_results: bool,
     gate: Arc<PluginGate>,
     search_token: u64,
@@ -146,6 +148,8 @@ fn prepare_search(state: &Mutex<DaemonState>, msg: &Value) -> SearchPrep {
         Some(cm) => cm.plugin_indices.clone(),
         None => crate::plugins::order_for_normal_search(&st.plugins),
     };
+    let matched_prefix = command_match.as_ref().map(|m| m.prefix.clone());
+    let remainder = command_match.as_ref().map(|m| m.remainder.clone());
 
     let mut jobs: Vec<PluginSearchJob> = Vec::new();
     for idx in plugin_order {
@@ -200,6 +204,8 @@ fn prepare_search(state: &Mutex<DaemonState>, msg: &Value) -> SearchPrep {
             section,
             options,
             prefixes,
+            matched_prefix: matched_prefix.clone(),
+            remainder: remainder.clone(),
             is_no_results,
             gate,
             search_token,
@@ -288,6 +294,8 @@ fn execute_plugin_search(
                         job.section,
                         job.options,
                         &job.prefixes,
+                        job.matched_prefix.as_deref(),
+                        job.remainder.as_deref(),
                         plugin_host::DEFAULT_TIMEOUT,
                     );
                     PluginSearchOutcome::Searched(proc, result)

@@ -533,6 +533,8 @@ fn run() -> Result<(), CliError> {
                 section,
                 options,
                 &prefixes,
+                None,
+                None,
                 neoscope_core::plugin_host::DEFAULT_TIMEOUT,
             )?;
             let _ = proc.shutdown(neoscope_core::plugin_host::DEFAULT_TIMEOUT);
