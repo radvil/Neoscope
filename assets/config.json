@@ -4,6 +4,10 @@
   "bufferTimeoutMs": 2000,
   "maxResults": 12,
   "searchPosition": "center",
+  "searchPositionCycleDown": "Ctrl+J",
+  "searchPositionCycleUp": "Ctrl+K",
+  "animateSearchPosition": false,
+  "openAppOnDesktop": true,
   "animateSearch": false,
   "hideCursorOnShow": true,
   "focusExistingWindow": true,
@@ -12,6 +16,9 @@
   "plugins": {
     "google": {
       "enabled": true,
+      "providers": ["google", "wikipedia", "brave"],
+      "disabledProviders": [],
+      "providerUrls": {},
       "url": "https://www.google.com/search?q={query}"
     },
     "calculator": {
