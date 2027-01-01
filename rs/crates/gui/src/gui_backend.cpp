@@ -41,8 +41,7 @@ char *neoscope_gui_search(const char *query);
 char *neoscope_gui_search_stream(const char *query, void (*callback)(void *, const char *), void *userdata);
 char *neoscope_gui_search_apps_only(const char *query);
 char *neoscope_gui_command_mode_json(const char *query);
-bool neoscope_gui_launch(const char *exec, bool terminal, const char *window_id, int target_desktop);
-bool neoscope_gui_open_app_on_desktop();
+bool neoscope_gui_launch(const char *exec, bool terminal, const char *window_id);
 char *neoscope_gui_activate(const char *plugin, const char *payload_json, bool secondary);
 bool neoscope_gui_action(const char *plugin, const char *action, const char *payload_json);
 char *neoscope_gui_keybinding_action(const char *plugin, const char *combo);
@@ -196,8 +195,6 @@ void GuiBackend::handleDaemonStateJson(const QString &json)
     const bool hasInjection = obj.value(QStringLiteral("hasInjection")).toBool(false);
     const QString injectedText = obj.value(QStringLiteral("injectedText")).toString();
     const bool injectedSubmit = obj.value(QStringLiteral("injectedSubmit")).toBool(false);
-    m_desktopCount = obj.value(QStringLiteral("desktopCount")).toInt(0);
-    m_currentDesktop = obj.value(QStringLiteral("currentDesktop")).toInt(0);
 
     if (visible && (!m_daemonVisible || seed != m_lastSeed || version != m_lastVersion)) {
         const bool firstSync = !m_daemonVisible;
@@ -262,21 +259,6 @@ bool GuiBackend::persistSearchPosition(const QString &pos)
 {
     const QByteArray bytes = pos.toUtf8();
     return neoscope_gui_persist_search_position(bytes.constData());
-}
-
-int GuiBackend::desktopCount() const
-{
-    return m_desktopCount;
-}
-
-int GuiBackend::currentDesktop() const
-{
-    return m_currentDesktop;
-}
-
-bool GuiBackend::openAppOnDesktop() const
-{
-    return neoscope_gui_open_app_on_desktop();
 }
 
 int GuiBackend::maxVisibleRows() const
@@ -707,7 +689,7 @@ static QByteArray canonicalRowPayloadJson(const QVariantMap &payload)
 QVariantMap GuiBackend::launchBlocking(const QVariantMap &result, bool secondary, int rowIndex,
                                         const QString &confirmPlugin, int confirmRowIndex,
                                         const QByteArray &confirmOriginalPayloadJson,
-                                        const QByteArray &confirmPayloadJson, int targetDesktop)
+                                        const QByteArray &confirmPayloadJson)
 {
     const QVariantMap payload = result.value(QStringLiteral("payload")).toMap();
 
@@ -718,7 +700,7 @@ QVariantMap GuiBackend::launchBlocking(const QVariantMap &result, bool secondary
         const QByteArray execBytes = exec.toUtf8();
         const QByteArray windowIdBytes = windowId.toUtf8();
         const bool ok =
-            neoscope_gui_launch(execBytes.constData(), terminal, windowIdBytes.constData(), targetDesktop);
+            neoscope_gui_launch(execBytes.constData(), terminal, windowIdBytes.constData());
         if (ok) {
             return {{"ok", true}, {"_hide", true}};
         }
@@ -791,7 +773,7 @@ QVariantMap GuiBackend::launchBlocking(const QVariantMap &result, bool secondary
     return {{"ok", false}, {"error", QStringLiteral("missing exec/plugin")}};
 }
 
-void GuiBackend::launchResultAsync(const QVariantMap &result, bool secondary, int rowIndex, int targetDesktop)
+void GuiBackend::launchResultAsync(const QVariantMap &result, bool secondary, int rowIndex)
 {
     if (m_launchInFlight) {
         return;
@@ -838,10 +820,10 @@ void GuiBackend::launchResultAsync(const QVariantMap &result, bool secondary, in
             });
     watcher->setFuture(QtConcurrent::run(
         [result, secondary, rowIndex, confirmPlugin, confirmRowIndex, confirmOriginalPayloadJson,
-         confirmPayloadJson, targetDesktop]() {
+         confirmPayloadJson]() {
             return launchBlocking(result, secondary, rowIndex,
                                   confirmPlugin, confirmRowIndex, confirmOriginalPayloadJson,
-                                  confirmPayloadJson, targetDesktop);
+                                  confirmPayloadJson);
         }));
 }
 

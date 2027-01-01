@@ -7,7 +7,6 @@
   "searchPositionCycleDown": "Ctrl+J",
   "searchPositionCycleUp": "Ctrl+K",
   "animateSearchPosition": false,
-  "openAppOnDesktop": true,
   "animateSearch": false,
   "hideCursorOnShow": true,
   "focusExistingWindow": true,

@@ -599,21 +599,10 @@ pub extern "C" fn neoscope_gui_hide() -> bool {
 }
 
 #[no_mangle]
-pub extern "C" fn neoscope_gui_open_app_on_desktop() -> bool {
-    let mut st = match state().lock() {
-        Ok(s) => s,
-        Err(_) => return true,
-    };
-    st.refresh_config_if_changed();
-    st.config.open_app_on_desktop
-}
-
-#[no_mangle]
 pub extern "C" fn neoscope_gui_launch(
     exec: *const c_char,
     terminal: bool,
     window_id: *const c_char,
-    target_desktop: i32,
 ) -> bool {
     let exec = unsafe {
         if exec.is_null() {
@@ -631,11 +620,7 @@ pub extern "C" fn neoscope_gui_launch(
             CStr::from_ptr(window_id).to_str().unwrap_or("").to_string()
         }
     };
-    let mut req = json!({"cmd":"launch","exec": exec, "terminal": terminal, "windowId": window_id});
-    if target_desktop > 0 {
-        req["targetDesktop"] = json!(target_desktop);
-    }
-    let resp = ipc::send_request(&neoscope_core::paths::socket_path(), &req);
+    let resp = ipc::send_request(&neoscope_core::paths::socket_path(), &json!({"cmd":"launch","exec": exec, "terminal": terminal, "windowId": window_id}));
     matches!(resp, Ok(v) if v.get("ok").and_then(|x| x.as_bool()) == Some(true))
 }
 

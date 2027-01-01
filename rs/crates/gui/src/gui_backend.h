@@ -25,9 +25,6 @@ public:
     Q_INVOKABLE QString searchPositionCycleUp() const;
     Q_INVOKABLE bool animateSearchPosition() const;
     Q_INVOKABLE bool persistSearchPosition(const QString &pos);
-    Q_INVOKABLE int desktopCount() const;
-    Q_INVOKABLE int currentDesktop() const;
-    Q_INVOKABLE bool openAppOnDesktop() const;
     Q_INVOKABLE int maxVisibleRows() const;
     Q_INVOKABLE bool animateSearch() const;
     Q_INVOKABLE bool hideCursorOnShow() const;
@@ -46,7 +43,7 @@ public:
     // action is in flight are ignored.
     Q_INVOKABLE void activateActionAsync(const QVariantMap &result, const QString &action, int rowIndex);
     Q_INVOKABLE void notifyHidden();
-    Q_INVOKABLE void launchResultAsync(const QVariantMap &result, bool secondary, int rowIndex, int targetDesktop = 0);
+    Q_INVOKABLE void launchResultAsync(const QVariantMap &result, bool secondary, int rowIndex);
     Q_INVOKABLE void cycleColorscheme(int delta);
     Q_INVOKABLE bool colorschemeLivePreview() const;
     Q_INVOKABLE void previewColorscheme(const QString &name);
@@ -87,12 +84,10 @@ private:
     static QVariantMap launchBlocking(const QVariantMap &result, bool secondary, int rowIndex,
                                       const QString &confirmPlugin, int confirmRowIndex,
                                       const QByteArray &confirmOriginalPayloadJson,
-                                      const QByteArray &confirmPayloadJson, int targetDesktop = 0);
+                                      const QByteArray &confirmPayloadJson);
 
     bool m_daemonVisible = false;
     // Virtual-desktop prefetch from the daemon state poll (Alt+N launch).
-    int m_desktopCount = 0;
-    int m_currentDesktop = 0;
     bool m_shuttingDown = false;
     QString m_lastSeed;
     qint64 m_lastVersion = -1;
