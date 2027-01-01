@@ -37,7 +37,7 @@ Window {
         ? Math.max(Math.round(80 * uiScale), Math.round(screenH * 0.20))
         : searchPosition === "bottom"
             ? screenH - searchHeight - Math.round(80 * uiScale)
-            : Math.round(screenH * 0.42 - searchHeight / 2)
+            : Math.round(screenH / 2 - searchHeight / 2)
 
     Behavior on searchY {
         enabled: root.animateSearchPosition
@@ -812,10 +812,10 @@ Window {
     // focus flicker (compositor panel grabs, activation races) that
     // returns within the interval cancels the hide instead of closing;
     // sustained focus loss hides as before, just 40 ms later.
-    // 0.5s spam guard for live position cycling (see cycleSearchPosition).
+    // 250ms spam guard for live position cycling (see cycleSearchPosition).
     Timer {
         id: positionDebounce
-        interval: 500
+        interval: 250
         repeat: false
     }
 
