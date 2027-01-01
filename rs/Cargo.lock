@@ -601,6 +601,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "neoscope-plugin-ls"
+version = "1.2.7"
+dependencies = [
+ "neoscope-plugin-sdk",
+ "serde_json",
+]
+
+[[package]]
+name = "neoscope-plugin-ps"
+version = "1.2.7"
+dependencies = [
+ "neoscope-plugin-sdk",
+ "serde_json",
+]
+
+[[package]]
 name = "neoscope-plugin-qmlslot-demo"
 version = "1.2.7"
 dependencies = [
@@ -613,6 +629,22 @@ name = "neoscope-plugin-sdk"
 version = "1.2.7"
 dependencies = [
  "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "neoscope-plugin-ssh"
+version = "1.2.7"
+dependencies = [
+ "neoscope-plugin-sdk",
+ "serde_json",
+]
+
+[[package]]
+name = "neoscope-plugin-sysd"
+version = "1.2.7"
+dependencies = [
+ "neoscope-plugin-sdk",
  "serde_json",
 ]
 

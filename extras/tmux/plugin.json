@@ -7,6 +7,7 @@
   "description": "Jump to tmux sessions: /tmux or /tmux <words> filters (bare tmux/mx aliases supported). Enter switches your attached tmux client (or attaches in a terminal if none), Alt+Enter always opens a new terminal window, Ctrl+D kills the selected session (attached sessions refused).",
   "icon": "tmux.svg",
   "searchBarIcon": "tmux.svg",
+  "commandPlaceholder": "Search tmux sessions…",
   "showWhen": "always",
   "exec": "tmux",
   "commandPrefixes": [

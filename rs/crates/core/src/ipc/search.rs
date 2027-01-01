@@ -496,6 +496,7 @@ fn apply_plugin_effects(
     result: &Value,
     visible: &mut bool,
     version: &mut u64,
+    gui_effects: &mut Vec<Value>,
 ) -> Option<Value> {
     let raw_effects = result.get("effects")?;
     let effects: Vec<neoscope_plugin_sdk::Effect> =
@@ -525,6 +526,16 @@ fn apply_plugin_effects(
                         return Some(json!({"ok": false, "error": e}));
                     }
                 }
+            }
+            neoscope_plugin_sdk::Effect::SetQuery { query } => {
+                let trimmed = query.trim();
+                if trimmed.is_empty() {
+                    return Some(
+                        json!({"ok": false, "error": "set_query effect requires a non-empty query"}),
+                    );
+                }
+                let query: String = trimmed.chars().take(512).collect();
+                gui_effects.push(json!({"type": "set_query", "query": query}));
             }
         }
     }
@@ -579,11 +590,17 @@ pub(super) fn handle_activate_unlocked(
                     version,
                 );
             }
-            if let Some(err_resp) = apply_plugin_effects(state, &result, &mut visible, &mut version)
+            let mut gui_effects: Vec<Value> = Vec::new();
+            if let Some(err_resp) =
+                apply_plugin_effects(state, &result, &mut visible, &mut version, &mut gui_effects)
             {
                 return (err_resp, visible, version);
             }
-            (json!({"ok": true, "result": result}), visible, version)
+            let mut resp = json!({"ok": true, "result": result});
+            if !gui_effects.is_empty() {
+                resp["guiEffects"] = json!(gui_effects);
+            }
+            (resp, visible, version)
         }
         Err(e) => {
             let (visible, version) = fail_plugin_run(state, plugin_id, &gate, proc);
@@ -630,7 +647,9 @@ pub(super) fn handle_action_unlocked(
                 .and_then(Value::as_bool)
                 .unwrap_or(false);
             let (mut visible, mut version) = finish_plugin_run(state, plugin_id, &gate, proc);
-            if let Some(err_resp) = apply_plugin_effects(state, &result, &mut visible, &mut version)
+            let mut gui_effects: Vec<Value> = Vec::new();
+            if let Some(err_resp) =
+                apply_plugin_effects(state, &result, &mut visible, &mut version, &mut gui_effects)
             {
                 return (err_resp, visible, version);
             }
@@ -882,6 +901,7 @@ for line in sys.stdin:
                     show_when: "always".to_string(),
                     exec: Some("slow.py".to_string()),
                     command_prefixes: Vec::new(),
+                    command_placeholder: String::new(),
                     after: None,
                     raw: serde_json::Map::new(),
                 },
@@ -985,6 +1005,7 @@ for line in sys.stdin:
                     show_when: "always".to_string(),
                     exec: Some("fake.py".to_string()),
                     command_prefixes: Vec::new(),
+                    command_placeholder: String::new(),
                     after: None,
                     raw: serde_json::Map::new(),
                 },
@@ -1122,6 +1143,7 @@ for line in sys.stdin:
                     show_when: "always".to_string(),
                     exec: Some(script.to_string_lossy().into_owned()),
                     command_prefixes: Vec::new(),
+                    command_placeholder: String::new(),
                     after: None,
                     raw: serde_json::Map::new(),
                 },
@@ -1218,6 +1240,7 @@ for line in sys.stdin:
                     show_when: "always".to_string(),
                     exec: Some(script.to_string_lossy().into_owned()),
                     command_prefixes: Vec::new(),
+                    command_placeholder: String::new(),
                     after: None,
                     raw: serde_json::Map::new(),
                 },
@@ -1275,5 +1298,30 @@ mod app_row_tests {
         assert_eq!(row["subtitle"], json!("firefox %u"));
         assert!(row.get("badges").is_none());
         assert!(row["payload"].get("windowId").is_none());
+    }
+}
+
+#[cfg(test)]
+mod set_query_effect_tests {
+    use super::*;
+    use std::sync::{Arc, Mutex};
+
+    #[test]
+    fn set_query_effect_is_forwarded_to_gui() {
+        let state = Arc::new(Mutex::new(DaemonState::default()));
+        let result = json!({"effects": [{"type": "set_query", "query": "  /ssh  "}]});
+        let mut visible = true;
+        let mut version = 0;
+        let mut gui = Vec::new();
+        assert!(
+            apply_plugin_effects(&state, &result, &mut visible, &mut version, &mut gui).is_none()
+        );
+        assert_eq!(gui, vec![json!({"type": "set_query", "query": "/ssh"})]);
+
+        let bad = json!({"effects": [{"type": "set_query", "query": "   "}]});
+        let mut bad_gui = Vec::new();
+        assert!(
+            apply_plugin_effects(&state, &bad, &mut visible, &mut version, &mut bad_gui).is_some()
+        );
     }
 }

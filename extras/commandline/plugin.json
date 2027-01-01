@@ -7,6 +7,7 @@
   "description": "Run registered commands only: /cmd [filter]. Defaults: Reboot and Power Off (KDE confirmation dialog), Lock Screen (two-step Enter confirmation), Clear Cache (all plugin caches + app index rebuild), Toggle Dark Mode, Toggle Transparency. No arbitrary shell.",
   "icon": "utilities-terminal",
   "searchBarIcon": "utilities-terminal",
+  "commandPlaceholder": "Search commands…",
   "showWhen": "always",
   "exec": "commandline",
   "commandPrefixes": [

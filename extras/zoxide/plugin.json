@@ -7,6 +7,7 @@
   "description": "Jump to zoxide directories as tmux sessions (zmux-compatible): /z or /zoxide filters; Enter opens/switches the tmux session, Alt+Enter starts nvim in a new session.",
   "icon": "zoxide.svg",
   "searchBarIcon": "zoxide.svg",
+  "commandPlaceholder": "Search directories…",
   "showWhen": "always",
   "exec": "zoxide",
   "commandPrefixes": [

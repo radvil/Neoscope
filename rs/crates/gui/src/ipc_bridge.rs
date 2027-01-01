@@ -415,6 +415,7 @@ pub extern "C" fn neoscope_gui_command_mode_json(query: *const c_char) -> *mut c
                         "active": true,
                         "prefix": stored_prefix,
                         "icon": icon,
+                        "placeholder": p.manifest.command_placeholder,
                         "remainder": remainder,
                     })
                     .to_string(),

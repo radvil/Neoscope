@@ -82,6 +82,7 @@ Window {
     property bool dropdownShown: false
     property string commandPrefix: ""
     property string commandIcon: ""
+    property string commandPlaceholder: ""
     readonly property bool commandMode: commandPrefix !== ""
     property bool suppressTextEdit: false
     // Set by query injection with submit: launch result 0 as soon as the
@@ -220,6 +221,7 @@ Window {
         resultsPanel.collapse()
         root.commandPrefix = ""
         root.commandIcon = ""
+        root.commandPlaceholder = ""
         root.suppressTextEdit = true
         searchPanel.text = ""
         root.suppressTextEdit = false
@@ -262,6 +264,20 @@ Window {
     function handleLaunchStatus(res, rowIndex) {
         if (!res)
             return
+        if (res.setQuery) {
+            root.pendingSubmit = false
+            root.pendingSecondary = false
+            // Leave any active command mode first: the new query may use a
+            // different prefix (e.g. switching from "/ls" to ":w").
+            root.exitCommandMode()
+            root.suppressTextEdit = true
+            searchPanel.text = res.setQuery
+            searchPanel.cursorPosition = searchPanel.text.length
+            root.suppressTextEdit = false
+            searchPanel.forceInputFocus()
+            root.handleSearchTextEdited(searchPanel.text)
+            return
+        }
         if (res.armed) {
             const i = rowIndex
             if (i >= 0 && i < root.results.length) {
@@ -315,6 +331,7 @@ Window {
     function exitCommandMode() {
         root.commandPrefix = ""
         root.commandIcon = ""
+        root.commandPlaceholder = ""
     }
 
     // Start an async search, disarming any pending submit first: only the
@@ -351,6 +368,7 @@ Window {
                 if (switched && switched.active) {
                     root.commandPrefix = switched.prefix || ""
                     root.commandIcon = switched.icon || ""
+                    root.commandPlaceholder = switched.placeholder || ""
                     root.suppressTextEdit = true
                     searchPanel.text = switched.remainder || ""
                     searchPanel.cursorPosition = searchPanel.text.length
@@ -366,6 +384,7 @@ Window {
         if (mode && mode.active) {
             root.commandPrefix = mode.prefix || ""
             root.commandIcon = mode.icon || ""
+            root.commandPlaceholder = mode.placeholder || ""
             root.suppressTextEdit = true
             searchPanel.text = mode.remainder || ""
             searchPanel.cursorPosition = searchPanel.text.length
@@ -704,6 +723,7 @@ Window {
             height: root.searchHeight
             radius: root.searchRadius
             searchBarIcon: root.searchBarIcon
+            placeholder: root.commandPlaceholder !== "" ? root.commandPlaceholder : "Search…"
             decorationBorder: root.searchBarDecoration.border || ""
             decorationColor: root.searchBarDecoration.borderColor || ""
             decorationWidth: root.searchBarDecoration.borderWidth || 0

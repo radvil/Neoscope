@@ -23,6 +23,10 @@ AGENTS.md
 /extras/*/clipboard
 /extras/*/easyeffects-presets
 /extras/*/zoxide
+/extras/*/ssh
+/extras/*/ps
+/extras/*/sysd
+/builtin/*/ls
 
 # Local workflow/docs (not released)
 .team/

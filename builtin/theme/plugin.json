@@ -7,6 +7,7 @@
   "description": "Switch Neoscope colorschemes: /theme or /themes lists options, /theme <name> filters. Enter applies. Includes Follow system colors.",
   "icon": "preferences-desktop-color",
   "searchBarIcon": "preferences-desktop-color",
+  "commandPlaceholder": "Search themes…",
   "showWhen": "always",
   "exec": "theme",
   "commandPrefixes": [

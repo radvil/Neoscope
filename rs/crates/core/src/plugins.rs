@@ -54,6 +54,9 @@ pub struct PluginManifest {
     pub icon: String,
     /// Search bar icon.
     pub search_bar_icon: String,
+    /// Input placeholder shown while one of this plugin's command prefixes
+    /// is active (`commandPlaceholder`, empty = core fallback `Search…`).
+    pub command_placeholder: String,
     /// `always` or `no_results`.
     pub show_when: String,
     /// Relative executable path for code plugins.
@@ -302,6 +305,12 @@ fn load_manifest(path: &Path, dir_name: &str) -> Result<PluginManifest, String> 
         .and_then(Value::as_str)
         .unwrap_or("")
         .to_string();
+    let command_placeholder = obj
+        .get("commandPlaceholder")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .unwrap_or("")
+        .to_string();
     let show_when = obj
         .get("showWhen")
         .and_then(Value::as_str)
@@ -338,6 +347,7 @@ fn load_manifest(path: &Path, dir_name: &str) -> Result<PluginManifest, String> 
         description,
         icon,
         search_bar_icon,
+        command_placeholder,
         show_when,
         exec,
         command_prefixes,
@@ -773,6 +783,35 @@ mod discovery_tests {
         assert!(plugins.is_empty());
         let _ = fs::remove_dir_all(&root);
     }
+
+    #[test]
+    fn manifest_parses_command_placeholder() {
+        let root = temp_root("placeholder");
+        let extras = root.join("extras");
+        let builtin = root.join("builtin");
+        let user = root.join("user");
+        let dir = extras.join("yt");
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(
+            dir.join("plugin.json"),
+            serde_json::json!({
+                "id": "yt",
+                "name": "YouTube",
+                "version": "1.0.0",
+                "api": PLUGIN_API,
+                "enabled": true,
+                "commandPrefixes": ["/yt"],
+                "commandPlaceholder": "  Search YouTube…  ",
+            })
+            .to_string(),
+        )
+        .unwrap();
+        let cfg = Config::default();
+        let plugins = discover_plugins_from(&extras, &builtin, &user, &cfg);
+        assert_eq!(plugins.len(), 1);
+        assert_eq!(plugins[0].manifest.command_placeholder, "Search YouTube…");
+        let _ = fs::remove_dir_all(&root);
+    }
 }
 
 #[cfg(test)]
@@ -793,6 +832,7 @@ mod registry_tests {
                 show_when: "always".to_string(),
                 exec: None,
                 command_prefixes: prefixes.iter().map(|p| p.to_string()).collect(),
+                command_placeholder: String::new(),
                 after: None,
                 raw: serde_json::Map::new(),
             },

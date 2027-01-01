@@ -165,6 +165,7 @@ Rules for plugin authors:
 - Use a named prefix such as `/emo`, `/emoji`, `emoji`, `/w`, or `:emo`; never declare a bare reserved delimiter like `"/"` or `":"`.
 - Prefix matching is case-insensitive and longest-prefix-first. Avoid claiming prefixes owned by another plugin; duplicates emit a warning.
 - A plugin's prefix list lives in `plugin.json` `commandPrefixes` and may be overridden by `config.plugins.<id>.commandPrefixes`.
+- Optional `plugin.json` `commandPlaceholder` sets the search input placeholder while that plugin's prefix is active (e.g. `/yt` → `Search YouTube…`); core falls back to `Search…`.
 - Plugin-specific syntax must be handled by the plugin using the resolved prefixes; core only routes by manifest/config data.
 
 > `neoscope plugin install <url-or-path>` installs a plugin directory, archive (`.tar.gz`/`.zip`) or URL into `~/.config/neoscope/plugins/<id>/`.
@@ -179,6 +180,7 @@ Rules for plugin authors:
 | `emoji` | `/emoji ...`, `/emo ...`, `:smile:` | Emoji picker/copy |
 | `google` | no app match | Web search |
 | `theme` | `/theme` | Switch/follow colorschemes |
+| `ls` | `/ls` | List installed extras prefixes (Enter applies prefix, Alt+Enter copies) |
 
 ### Extras plugins (optional, install on demand)
 
@@ -192,6 +194,9 @@ Rules for plugin authors:
 | `theme-*` (data-only packs) | `/theme` | Data-only theme packs (lovi + gruvbox/hackerman/nord/rosepine) |
 | `tmux` | `/tmux`, `/mx` | Tmux session switch/attach |
 | `window` | `/w`, `/win`, `/window` | Window switcher (KWin/busctl) |
+| `ssh` | `/ssh` | SSH hosts from `~/.ssh/config` (Enter opens terminal, Alt+Enter copies command) |
+| `ps` | `/ps` | Search processes; Enter SIGTERM, Alt+Enter SIGKILL (confirmed) |
+| `sysd` | `/sysd`, `/systemd` | systemd --user services: start/stop/restart (all confirmed) |
 | `youtube` | `/yt ...` | YouTube search |
 | `zoxide` | `/z`, `/zoxide` | Jump to zoxide directories as tmux sessions (zmux-compatible; Alt+Enter = nvim) |
 

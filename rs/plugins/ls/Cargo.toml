@@ -1,0 +1,12 @@
+[package]
+name = "neoscope-plugin-ls"
+version.workspace = true
+edition.workspace = true
+
+[[bin]]
+name = "ls"
+path = "src/main.rs"
+
+[dependencies]
+neoscope-plugin-sdk = { path = "../../crates/plugin-sdk" }
+serde_json = "1"

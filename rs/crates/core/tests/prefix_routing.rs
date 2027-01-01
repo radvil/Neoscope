@@ -17,6 +17,7 @@ fn plugin(id: &str, prefixes: &[&str]) -> DiscoveredPlugin {
             show_when: "always".to_string(),
             exec: None,
             command_prefixes: prefixes.iter().map(|p| p.to_string()).collect(),
+            command_placeholder: String::new(),
             after: None,
             raw: serde_json::Map::new(),
         },

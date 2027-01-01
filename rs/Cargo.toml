@@ -20,6 +20,10 @@ members = [
     "plugins/clipboard",
     "plugins/easyeffects-presets",
     "plugins/zoxide",
+    "plugins/ls",
+    "plugins/ssh",
+    "plugins/ps",
+    "plugins/sysd",
 ]
 resolver = "2"
 

@@ -8,6 +8,7 @@ Item {
     id: root
 
     property string searchBarIcon: ""
+    property string placeholder: "Search…"
 
     // Generic searchbar decoration from result.ui.searchBar (task B1):
     // decorationBorder "" = default theme frame, "none" = no frame,
@@ -127,7 +128,7 @@ Item {
             TextField {
                 id: queryInput
                 Layout.fillWidth: true
-                placeholderText: "Search…"
+                placeholderText: root.placeholder
                 color: Theme.fgColor
                 placeholderTextColor: Theme.mutedColor
                 selectedTextColor: Theme.fgColor

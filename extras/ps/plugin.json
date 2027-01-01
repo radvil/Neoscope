@@ -1,0 +1,20 @@
+{
+  "id": "ps",
+  "name": "Processes",
+  "version": "1.0.0",
+  "api": 4,
+  "enabled": true,
+  "description": "Search running processes: /ps [filter]. Enter kills with SIGTERM, Alt+Enter with SIGKILL (both ask for confirmation).",
+  "icon": "ps.svg",
+  "searchBarIcon": "ps.svg",
+  "commandPlaceholder": "Search processes…",
+  "showWhen": "always",
+  "exec": "ps",
+  "commandPrefixes": [
+    "/ps"
+  ],
+  "options": {
+    "limit": 10,
+    "sort": "cpu"
+  }
+}

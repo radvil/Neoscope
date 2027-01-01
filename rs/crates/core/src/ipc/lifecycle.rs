@@ -239,6 +239,7 @@ for line in sys.stdin:
                     show_when: "always".to_string(),
                     exec: Some(script.to_string_lossy().into_owned()),
                     command_prefixes: Vec::new(),
+                    command_placeholder: String::new(),
                     after: None,
                     raw: serde_json::Map::new(),
                 },

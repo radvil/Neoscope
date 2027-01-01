@@ -75,7 +75,8 @@ Request one or more core side effects to run after `activate` finishes:
 {
   "effects": [
     {"type": "clear_cache"},
-    {"type": "set_theme", "name": "lovi-sophia"}
+    {"type": "set_theme", "name": "lovi-sophia"},
+    {"type": "set_query", "query": "/ssh"}
   ]
 }
 ```
@@ -84,6 +85,7 @@ Supported effect variants:
 
 - `{"type": "clear_cache"}` — Clears all plugin caches and reloads desktop applications.
 - `{"type": "set_theme", "name": "<colorscheme|auto>"}` — Persists `colorscheme = "<colorscheme|auto>"` in user config, then reloads daemon config.
+- `{"type": "set_query", "query": "<text>"}` — Puts `<text>` (trimmed, non-empty, max 512 chars) into the GUI search field and keeps the overlay open/focused so the user can continue typing (e.g. applying a plugin prefix). Empty queries are rejected.
 
 > [!IMPORTANT]
 > Core executes `effects` **after** releasing the plugin's execution gate.
@@ -118,3 +120,6 @@ These are resolved once by core at boot/reload and passed to plugins on each
   Use named prefixes such as `/emo`, `emoji`, `:emo`, `/w`.
 - Duplicate prefixes across plugins should be avoided; core reports conflicts.
 - Plugins may be overridden via `config.plugins.<id>.commandPrefixes`.
+- Optional manifest string `commandPlaceholder` (e.g. `"Search YouTube…"`) sets the
+  GUI search input placeholder while one of this plugin's prefixes is active.
+  Missing/empty falls back to the core placeholder `Search…`.

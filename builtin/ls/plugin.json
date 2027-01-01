@@ -1,0 +1,19 @@
+{
+  "id": "ls",
+  "name": "List Extras Prefixes",
+  "version": "1.0.0",
+  "api": 4,
+  "enabled": true,
+  "description": "List available command prefixes of installed extras plugins: /ls [filter]. Enter applies the prefix to the search field, Alt+Enter copies it.",
+  "icon": "ls.svg",
+  "searchBarIcon": "ls.svg",
+  "commandPlaceholder": "Filter extras prefixes…",
+  "showWhen": "always",
+  "exec": "ls",
+  "commandPrefixes": [
+    "/ls"
+  ],
+  "options": {
+    "limit": 30
+  }
+}

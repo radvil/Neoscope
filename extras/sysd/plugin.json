@@ -1,0 +1,20 @@
+{
+  "id": "sysd",
+  "name": "Systemd User Units",
+  "version": "1.0.0",
+  "api": 4,
+  "enabled": true,
+  "description": "Search systemd --user services: /sysd [filter]. Enter starts an inactive unit or stops an active one; Alt+Enter restarts. All actions require confirmation.",
+  "icon": "sysd.svg",
+  "searchBarIcon": "sysd.svg",
+  "commandPlaceholder": "Search systemd services…",
+  "showWhen": "always",
+  "exec": "sysd",
+  "commandPrefixes": [
+    "/sysd",
+    "/systemd"
+  ],
+  "options": {
+    "limit": 10
+  }
+}

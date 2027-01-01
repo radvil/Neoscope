@@ -96,6 +96,12 @@ pub enum Effect {
         /// Colorscheme identifier (e.g. `"lovi-sophia"`, or `"auto"`).
         name: String,
     },
+    /// Put `query` into the GUI search field, keeping the overlay open and
+    /// focused on the input (e.g. to "apply" a plugin prefix).
+    SetQuery {
+        /// Text to set in the search field (trimmed, non-empty).
+        query: String,
+    },
 }
 
 impl Effect {
@@ -108,6 +114,13 @@ impl Effect {
     pub fn auto_theme() -> Self {
         Self::SetTheme {
             name: "auto".to_string(),
+        }
+    }
+
+    /// Construct a `set_query` effect that puts `query` in the search field.
+    pub fn set_query(query: impl Into<String>) -> Self {
+        Self::SetQuery {
+            query: query.into(),
         }
     }
 }
@@ -328,6 +341,7 @@ mod tests {
             Effect::ClearCache,
             Effect::set_theme("lovi-sophia"),
             Effect::auto_theme(),
+            Effect::set_query("/ssh"),
         ]);
         let val = reply.clone().into_value();
         assert_eq!(
@@ -336,7 +350,8 @@ mod tests {
                 "effects": [
                     {"type": "clear_cache"},
                     {"type": "set_theme", "name": "lovi-sophia"},
-                    {"type": "set_theme", "name": "auto"}
+                    {"type": "set_theme", "name": "auto"},
+                    {"type": "set_query", "query": "/ssh"}
                 ]
             })
         );

@@ -7,6 +7,7 @@
   "description": "Find and focus open windows: /w, /win, /window (KWin WindowsRunner over D-Bus via busctl; KDE Plasma only; dormant elsewhere). Enter focuses the window.",
   "icon": "window.svg",
   "searchBarIcon": "window.svg",
+  "commandPlaceholder": "Search windows…",
   "showWhen": "always",
   "exec": "window",
   "commandPrefixes": ["/w", ":w"],

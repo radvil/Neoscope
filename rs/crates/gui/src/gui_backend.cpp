@@ -728,6 +728,17 @@ QVariantMap GuiBackend::launchBlocking(const QVariantMap &result, bool secondary
             return {{"ok", false}, {"error", err}};
         }
 
+        const QJsonArray guiEffects = obj.value(QStringLiteral("guiEffects")).toArray();
+        for (const QJsonValue &effectValue : guiEffects) {
+            const QJsonObject effectObj = effectValue.toObject();
+            if (effectObj.value(QStringLiteral("type")).toString() == QStringLiteral("set_query")) {
+                const QString query = effectObj.value(QStringLiteral("query")).toString();
+                if (!query.trimmed().isEmpty()) {
+                    return {{"ok", true}, {"setQuery", query}};
+                }
+            }
+        }
+
         return {{"ok", true}, {"_hide", true}};
     }
 

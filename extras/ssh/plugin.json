@@ -1,0 +1,20 @@
+{
+  "id": "ssh",
+  "name": "SSH Hosts",
+  "version": "1.0.0",
+  "api": 4,
+  "enabled": true,
+  "description": "Jump to SSH hosts from ~/.ssh/config: /ssh [filter]. Enter opens a terminal with ssh <alias>; Alt+Enter copies the ssh command.",
+  "icon": "ssh.svg",
+  "searchBarIcon": "ssh.svg",
+  "commandPlaceholder": "Search SSH hosts…",
+  "showWhen": "always",
+  "exec": "ssh",
+  "commandPrefixes": [
+    "/ssh"
+  ],
+  "options": {
+    "limit": 8,
+    "config": ""
+  }
+}

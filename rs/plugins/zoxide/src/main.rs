@@ -1,4 +1,3 @@
-use std::collections::HashMap;
 use std::path::Path;
 use std::process::{Command, Stdio};
 
@@ -96,7 +95,6 @@ fn search(query: &str, state: &State) -> Vec<Value> {
             .partial_cmp(&a.score)
             .unwrap_or(std::cmp::Ordering::Equal)
     });
-    let sessions = tmux_sessions_map();
     let mut out = Vec::new();
     for entry in &entries {
         if out.len() >= limit {
@@ -108,13 +106,12 @@ fn search(query: &str, state: &State) -> Vec<Value> {
         let Some(session) = session_name_for(&entry.path) else {
             continue;
         };
-        let attached = sessions.get(&session).copied().unwrap_or(false);
-        out.push(row_for(entry, &session, attached));
+        out.push(row_for(entry, &session));
     }
     out
 }
 
-fn row_for(entry: &ZoxideEntry, session: &str, attached: bool) -> Value {
+fn row_for(entry: &ZoxideEntry, session: &str) -> Value {
     let title = Path::new(&entry.path)
         .file_name()
         .and_then(|n| n.to_str())
@@ -130,7 +127,6 @@ fn row_for(entry: &ZoxideEntry, session: &str, attached: bool) -> Value {
         "icon": "zoxide.svg",
         "searchBarIcon": "zoxide.svg",
         "uiSlot": "",
-        "badge": if attached { "attached" } else { "" },
         "payload": {
             "path": entry.path,
             "session": session,
@@ -195,32 +191,6 @@ fn parse_zoxide_list(text: &str) -> Vec<ZoxideEntry> {
         });
     }
     out
-}
-
-fn tmux_sessions_map() -> HashMap<String, bool> {
-    let mut map = HashMap::new();
-    let Some(out) = run_tmux(&[
-        "list-sessions",
-        "-F",
-        "#{session_name}\t#{session_attached}",
-    ]) else {
-        return map;
-    };
-    if !out.status.success() {
-        return map;
-    }
-    for line in String::from_utf8_lossy(&out.stdout).lines() {
-        let mut it = line.splitn(2, '\t');
-        let name = it.next().unwrap_or("").trim();
-        let attached = it
-            .next()
-            .map(|v| !v.trim().is_empty() && v.trim() != "0")
-            .unwrap_or(false);
-        if !name.is_empty() {
-            map.insert(name.to_string(), attached);
-        }
-    }
-    map
 }
 
 fn tmux_bin() -> Option<String> {
@@ -502,18 +472,16 @@ mod tests {
     }
 
     #[test]
-    fn row_has_badge_and_payload() {
+    fn row_has_no_badge_and_keeps_payload() {
         let entry = ZoxideEntry {
             score: 1.0,
             path: "/home/me/project".to_string(),
         };
-        let row = row_for(&entry, "PROJECT", true);
+        let row = row_for(&entry, "PROJECT");
         assert_eq!(row["title"], json!("project"));
-        assert_eq!(row["badge"], json!("attached"));
+        assert!(row.get("badge").is_none());
         assert_eq!(row["payload"]["path"], json!("/home/me/project"));
         assert_eq!(row["payload"]["session"], json!("PROJECT"));
-        let row = row_for(&entry, "PROJECT", false);
-        assert_eq!(row["badge"], json!(""));
     }
 
     #[derive(Default)]

@@ -7,6 +7,7 @@
   "description": "Search emoji by name: /emoji fire, /emo fire, emoji fire, or :rocket:. Enter copies the emoji, Alt+Enter copies its :shortcode:. Index is built from compiled Unicode data at startup \u2014 no network, no runtime data files.",
   "icon": "emoji.svg",
   "searchBarIcon": "emoji.svg",
+  "commandPlaceholder": "Search emoji…",
   "showWhen": "always",
   "exec": "emoji",
   "commandPrefixes": [

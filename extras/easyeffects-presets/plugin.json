@@ -7,6 +7,7 @@
   "description": "List and load EasyEffects output presets: /fx, /ee, /preset. Enter loads the selected preset and shows a notification. Works with native or Flatpak EasyEffects (auto-detected).",
   "icon": "easyeffects-presets.svg",
   "searchBarIcon": "easyeffects-presets.svg",
+  "commandPlaceholder": "Search presets…",
   "showWhen": "command",
   "exec": "easyeffects-presets",
   "commandPrefixes": [
