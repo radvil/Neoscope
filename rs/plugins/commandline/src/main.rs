@@ -121,6 +121,22 @@ struct CmdDef {
 
 trait CommandRunner {
     fn run(&self, argv: &[String]) -> Result<(), String>;
+
+    /// Run `argv` and return trimmed stdout (for state-reading calls
+    /// such as KWin NightLight `inhibit`, which returns a cookie).
+    fn capture(&self, argv: &[String]) -> Result<String, String> {
+        let bin = argv.first().ok_or_else(|| "empty argv".to_string())?;
+        let out = Command::new(bin)
+            .args(&argv[1..])
+            .stdin(Stdio::null())
+            .stderr(Stdio::null())
+            .output()
+            .map_err(|e| format!("failed to run '{bin}': {e}"))?;
+        if !out.status.success() {
+            return Err(format!("'{bin}' failed ({})", out.status));
+        }
+        Ok(String::from_utf8_lossy(&out.stdout).trim().to_string())
+    }
 }
 
 struct SystemCommandRunner;
@@ -215,6 +231,10 @@ struct State {
     commands: Vec<CmdDef>,
     prefixes: Vec<String>,
     auto_colorscheme: bool,
+    /// Cookie from KWin NightLight `inhibit()` while *this plugin*
+    /// holds the inhibit; `None` when it does not. The plugin process
+    /// is long-lived, so the cookie survives between activations.
+    night_light_cookie: Option<u32>,
 }
 
 impl Default for State {
@@ -225,6 +245,7 @@ impl Default for State {
             prefixes: Vec::new(),
             command_remainder: None,
             auto_colorscheme: read_auto_colorscheme(),
+            night_light_cookie: None,
         }
     }
 }
@@ -455,6 +476,23 @@ fn handle(req: &Request, state: &mut State, runner: &dyn CommandRunner) -> Respo
         "activate" => {
             let payload = req.params.get("payload").cloned().unwrap_or(Value::Null);
             state.auto_colorscheme = read_auto_colorscheme();
+            // toggle-night-light is stateful (needs the inhibit cookie
+            // from the previous activation), unlike static argv presets —
+            // same precedent as toggle-dark-mode being special-cased.
+            let night_id = payload.get("id").and_then(Value::as_str).unwrap_or("");
+            let night_def = if night_id == "toggle-night-light" {
+                state.commands.iter().find(|d| d.id == night_id)
+            } else {
+                None
+            };
+            if let Some(def) = night_def.filter(|d| !d.dangerous) {
+                let _ = def;
+                let result = match toggle_night_light(&mut state.night_light_cookie, runner) {
+                    Ok(mode) => json!({"ok": true, "nightLight": mode}),
+                    Err(e) => json!({"ok": false, "error": e}),
+                };
+                return Response::ok(req.id, result);
+            }
             Response::ok(
                 req.id,
                 activate(&payload, &state.commands, runner, state.auto_colorscheme),
@@ -466,6 +504,47 @@ fn handle(req: &Request, state: &mut State, runner: &dyn CommandRunner) -> Respo
             "unknown_method",
             format!("unknown method: {}", req.method),
         ),
+    }
+}
+
+const NIGHT_LIGHT_CALL: &[&str] = &[
+    "busctl",
+    "--user",
+    "call",
+    "org.kde.KWin.NightLight",
+    "/org/kde/KWin/NightLight",
+    "org.kde.KWin.NightLight",
+];
+
+fn parse_cookie(stdout: &str) -> Option<u32> {
+    // busctl prints e.g. "u 7"; take the last whitespace token.
+    stdout.split_whitespace().next_back()?.parse::<u32>().ok()
+}
+
+/// Toggle *our* KWin NightLight inhibit: if this plugin holds a cookie,
+/// release it; otherwise inhibit and remember the returned cookie.
+/// Returns "inhibited"/"uninhibited" for the result payload. Errors
+/// (no busctl, no NightLight interface) propagate to the caller.
+fn toggle_night_light(
+    cookie: &mut Option<u32>,
+    runner: &dyn CommandRunner,
+) -> Result<String, String> {
+    if let Some(c) = *cookie {
+        let mut argv: Vec<String> = NIGHT_LIGHT_CALL.iter().map(|s| s.to_string()).collect();
+        argv.push("uninhibit".to_string());
+        argv.push("u".to_string());
+        argv.push(c.to_string());
+        runner.run(&argv)?;
+        *cookie = None;
+        Ok("uninhibited".to_string())
+    } else {
+        let mut argv: Vec<String> = NIGHT_LIGHT_CALL.iter().map(|s| s.to_string()).collect();
+        argv.push("inhibit".to_string());
+        let out = runner.capture(&argv)?;
+        let c = parse_cookie(&out)
+            .ok_or_else(|| format!("unexpected NightLight inhibit reply: {out:?}"))?;
+        *cookie = Some(c);
+        Ok("inhibited".to_string())
     }
 }
 
@@ -601,6 +680,8 @@ mod tests {
     #[derive(Default)]
     struct RecordingCommandRunner {
         recorded: Mutex<Vec<Vec<String>>>,
+        captured: Mutex<Vec<Vec<String>>>,
+        capture_reply: Mutex<Option<Result<String, String>>>,
     }
 
     impl RecordingCommandRunner {
@@ -614,6 +695,50 @@ mod tests {
             self.recorded.lock().unwrap().push(argv.to_vec());
             Ok(())
         }
+
+        fn capture(&self, argv: &[String]) -> Result<String, String> {
+            self.captured.lock().unwrap().push(argv.to_vec());
+            match &*self.capture_reply.lock().unwrap() {
+                Some(r) => r.clone(),
+                None => Ok("u 7".to_string()),
+            }
+        }
+    }
+
+    #[test]
+    fn night_light_toggle_inhibits_then_uninhibits_with_cookie() {
+        let runner = RecordingCommandRunner::default();
+        let mut cookie = None;
+        assert_eq!(
+            toggle_night_light(&mut cookie, &runner).unwrap(),
+            "inhibited"
+        );
+        assert_eq!(cookie, Some(7));
+        assert_eq!(
+            toggle_night_light(&mut cookie, &runner).unwrap(),
+            "uninhibited"
+        );
+        assert_eq!(cookie, None);
+        let captured = runner.captured.lock().unwrap().clone();
+        assert!(captured[0].iter().any(|a| a == "inhibit"));
+        let recorded = runner.recorded.lock().unwrap().clone();
+        assert!(recorded[0].iter().any(|a| a == "uninhibit"));
+        assert!(recorded[0].iter().any(|a| a == "7"));
+    }
+
+    #[test]
+    fn night_light_toggle_propagates_errors_and_keeps_cookie_state() {
+        let runner = RecordingCommandRunner::default();
+        *runner.capture_reply.lock().unwrap() = Some(Err("busctl failed".to_string()));
+        let mut cookie = None;
+        assert!(toggle_night_light(&mut cookie, &runner).is_err());
+        assert_eq!(cookie, None);
+    }
+
+    #[test]
+    fn night_light_preset_is_registered() {
+        let cmds = default_commands();
+        assert!(cmds.iter().any(|d| d.id == "toggle-night-light"));
     }
 
     #[test]
@@ -641,6 +766,7 @@ mod tests {
                 "clear-cache",
                 "toggle-dark-mode",
                 "toggle-transparency",
+                "toggle-night-light",
             ]
         );
         assert!(items
@@ -702,7 +828,7 @@ mod tests {
             .iter()
             .filter_map(|item| item.get("payload")?.get("id")?.as_str())
             .collect();
-        // All 7 defaults remain alongside the added command.
+        // All 8 defaults remain alongside the added command.
         assert_eq!(
             ids,
             vec![
@@ -712,6 +838,7 @@ mod tests {
                 "clear-cache",
                 "toggle-dark-mode",
                 "toggle-transparency",
+                "toggle-night-light",
                 "custom",
             ]
         );

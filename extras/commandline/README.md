@@ -1,6 +1,6 @@
 # Command Line
 
-Run registered commands only: /cmd [filter]. Defaults: Reboot and Power Off (KDE confirmation dialog), Lock Screen (two-step Enter confirmation), Clear Cache (all plugin caches + app index rebuild), Toggle Dark Mode. No arbitrary shell.
+Run registered commands only: /cmd [filter]. Defaults: Reboot and Power Off (KDE confirmation dialog), Lock Screen (two-step Enter confirmation), Clear Cache (all plugin caches + app index rebuild), Toggle Dark Mode, Toggle Transparency, Toggle Night Light (KWin `NightLight` inhibit/uninhibit; the long-lived plugin holds the inhibit cookie between activations, so toggling reflects this plugin's own inhibit). No arbitrary shell.
 
 ## Spec
 
