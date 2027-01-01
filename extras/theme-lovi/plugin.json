@@ -53,6 +53,25 @@
       }
     },
     {
+      "name": "lovi-corrupted",
+      "palette": {
+        "name": "lovi-corrupted",
+        "bg": "#171D2B",
+        "surface": "#232C3D",
+        "fg": "#E5D7B8",
+        "muted": "#8C97A8",
+        "accent": "#A7B9B1",
+        "border": "#4A5870"
+      },
+      "sideEffects": {
+        "dryRunByDefault": true,
+        "nvimReload": {
+          "command": "LoviReload {variant}",
+          "variant": "corrupted"
+        }
+      }
+    },
+    {
       "name": "lovi-fuoco",
       "palette": {
         "name": "lovi-fuoco",
@@ -157,12 +176,12 @@
       "name": "lovi-romeo",
       "palette": {
         "name": "lovi-romeo",
-        "bg": "#2A233B",
-        "surface": "#433B53",
-        "fg": "#dcdbdd",
-        "muted": "#928b9f",
-        "accent": "#9584be",
-        "border": "#a39fad"
+        "bg": "#EFE8D9",
+        "surface": "#E0D3BB",
+        "fg": "#35291D",
+        "muted": "#8A7E6D",
+        "accent": "#625068",
+        "border": "#7A6E62"
       },
       "sideEffects": {
         "dryRunByDefault": true,

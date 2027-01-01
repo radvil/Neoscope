@@ -348,8 +348,8 @@ fn lovi_apply_argv(theme_name: &str) -> Vec<String> {
 }
 
 /// Decide the Alt+Enter lovi step purely (no spawning): only
-/// `theme-lovi`-pack rows, only on `secondary`, and only in `real`
-/// side-effect mode. Returns the report object embedded in the result.
+/// `theme-lovi`-pack rows, only on `secondary`. An explicit Alt+Enter
+/// gesture runs by default; env-forced dry-run still suppresses it.
 fn plan_lovi_theme(theme_name: &str, source_plugin: &str, secondary: bool, mode: &str) -> Value {
     let argv = lovi_apply_argv(theme_name);
     if !secondary {
@@ -358,7 +358,7 @@ fn plan_lovi_theme(theme_name: &str, source_plugin: &str, secondary: bool, mode:
     if source_plugin != "theme-lovi" {
         return json!({"status": "skipped", "reason": "not a theme-lovi pack row", "argv": argv});
     }
-    if mode != "real" {
+    if mode != "real" && env_forces_dry_run_side_effects() {
         return json!({"status": "dry-run", "argv": argv});
     }
     json!({"status": "spawn", "argv": argv})
@@ -402,11 +402,28 @@ fn apply_lovi_theme(plan: &Value) -> Value {
 fn activate(payload: &Value, secondary: bool, options: &Value, state: &mut State) -> Value {
     let action = payload.get("action").and_then(Value::as_str).unwrap_or("");
     match action {
-        "follow-system" => json!({
-            "ok": true,
-            "action": "follow-system",
-            "effects": [Effect::auto_theme()],
-        }),
+        "follow-system" => {
+            let lovi_reset = if env_forces_dry_run_side_effects() {
+                json!({"status": "dry-run", "argv": ["lovi-theme", "reset", "--yes"]})
+            } else if let Some(bin) = which("lovi-theme") {
+                let spawned = Command::new(bin)
+                    .args(["reset", "--yes"])
+                    .stdin(Stdio::null())
+                    .stdout(Stdio::null())
+                    .stderr(Stdio::null())
+                    .spawn()
+                    .is_ok();
+                json!({"status": if spawned { "spawned" } else { "error" }, "argv": ["lovi-theme", "reset", "--yes"]})
+            } else {
+                json!({"status": "skipped", "reason": "lovi-theme not found", "argv": ["lovi-theme", "reset", "--yes"]})
+            };
+            json!({
+                "ok": true,
+                "action": "follow-system",
+                "loviTheme": lovi_reset,
+                "effects": [Effect::auto_theme()],
+            })
+        }
         "set-colorscheme" => {
             let name = payload
                 .get("name")
@@ -580,6 +597,17 @@ fn plan_wallpaper_action(wp: &Value) -> Option<PlannedAction> {
         detail: path.clone(),
         command: vec!["plasma-apply-wallpaperimage".to_string(), path],
     })
+}
+
+fn env_forces_dry_run_side_effects() -> bool {
+    if let Ok(v) = std::env::var("NEOSCOPE_THEME_APPLY_SIDEEFFECTS") {
+        let v = v.trim();
+        return v.eq_ignore_ascii_case("dry-run")
+            || v.eq_ignore_ascii_case("dryrun")
+            || v == "0"
+            || v.eq_ignore_ascii_case("false");
+    }
+    false
 }
 
 fn side_effects_mode(options: &Value) -> String {
@@ -786,9 +814,14 @@ mod tests {
         assert_eq!(p["status"], json!("skipped"));
         let p = plan_lovi_theme("nord", "theme-nord", true, "real");
         assert_eq!(p["status"], json!("skipped"));
-        // Dry-run (the default) plans but does not spawn.
+        // Explicit Alt+Enter on a lovi row spawns by default (even when
+        // side-effect mode is dry-run), unless env forces dry-run.
         let p = plan_lovi_theme("lovi-sophia", "theme-lovi", true, "dry-run");
-        assert_eq!(p["status"], json!("dry-run"));
+        if env_forces_dry_run_side_effects() {
+            assert_eq!(p["status"], json!("dry-run"));
+        } else {
+            assert_eq!(p["status"], json!("spawn"));
+        }
         assert_eq!(p["argv"][2], json!("sophia"));
         // Real mode on a lovi row spawns.
         let p = plan_lovi_theme("lovi-sophia", "theme-lovi", true, "real");
