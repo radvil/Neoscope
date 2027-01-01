@@ -286,6 +286,9 @@ pub struct DaemonState {
     pub buffer_path: std::path::PathBuf,
     /// Indexed desktop apps.
     pub apps: Vec<DesktopEntry>,
+    /// Live window snapshot taken when the overlay opens (KWin WindowsRunner)
+    /// used to badge/focus running apps while `focusExistingWindow` is on.
+    pub window_snapshot: Vec<apps::WindowInfo>,
     /// Loaded config.
     pub config: Config,
     /// Discovered plugins.
@@ -315,6 +318,17 @@ impl std::fmt::Debug for DaemonState {
 }
 
 impl DaemonState {
+    /// Refresh the live-window snapshot used by app row badges and the
+    /// enter-to-focus behavior. Clears it (and skips the KWin call) when
+    /// `focusExistingWindow` is disabled.
+    fn refresh_window_snapshot(&mut self) {
+        if self.config.focus_existing_window {
+            self.window_snapshot = apps::window_snapshot();
+        } else {
+            self.window_snapshot.clear();
+        }
+    }
+
     /// Handle one synchronous IPC command under lock.
     pub fn handle(&mut self, msg: &Value) -> Value {
         self.flush_if_expired();
@@ -328,6 +342,7 @@ impl DaemonState {
                     .unwrap_or("")
                     .to_string();
                 self.visible = true;
+                self.refresh_window_snapshot();
                 if !seed.is_empty() {
                     self.last_seed = seed;
                 }
@@ -346,6 +361,7 @@ impl DaemonState {
                         .unwrap_or("")
                         .to_string();
                     self.visible = true;
+                    self.refresh_window_snapshot();
                     if !seed.is_empty() {
                         self.last_seed = seed;
                     }
@@ -364,6 +380,7 @@ impl DaemonState {
                 let key = msg.get("key").and_then(Value::as_str).unwrap_or("");
                 if !self.visible {
                     self.visible = true;
+                    self.refresh_window_snapshot();
                 }
                 self.apply_buffered_key(key);
                 if self.visible {
@@ -387,6 +404,17 @@ impl DaemonState {
                     .get("terminal")
                     .and_then(Value::as_bool)
                     .unwrap_or(false);
+                let window_id = msg
+                    .get("windowId")
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .trim();
+                if !window_id.is_empty()
+                    && self.config.focus_existing_window
+                    && apps::focus_window_by_id(window_id)
+                {
+                    return json!({"ok": true, "focused": true});
+                }
                 if exec.trim().is_empty() {
                     return json!({"ok": false, "error": "missing exec"});
                 }

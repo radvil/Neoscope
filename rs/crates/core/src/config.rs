@@ -56,6 +56,10 @@ pub struct Config {
     /// Hide cursor when launcher is shown (`hideCursorOnShow`, default `true`).
     /// Cursor reappears on mouse movement.
     pub hide_cursor_on_show: bool,
+    /// Focus an existing app window instead of launching a new instance
+    /// (`focusExistingWindow`, default `true`). Also drives the `Active`
+    /// badge and the window-title subtitle on app rows.
+    pub focus_existing_window: bool,
     /// Exit the GUI process after being hidden for `respawnTimeoutMs` (`suicideOnIdle`, default `false`).
     pub suicide_on_idle: bool,
     /// Idle duration in ms before exiting the hidden GUI (`respawnTimeoutMs`, default 30000, min 1000).
@@ -78,6 +82,7 @@ impl Default for Config {
             search_position: SearchPosition::Center,
             animate_search: false,
             hide_cursor_on_show: true,
+            focus_existing_window: true,
             suicide_on_idle: false,
             respawn_timeout_ms: 30_000,
             plugins: Map::new(),
@@ -159,6 +164,9 @@ impl Config {
                 }
                 "hideCursorOnShow" => {
                     self.hide_cursor_on_show = python_truthy(&value);
+                }
+                "focusExistingWindow" => {
+                    self.focus_existing_window = python_truthy(&value);
                 }
                 "suicideOnIdle" => {
                     self.suicide_on_idle = python_truthy(&value);
@@ -321,4 +329,20 @@ pub fn save_user_map(path: &Path, map: &Map<String, Value>) -> Result<(), String
         return Err(format!("cannot save config {}: {err}", path.display()));
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn focus_existing_window_defaults_true_and_parses_false() {
+        assert!(Config::default().focus_existing_window);
+        let mut cfg = Config::default();
+        let mut map = Map::new();
+        map.insert("focusExistingWindow".to_string(), json!(false));
+        cfg.apply(map);
+        assert!(!cfg.focus_existing_window);
+    }
 }

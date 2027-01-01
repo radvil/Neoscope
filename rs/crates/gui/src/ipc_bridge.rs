@@ -530,7 +530,11 @@ pub extern "C" fn neoscope_gui_hide() -> bool {
 }
 
 #[no_mangle]
-pub extern "C" fn neoscope_gui_launch(exec: *const c_char, terminal: bool) -> bool {
+pub extern "C" fn neoscope_gui_launch(
+    exec: *const c_char,
+    terminal: bool,
+    window_id: *const c_char,
+) -> bool {
     let exec = unsafe {
         if exec.is_null() {
             return false;
@@ -540,9 +544,19 @@ pub extern "C" fn neoscope_gui_launch(exec: *const c_char, terminal: bool) -> bo
             Err(_) => return false,
         }
     };
+    let window_id = unsafe {
+        if window_id.is_null() {
+            String::new()
+        } else {
+            CStr::from_ptr(window_id)
+                .to_str()
+                .unwrap_or("")
+                .to_string()
+        }
+    };
     let resp = ipc::send_request(
         &neoscope_core::paths::socket_path(),
-        &json!({"cmd":"launch","exec": exec, "terminal": terminal}),
+        &json!({"cmd":"launch","exec": exec, "terminal": terminal, "windowId": window_id}),
     );
     matches!(resp, Ok(v) if v.get("ok").and_then(|x| x.as_bool()) == Some(true))
 }

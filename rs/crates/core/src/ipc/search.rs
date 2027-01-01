@@ -83,6 +83,32 @@ enum SearchPrep {
     Full(PreparedSearch),
 }
 
+/// Build the result row for a desktop app. When a live window matches
+/// (`active`), the row gets an `Active` badge, the window title as its
+/// subtitle (what Enter will focus) and the window id in its payload.
+fn app_result_row(app: &apps::DesktopEntry, active: Option<&apps::WindowInfo>) -> Value {
+    let subtitle = active
+        .map(|win| win.title.clone())
+        .filter(|title| !title.trim().is_empty())
+        .unwrap_or_else(|| app.exec.clone());
+    let mut item = json!({
+        "kind": "app",
+        "plugin": "",
+        "title": app.name,
+        "subtitle": subtitle,
+        "icon": app.icon,
+        "searchBarIcon": "",
+        "uiSlot": "",
+        "payload": {"exec": app.exec, "terminal": app.terminal}
+    });
+    if let Some(win) = active {
+        item["payload"]["windowId"] = json!(win.id);
+        item["badges"] = json!(["Active"]);
+        item["ui"] = json!({"row": {"badgeTone": "success"}});
+    }
+    item
+}
+
 fn prepare_search(state: &Mutex<DaemonState>, msg: &Value) -> SearchPrep {
     let timing_start = std::time::Instant::now();
     let query = msg.get("query").and_then(Value::as_str).unwrap_or("");
@@ -100,19 +126,15 @@ fn prepare_search(state: &Mutex<DaemonState>, msg: &Value) -> SearchPrep {
     let results: Vec<Value> = if command_mode || slash_only {
         Vec::new()
     } else {
+        let focus_existing = st.config.focus_existing_window;
+        let window_snapshot = st.window_snapshot.clone();
         apps::search_apps(&st.apps, query, limit)
             .into_iter()
             .map(|app| {
-                json!({
-                    "kind": "app",
-                    "plugin": "",
-                    "title": app.name,
-                    "subtitle": app.exec,
-                    "icon": app.icon,
-                    "searchBarIcon": "",
-                    "uiSlot": "",
-                    "payload": {"exec": app.exec, "terminal": app.terminal}
-                })
+                let active = focus_existing
+                    .then(|| apps::match_window(&window_snapshot, &app))
+                    .flatten();
+                app_result_row(&app, active)
             })
             .collect()
     };
@@ -1212,5 +1234,46 @@ for line in sys.stdin:
 
         state.lock().unwrap().stop_all_plugins();
         let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+#[cfg(test)]
+mod app_row_tests {
+    use super::*;
+    use crate::apps::{DesktopEntry, WindowInfo};
+
+    fn app() -> DesktopEntry {
+        DesktopEntry {
+            id: "firefox.desktop".to_string(),
+            name: "Firefox".to_string(),
+            name_lower: "firefox".to_string(),
+            exec: "firefox %u".to_string(),
+            exec_lower: "firefox %u".to_string(),
+            exec_tokens: vec!["firefox".to_string(), "%u".to_string()],
+            icon: "firefox".to_string(),
+            terminal: false,
+        }
+    }
+
+    #[test]
+    fn active_app_row_gets_badge_window_title_and_id() {
+        let win = WindowInfo {
+            id: "0_abc".to_string(),
+            title: "Firefox — Home".to_string(),
+            app: "firefox".to_string(),
+        };
+        let row = app_result_row(&app(), Some(&win));
+        assert_eq!(row["subtitle"], json!("Firefox — Home"));
+        assert_eq!(row["badges"], json!(["Active"]));
+        assert_eq!(row["payload"]["windowId"], json!("0_abc"));
+        assert_eq!(row["payload"]["exec"], json!("firefox %u"));
+    }
+
+    #[test]
+    fn inactive_app_row_keeps_exec_subtitle_without_badge() {
+        let row = app_result_row(&app(), None);
+        assert_eq!(row["subtitle"], json!("firefox %u"));
+        assert!(row.get("badges").is_none());
+        assert!(row["payload"].get("windowId").is_none());
     }
 }

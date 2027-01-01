@@ -6,6 +6,7 @@
   "searchPosition": "center",
   "animateSearch": false,
   "hideCursorOnShow": true,
+  "focusExistingWindow": true,
   "suicideOnIdle": false,
   "respawnTimeoutMs": 30000,
   "plugins": {

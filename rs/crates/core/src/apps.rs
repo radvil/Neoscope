@@ -11,6 +11,8 @@ use std::path::{Path, PathBuf};
 use std::process::Child;
 use std::sync::{mpsc, Mutex, OnceLock};
 
+use serde_json::Value;
+
 /// One launchable desktop application.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DesktopEntry {
@@ -614,4 +616,352 @@ fn find_terminal() -> Option<String> {
         }
     }
     None
+}
+
+/// One live top-level window as reported by KWin's WindowsRunner.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct WindowInfo {
+    /// KWin WindowsRunner window id.
+    pub id: String,
+    /// Window title (without any `" - App"` suffix).
+    pub title: String,
+    /// Application/class name reported by KWin.
+    pub app: String,
+}
+
+/// Lookup key: lowercase alphanumerics only, so `"Google Chrome"`,
+/// `"Google-chrome"` and `"google_chrome"` all compare equal.
+fn window_key(s: &str) -> String {
+    s.chars()
+        .filter(|c| c.is_alphanumeric())
+        .flat_map(char::to_lowercase)
+        .collect()
+}
+
+fn app_window_keys(app: &DesktopEntry) -> (String, String, String) {
+    let name_key = window_key(&app.name);
+    let exec_key = exec_binary(&app.exec_tokens)
+        .and_then(|bin| Path::new(bin).file_name())
+        .and_then(|n| n.to_str())
+        .map(window_key)
+        .unwrap_or_default();
+    // KWin reports reverse-DNS app ids for some apps (e.g. "org.kde.dolphin"
+    // for Dolphin); the desktop file id ("org.kde.dolphin.desktop") matches
+    // that directly. Spaces in the id normalize the same way.
+    let id_key = window_key(
+        app.id
+            .trim()
+            .rsplit('/')
+            .next()
+            .unwrap_or("")
+            .trim_end_matches(".desktop"),
+    );
+    (name_key, exec_key, id_key)
+}
+
+/// Pick the top-ranked live window belonging to `app` from a snapshot.
+///
+/// Matching compares normalized keys of the desktop entry (name, desktop
+/// file id, exec basename) against the window's application/class name, and
+/// also against the last dot segment of reverse-DNS window classes like
+/// `org.kde.dolphin` (so `Dolphin`, `dolphin` and `org.kde.dolphin` all
+/// resolve). Returns the first best match, preserving snapshot order on ties.
+pub fn match_window<'a>(windows: &'a [WindowInfo], app: &DesktopEntry) -> Option<&'a WindowInfo> {
+    let (name_key, exec_key, id_key) = app_window_keys(app);
+    if name_key.is_empty() && exec_key.is_empty() && id_key.is_empty() {
+        return None;
+    }
+    let mut best: Option<(u8, &WindowInfo)> = None;
+    for win in windows {
+        let app_key = window_key(&win.app);
+        let tail_key = win
+            .app
+            .rsplit('.')
+            .next()
+            .map(window_key)
+            .unwrap_or_default();
+        let score = if (!name_key.is_empty() && app_key == name_key)
+            || (!id_key.is_empty() && app_key == id_key)
+        {
+            4
+        } else if !exec_key.is_empty() && app_key == exec_key {
+            3
+        } else if (!name_key.is_empty() && tail_key == name_key)
+            || (!exec_key.is_empty() && tail_key == exec_key)
+        {
+            2
+        } else {
+            continue;
+        };
+        let better = match best {
+            Some((best_score, _)) => score > best_score,
+            None => true,
+        };
+        if better {
+            best = Some((score, win));
+        }
+    }
+    best.map(|(_, win)| win)
+}
+
+/// Query KWin's WindowsRunner for all live windows (KDE Plasma only;
+/// returns an empty list elsewhere or when KWin is unreachable).
+pub fn window_snapshot() -> Vec<WindowInfo> {
+    let out = match std::process::Command::new("busctl")
+        .args([
+            "--user",
+            "--json=short",
+            "call",
+            "org.kde.KWin",
+            "/WindowsRunner",
+            "org.kde.krunner1",
+            "Match",
+            "s",
+            "",
+        ])
+        .stdin(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .output()
+    {
+        Ok(out) => out,
+        Err(_) => return Vec::new(),
+    };
+    if !out.status.success() {
+        return Vec::new();
+    }
+    let payload: Value = match serde_json::from_slice(&out.stdout) {
+        Ok(value) => value,
+        Err(_) => return Vec::new(),
+    };
+    let entries = payload
+        .get("data")
+        .and_then(Value::as_array)
+        .and_then(|a| a.first())
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    parse_window_entries(&entries)
+}
+
+/// Parse WindowsRunner match entries into deduplicated [`WindowInfo`] values.
+///
+/// Entries are `[id, title, app, relevance, score, {subtext: {data}}]`.
+/// Virtual desktops, Neoscope's own overlay and duplicate ids are dropped;
+/// for duplicate ids the highest-score entry wins.
+pub(crate) fn parse_window_entries(entries: &[Value]) -> Vec<WindowInfo> {
+    let mut out: Vec<WindowInfo> = Vec::new();
+    let mut index: HashMap<String, usize> = HashMap::new();
+    let mut scores: Vec<f64> = Vec::new();
+    for entry in entries {
+        let Some(arr) = entry.as_array() else {
+            continue;
+        };
+        let id = arr
+            .first()
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .trim()
+            .to_string();
+        if id.is_empty() || id.starts_with("8_") {
+            continue;
+        }
+        let mut title = arr
+            .get(1)
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .trim()
+            .to_string();
+        let mut app = arr
+            .get(2)
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .trim()
+            .to_string();
+        // WindowsRunner sometimes leaves the app/class field empty; fall
+        // back to the `"Title - App"` suffix (same split the window plugin
+        // uses) and drop the suffix from the displayed title then.
+        if app.is_empty() && !title.is_empty() {
+            if let Some((left, right)) = title.rsplit_once(" - ") {
+                let suffix = right.trim();
+                let head = left.trim();
+                if !suffix.is_empty() && !head.is_empty() {
+                    app = suffix.to_string();
+                    title = head.to_string();
+                }
+            }
+        }
+        if title.is_empty() || app.is_empty() {
+            continue;
+        }
+        let subtext = arr
+            .get(5)
+            .and_then(Value::as_object)
+            .and_then(|p| p.get("subtext"))
+            .and_then(Value::as_object)
+            .and_then(|o| o.get("data"))
+            .and_then(Value::as_str)
+            .unwrap_or("");
+        if subtext.to_lowercase().starts_with("switch to desktop") {
+            continue;
+        }
+        let app_l = app.to_lowercase();
+        if app_l == "neoscope"
+            || app_l == "neoscope-gui"
+            || title.to_lowercase().contains("neoscope-gui")
+        {
+            continue;
+        }
+        let score = arr.get(4).and_then(Value::as_f64).unwrap_or(0.0);
+        if let Some(&pos) = index.get(&id) {
+            if score > scores[pos] {
+                out[pos].title = title;
+                out[pos].app = app;
+                scores[pos] = score;
+            }
+            continue;
+        }
+        index.insert(id.clone(), out.len());
+        out.push(WindowInfo { id, title, app });
+        scores.push(score);
+    }
+    out
+}
+
+/// Ask KWin to focus the window with `id`. Returns whether the D-Bus call
+/// succeeded (the window itself may still have vanished in the meantime).
+pub fn focus_window_by_id(id: &str) -> bool {
+    let id = id.trim();
+    if id.is_empty() {
+        return false;
+    }
+    let status = std::process::Command::new("busctl")
+        .args([
+            "--user",
+            "call",
+            "org.kde.KWin",
+            "/WindowsRunner",
+            "org.kde.krunner1",
+            "Run",
+            "ss",
+            id,
+            "",
+        ])
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status();
+    matches!(status, Ok(s) if s.success())
+}
+
+#[cfg(test)]
+mod window_tests {
+    use super::*;
+    use serde_json::json;
+
+    fn app(name: &str, exec_tokens: &[&str]) -> DesktopEntry {
+        let tokens: Vec<String> = exec_tokens.iter().map(|s| (*s).to_string()).collect();
+        DesktopEntry {
+            id: String::new(),
+            name: name.to_string(),
+            name_lower: name.to_lowercase(),
+            exec: tokens.join(" "),
+            exec_lower: tokens.join(" ").to_lowercase(),
+            exec_tokens: tokens,
+            icon: String::new(),
+            terminal: false,
+        }
+    }
+
+    fn entry(id: &str, title: &str, app_name: &str, score: f64) -> Value {
+        json!([id, title, app_name, 100, score, {"subtext": {"type": "s", "data": "Activate running window"}}])
+    }
+
+    #[test]
+    fn parse_window_entries_dedupes_and_filters() {
+        let entries = vec![
+            entry("0_a", "Old Title", "Alacritty", 0.5),
+            entry("0_a", "New Title", "Alacritty", 0.8),
+            entry("8_desktop", "A", "user-desktop", 1.0),
+            entry("0_self", "neoscope-gui", "neoscope-gui", 1.0),
+        ];
+        let windows = parse_window_entries(&entries);
+        assert_eq!(windows.len(), 1);
+        assert_eq!(windows[0].id, "0_a");
+        assert_eq!(windows[0].title, "New Title");
+        assert_eq!(windows[0].app, "Alacritty");
+    }
+
+    #[test]
+    fn parse_window_entries_falls_back_to_title_suffix_when_app_is_empty() {
+        let entries = vec![
+            entry("0_brave", "YouTube - Brave Origin", "", 0.8),
+            entry("0_plain", "Orphan Window", "", 0.5),
+        ];
+        let windows = parse_window_entries(&entries);
+        assert_eq!(windows.len(), 1);
+        assert_eq!(windows[0].app, "Brave Origin");
+        assert_eq!(windows[0].title, "YouTube");
+    }
+
+    #[test]
+    fn match_window_prefers_name_over_exec_and_is_case_insensitive() {
+        let windows = vec![
+            WindowInfo {
+                id: "w1".into(),
+                title: "VS Code - project".into(),
+                app: "Code".into(),
+            },
+            WindowInfo {
+                id: "w2".into(),
+                title: "Google Chrome".into(),
+                app: "Google-chrome".into(),
+            },
+        ];
+        let code = app("Visual Studio Code", &["code", "%F"]);
+        assert_eq!(match_window(&windows, &code).map(|w| w.id.as_str()), Some("w1"));
+        let chrome = app("Google Chrome", &["google-chrome-stable", "%U"]);
+        assert_eq!(match_window(&windows, &chrome).map(|w| w.id.as_str()), Some("w2"));
+        let unknown = app("Firefox", &["firefox"]);
+        assert!(match_window(&windows, &unknown).is_none());
+    }
+
+    #[test]
+    fn match_window_handles_reverse_dns_window_classes() {
+        let windows = vec![WindowInfo {
+            id: "d".into(),
+            title: "Home — Dolphin".into(),
+            app: "org.kde.dolphin".into(),
+        }];
+        let mut dolphin = app("Dolphin", &["dolphin"]);
+        dolphin.id = "org.kde.dolphin.desktop".into();
+        assert_eq!(
+            match_window(&windows, &dolphin).map(|w| w.id.as_str()),
+            Some("d")
+        );
+        // Without the desktop id the last dot segment still resolves.
+        let generic = app("Dolphin", &["dolphin"]);
+        assert_eq!(
+            match_window(&windows, &generic).map(|w| w.id.as_str()),
+            Some("d")
+        );
+    }
+
+    #[test]
+    fn match_window_picks_top_ranked_of_multiple_windows() {
+        let windows = vec![
+            WindowInfo {
+                id: "low".into(),
+                title: "Alacritty".into(),
+                app: "Alacritty".into(),
+            },
+            WindowInfo {
+                id: "high".into(),
+                title: "Alacritty — build".into(),
+                app: "Alacritty".into(),
+            },
+        ];
+        let alacritty = app("Alacritty", &["alacritty"]);
+        // Ties keep snapshot order; both windows match the same app key.
+        assert_eq!(match_window(&windows, &alacritty).map(|w| w.id.as_str()), Some("low"));
+    }
 }
