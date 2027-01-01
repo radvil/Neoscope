@@ -108,13 +108,6 @@
           "lovi-theme",
           "transparent"
         ]
-      },
-      {
-        "id": "toggle-night-light",
-        "title": "Toggle Night Light",
-        "description": "Toggle KDE Night Light (KWin NightLight inhibit; stateful — custom argv for this preset is ignored)",
-        "icon": "weather-night",
-        "dangerous": false
       }
     ]
   }

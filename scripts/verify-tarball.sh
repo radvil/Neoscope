@@ -101,7 +101,7 @@ cat <<'CHECKLIST'
 [ ] Web search: no app match shows Google/Wikipedia/Brave rows; Tab/Shift+Tab cycles provider and the search-bar icon follows
 [ ] Position: Ctrl+J/Ctrl+K moves the panel live (clamped, no wrap); position persists after a submitted query, not after Esc
 [ ] Alt+N (experimental): opens the selected app on virtual desktop N; openAppOnDesktop: false disables it
-[ ] Extras spot-checks (when installed): /cmd toggle-night-light toggles KDE Night Light; /ssh Enter runs ssh-add (askpass prompt); /theme Alt+Enter on a lovi row also runs lovi-theme apply
+[ ] Extras spot-checks (when installed): /ssh Enter runs ssh-add (askpass prompt); /theme Alt+Enter on a lovi row also runs lovi-theme apply
 [ ] Service: systemctl --user enable --now neoscope.service; restart works
 [ ] Config: ~/.config/neoscope/config.json created/migrated as expected; no writes to data dir
 CHECKLIST
