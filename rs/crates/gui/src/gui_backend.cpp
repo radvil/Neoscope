@@ -19,6 +19,10 @@
 extern "C" {
 char *neoscope_gui_palette_json();
 char *neoscope_gui_search_position();
+char *neoscope_gui_search_position_cycle_down();
+char *neoscope_gui_search_position_cycle_up();
+bool neoscope_gui_animate_search_position();
+bool neoscope_gui_persist_search_position(const char *pos);
 int neoscope_gui_max_visible_rows();
 bool neoscope_gui_animate_search();
 bool neoscope_gui_hide_cursor_on_show();
@@ -232,6 +236,29 @@ QString GuiBackend::searchPosition() const
 {
     const QString v = take_string(neoscope_gui_search_position());
     return v.isEmpty() ? QStringLiteral("center") : v;
+}
+
+QString GuiBackend::searchPositionCycleDown() const
+{
+    const QString v = take_string(neoscope_gui_search_position_cycle_down());
+    return v.isEmpty() ? QStringLiteral("Ctrl+J") : v;
+}
+
+QString GuiBackend::searchPositionCycleUp() const
+{
+    const QString v = take_string(neoscope_gui_search_position_cycle_up());
+    return v.isEmpty() ? QStringLiteral("Ctrl+K") : v;
+}
+
+bool GuiBackend::animateSearchPosition() const
+{
+    return neoscope_gui_animate_search_position();
+}
+
+bool GuiBackend::persistSearchPosition(const QString &pos)
+{
+    const QByteArray bytes = pos.toUtf8();
+    return neoscope_gui_persist_search_position(bytes.constData());
 }
 
 int GuiBackend::maxVisibleRows() const

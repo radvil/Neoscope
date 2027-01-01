@@ -18,6 +18,15 @@ Window {
     // "top" | "center" (default) | "bottom", from config.json,
     // refreshed on reload_config (paletteChanged).
     property string searchPosition: backend.searchPosition()
+    // Live position toggle (Ctrl+J/Ctrl+K by default): searchPosition is
+    // the live value; savedSearchPosition is the persisted config value.
+    // The live value is saved only on submit (launchRow), never per
+    // keypress; Escape/cancel discards it.
+    property string savedSearchPosition: backend.searchPosition()
+    property bool searchPositionDirty: false
+    property string searchPositionCycleDown: backend.searchPositionCycleDown()
+    property string searchPositionCycleUp: backend.searchPositionCycleUp()
+    property bool animateSearchPosition: backend.animateSearchPosition()
     property bool animateSearch: backend.animateSearch()
     property bool hideCursorOnShow: backend.hideCursorOnShow()
     property bool cursorHidePending: false
@@ -29,6 +38,11 @@ Window {
         : searchPosition === "bottom"
             ? screenH - searchHeight - Math.round(80 * uiScale)
             : Math.round(screenH * 0.42 - searchHeight / 2)
+
+    Behavior on searchY {
+        enabled: root.animateSearchPosition
+        NumberAnimation { duration: 200; easing.type: Easing.OutCubic }
+    }
 
     // === Layout metrics ===
     // Equal block & inline padding around the search pill
@@ -197,7 +211,15 @@ Window {
     // === Functions ===
     function refreshTheme() {
         root.pal = backend.currentPalette()
-        root.searchPosition = backend.searchPosition()
+        const saved = backend.searchPosition()
+        root.savedSearchPosition = saved
+        // A palette refresh mid-session (theme preview) must not revert
+        // an unsaved live position toggle.
+        if (!root.searchPositionDirty)
+            root.searchPosition = saved
+        root.searchPositionCycleDown = backend.searchPositionCycleDown()
+        root.searchPositionCycleUp = backend.searchPositionCycleUp()
+        root.animateSearchPosition = backend.animateSearchPosition()
         root.maxVisibleRows = backend.maxVisibleRows()
         root.animateSearch = backend.animateSearch()
         root.hideCursorOnShow = backend.hideCursorOnShow()
@@ -219,6 +241,11 @@ Window {
         root.pendingActionRow = -1
         root.pendingActionGeneration = -1
         resultsPanel.collapse()
+        // Discard any unsaved live position (submit already persisted it
+        // in launchRow; cancel/Escape lands here without persisting).
+        root.searchPosition = root.savedSearchPosition
+        root.searchPositionDirty = false
+        positionDebounce.stop()
         root.commandPrefix = ""
         root.commandIcon = ""
         root.commandPlaceholder = ""
@@ -254,6 +281,13 @@ Window {
     function launchRow(rowIndex, secondary) {
         if (root.launchInFlight || rowIndex < 0 || rowIndex >= root.results.length)
             return
+        // Query finished: persist a live position toggle now (once, not
+        // per keypress). Escape/cancel never reaches here, so it discards.
+        if (root.searchPositionDirty) {
+            backend.persistSearchPosition(root.searchPosition)
+            root.savedSearchPosition = root.searchPosition
+            root.searchPositionDirty = false
+        }
         backend.clearColorschemePreview()
         root.launchInFlight = true
         root.pendingLaunchRow = rowIndex
@@ -446,6 +480,26 @@ Window {
     }
 
     // === Keyboard ===
+    // Live position toggle: move one step (top->center->bottom), clamped
+    // at the edges (no wrap). Spam is debounced 1s: presses while the
+    // guard runs are ignored, so each accepted press lands immediately
+    // but a held/repeated key cannot tunnel through all positions.
+    function cycleSearchPosition(delta) {
+        if (positionDebounce.running)
+            return false
+        const order = ["top", "center", "bottom"]
+        let i = order.indexOf(root.searchPosition)
+        if (i < 0)
+            i = 1
+        const next = Math.max(0, Math.min(order.length - 1, i + delta))
+        if (next === i)
+            return false
+        root.searchPosition = order[next]
+        root.searchPositionDirty = root.searchPosition !== root.savedSearchPosition
+        positionDebounce.restart()
+        return true
+    }
+
     // Google multi-provider cycling: Tab/Shift+Tab and Ctrl+L/Ctrl+H move
     // the selection within the google plugin's provider rows only (Google
     // first, so index 0 after a fresh search is always the default). The
@@ -469,6 +523,19 @@ Window {
 
     function handleKey(event) {
         const ctrl = (event.modifiers & Qt.ControlModifier) !== 0
+        // Position toggle first (configurable combos, default Ctrl+K/Ctrl+J):
+        // must win over plugin keybindings, whose lookup runs below.
+        const combo0 = root.keyCombo(event.modifiers, event.key)
+        if (combo0 !== "" && root.searchPositionCycleDown !== "" && combo0.toLowerCase() === root.searchPositionCycleDown.toLowerCase()) {
+            root.cycleSearchPosition(1)
+            event.accepted = true
+            return
+        }
+        if (combo0 !== "" && root.searchPositionCycleUp !== "" && combo0.toLowerCase() === root.searchPositionCycleUp.toLowerCase()) {
+            root.cycleSearchPosition(-1)
+            event.accepted = true
+            return
+        }
         const providerCycle = event.key === Qt.Key_Tab || event.key === Qt.Key_Backtab
             || (ctrl && event.key === Qt.Key_L) || (ctrl && event.key === Qt.Key_H)
         if (providerCycle && root.results.length > 0) {
@@ -704,6 +771,13 @@ Window {
     // focus flicker (compositor panel grabs, activation races) that
     // returns within the interval cancels the hide instead of closing;
     // sustained focus loss hides as before, just 40 ms later.
+    // 1s spam guard for live position cycling (see cycleSearchPosition).
+    Timer {
+        id: positionDebounce
+        interval: 1000
+        repeat: false
+    }
+
     Timer {
         id: hideDebounce
         interval: 40
@@ -799,6 +873,7 @@ Window {
             rowRadius: root.searchRadius
             slotGeneration: root.detailGeneration
             animateReveal: root.animateSearch
+            animatePosition: root.animateSearchPosition
             hoverSuppressed: root.hideCursorOnShow && root.cursorHidePending
             results: root.results
             selectedIndex: root.selectedIndex

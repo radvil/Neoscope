@@ -21,6 +21,10 @@ public:
     ~GuiBackend() override;
 
     Q_INVOKABLE QString searchPosition() const;
+    Q_INVOKABLE QString searchPositionCycleDown() const;
+    Q_INVOKABLE QString searchPositionCycleUp() const;
+    Q_INVOKABLE bool animateSearchPosition() const;
+    Q_INVOKABLE bool persistSearchPosition(const QString &pos);
     Q_INVOKABLE int maxVisibleRows() const;
     Q_INVOKABLE bool animateSearch() const;
     Q_INVOKABLE bool hideCursorOnShow() const;

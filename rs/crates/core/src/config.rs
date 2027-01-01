@@ -30,6 +30,32 @@ impl SearchPosition {
             Self::Bottom => "bottom",
         }
     }
+
+    /// One step down (`top` → `center` → `bottom`); clamps at the edge
+    /// (no wrap, per the live-toggle spec).
+    pub fn next(self) -> Self {
+        match self {
+            Self::Top => Self::Center,
+            Self::Center | Self::Bottom => Self::Bottom,
+        }
+    }
+
+    /// One step up; clamps at `top` (no wrap).
+    pub fn prev(self) -> Self {
+        match self {
+            Self::Bottom => Self::Center,
+            Self::Center | Self::Top => Self::Top,
+        }
+    }
+
+    /// Parse a position string; anything unknown means `center`.
+    pub fn parse(s: &str) -> Self {
+        match s.trim() {
+            "top" => Self::Top,
+            "bottom" => Self::Bottom,
+            _ => Self::Center,
+        }
+    }
 }
 
 /// Loaded user settings.
@@ -51,6 +77,12 @@ pub struct Config {
     pub max_visible_rows: Option<i64>,
     /// Search box position (`searchPosition`, default `center`).
     pub search_position: SearchPosition,
+    /// Live position-toggle key, move down (`searchPositionCycleDown`, default `"Ctrl+J"`).
+    pub search_position_cycle_down: String,
+    /// Live position-toggle key, move up (`searchPositionCycleUp`, default `"Ctrl+K"`).
+    pub search_position_cycle_up: String,
+    /// Animate live position changes (`animateSearchPosition`, default `false`).
+    pub animate_search_position: bool,
     /// Enable UI open/results animations (`animateSearch`, default `false`).
     pub animate_search: bool,
     /// Hide cursor when launcher is shown (`hideCursorOnShow`, default `true`).
@@ -80,6 +112,9 @@ impl Default for Config {
             max_results: 12,
             max_visible_rows: None,
             search_position: SearchPosition::Center,
+            search_position_cycle_down: "Ctrl+J".to_string(),
+            search_position_cycle_up: "Ctrl+K".to_string(),
+            animate_search_position: false,
             animate_search: false,
             hide_cursor_on_show: true,
             focus_existing_window: true,
@@ -154,10 +189,22 @@ impl Config {
                 },
                 "searchPosition" => {
                     self.search_position = match value.as_str() {
-                        Some("top") => SearchPosition::Top,
-                        Some("bottom") => SearchPosition::Bottom,
-                        _ => SearchPosition::Center,
+                        Some(s) => SearchPosition::parse(s),
+                        None => SearchPosition::Center,
                     };
+                }
+                "searchPositionCycleDown" => {
+                    if let Some(s) = value.as_str().map(str::trim).filter(|s| !s.is_empty()) {
+                        self.search_position_cycle_down = s.to_string();
+                    }
+                }
+                "searchPositionCycleUp" => {
+                    if let Some(s) = value.as_str().map(str::trim).filter(|s| !s.is_empty()) {
+                        self.search_position_cycle_up = s.to_string();
+                    }
+                }
+                "animateSearchPosition" => {
+                    self.animate_search_position = python_truthy(&value);
                 }
                 "animateSearch" => {
                     self.animate_search = python_truthy(&value);
@@ -335,6 +382,35 @@ pub fn save_user_map(path: &Path, map: &Map<String, Value>) -> Result<(), String
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn search_position_cycle_clamps_without_wrapping() {
+        assert_eq!(SearchPosition::Top.next(), SearchPosition::Center);
+        assert_eq!(SearchPosition::Center.next(), SearchPosition::Bottom);
+        assert_eq!(SearchPosition::Bottom.next(), SearchPosition::Bottom);
+        assert_eq!(SearchPosition::Bottom.prev(), SearchPosition::Center);
+        assert_eq!(SearchPosition::Center.prev(), SearchPosition::Top);
+        assert_eq!(SearchPosition::Top.prev(), SearchPosition::Top);
+    }
+
+    #[test]
+    fn position_cycle_keys_and_animation_parse() {
+        let cfg = Config::default();
+        assert_eq!(cfg.search_position_cycle_down, "Ctrl+J");
+        assert_eq!(cfg.search_position_cycle_up, "Ctrl+K");
+        assert!(!cfg.animate_search_position);
+        let mut cfg = Config::default();
+        let mut map = Map::new();
+        map.insert("searchPositionCycleDown".into(), json!("Ctrl+N"));
+        map.insert("searchPositionCycleUp".into(), json!("Ctrl+P"));
+        map.insert("animateSearchPosition".into(), json!(true));
+        map.insert("searchPosition".into(), json!("bottom"));
+        cfg.apply(map);
+        assert_eq!(cfg.search_position_cycle_down, "Ctrl+N");
+        assert_eq!(cfg.search_position_cycle_up, "Ctrl+P");
+        assert!(cfg.animate_search_position);
+        assert_eq!(cfg.search_position, SearchPosition::Bottom);
+    }
 
     #[test]
     fn focus_existing_window_defaults_true_and_parses_false() {

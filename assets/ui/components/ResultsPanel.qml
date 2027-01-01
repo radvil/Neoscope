@@ -15,6 +15,14 @@ Rectangle {
     property int rowRadius: 0
     property int slotGeneration: 0
     property bool animateReveal: false
+    // Live position-toggle animation (top-level animateSearchPosition);
+    // independent of animateReveal so it can be enabled on its own.
+    property bool animatePosition: false
+
+    Behavior on panelY {
+        enabled: panel.animatePosition
+        NumberAnimation { duration: 200; easing.type: Easing.OutCubic }
+    }
     property bool hoverSuppressed: false
 
     signal entryActivated(var entry, int index)

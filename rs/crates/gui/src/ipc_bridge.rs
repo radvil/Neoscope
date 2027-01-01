@@ -177,6 +177,74 @@ pub extern "C" fn neoscope_gui_search_position() -> *mut c_char {
 }
 
 #[no_mangle]
+pub extern "C" fn neoscope_gui_search_position_cycle_down() -> *mut c_char {
+    let mut st = match state().lock() {
+        Ok(s) => s,
+        Err(_) => return cstring("Ctrl+J".to_string()),
+    };
+    st.refresh_config_if_changed();
+    cstring(st.config.search_position_cycle_down.clone())
+}
+
+#[no_mangle]
+pub extern "C" fn neoscope_gui_search_position_cycle_up() -> *mut c_char {
+    let mut st = match state().lock() {
+        Ok(s) => s,
+        Err(_) => return cstring("Ctrl+K".to_string()),
+    };
+    st.refresh_config_if_changed();
+    cstring(st.config.search_position_cycle_up.clone())
+}
+
+#[no_mangle]
+pub extern "C" fn neoscope_gui_animate_search_position() -> bool {
+    let mut st = match state().lock() {
+        Ok(s) => s,
+        Err(_) => return false,
+    };
+    st.refresh_config_if_changed();
+    st.config.animate_search_position
+}
+
+/// Persist the live-toggled position (called once when a query is
+/// submitted, never per keypress). Writes only `searchPosition` through
+/// the atomic user-map save and updates the cached config in place.
+#[no_mangle]
+pub extern "C" fn neoscope_gui_persist_search_position(pos: *const c_char) -> bool {
+    if pos.is_null() {
+        return false;
+    }
+    let pos_str = match unsafe { CStr::from_ptr(pos) }.to_str() {
+        Ok(s) => s.trim().to_string(),
+        Err(_) => return false,
+    };
+    if !matches!(pos_str.as_str(), "top" | "center" | "bottom") {
+        return false;
+    }
+    let path = paths::config_path();
+    let mut map = match load_user_map(&path) {
+        Ok(m) => m,
+        Err(e) => {
+            eprintln!("warning: cannot persist searchPosition: {e}");
+            return false;
+        }
+    };
+    map.insert(
+        "searchPosition".to_string(),
+        serde_json::Value::String(pos_str.clone()),
+    );
+    if let Err(e) = save_user_map(&path, &map) {
+        eprintln!("warning: cannot persist searchPosition: {e}");
+        return false;
+    }
+    if let Ok(mut st) = state().lock() {
+        st.config.search_position = neoscope_core::config::SearchPosition::parse(&pos_str);
+        st.config_mtime = config_mtime();
+    }
+    true
+}
+
+#[no_mangle]
 pub extern "C" fn neoscope_gui_max_visible_rows() -> i32 {
     let mut st = match state().lock() {
         Ok(s) => s,
