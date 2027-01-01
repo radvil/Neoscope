@@ -114,6 +114,68 @@ fn refresh_cache(state: &mut State) {
     state.cache_at = Some(Instant::now());
 }
 
+fn ssh_agent_fingerprints() -> Vec<String> {
+    Command::new("ssh-add")
+        .arg("-l")
+        .output()
+        .ok()
+        .and_then(|o| {
+            if o.status.success() {
+                Some(String::from_utf8_lossy(&o.stdout).to_string())
+            } else {
+                None
+            }
+        })
+        .unwrap_or_default()
+        .lines()
+        .filter_map(|line| {
+            line.split_whitespace()
+                .find(|tok| tok.starts_with("SHA256:") || tok.contains(':'))
+                .map(|s| s.to_string())
+        })
+        .collect()
+}
+
+fn identity_fingerprint(path: &str) -> Option<String> {
+    let try_path = |p: &str| -> Option<String> {
+        Command::new("ssh-keygen")
+            .args(["-lf", p])
+            .output()
+            .ok()
+            .and_then(|o| {
+                if !o.status.success() {
+                    return None;
+                }
+                let out = String::from_utf8_lossy(&o.stdout);
+                out.split_whitespace()
+                    .find(|tok| tok.starts_with("SHA256:") || tok.contains(':'))
+                    .map(|s| s.to_string())
+            })
+    };
+    try_path(path).or_else(|| {
+        if path.ends_with(".pub") {
+            None
+        } else {
+            try_path(&format!("{path}.pub"))
+        }
+    })
+}
+
+fn host_has_active_key(host: &SshHost, agent_fps: &[String], home: &str) -> bool {
+    if agent_fps.is_empty() || host.identities.is_empty() {
+        return false;
+    }
+    host.identities.iter().any(|id| {
+        let expanded = expand_identity_path(id.trim(), home);
+        if expanded.is_empty() {
+            return false;
+        }
+        identity_fingerprint(&expanded)
+            .map(|fp| agent_fps.iter().any(|a| a == &fp))
+            .unwrap_or(false)
+    })
+}
+
 fn search(query: &str, state: &mut State) -> Vec<Value> {
     let Some(rest) = extract(query, &state.prefixes, state.command_remainder.as_deref()) else {
         return vec![];
@@ -125,6 +187,8 @@ fn search(query: &str, state: &mut State) -> Vec<Value> {
         .unwrap_or(8)
         .max(1) as usize;
     refresh_cache(state);
+    let agent_fps = ssh_agent_fingerprints();
+    let home = home_dir();
     let terms: Vec<String> = rest
         .to_lowercase()
         .split_whitespace()
@@ -144,7 +208,8 @@ fn search(query: &str, state: &mut State) -> Vec<Value> {
         if !terms.is_empty() && !terms.iter().all(|t| hay.contains(t)) {
             continue;
         }
-        out.push(row_for(host));
+        let active = host_has_active_key(host, &agent_fps, &home);
+        out.push(row_for(host, active));
     }
     out
 }
@@ -163,8 +228,8 @@ fn target_string(host: &SshHost) -> String {
     target
 }
 
-fn row_for(host: &SshHost) -> Value {
-    json!({
+fn row_for(host: &SshHost, active: bool) -> Value {
+    let mut row = json!({
         "kind": "ssh",
         "plugin": "ssh",
         "provider": "ssh",
@@ -180,11 +245,19 @@ fn row_for(host: &SshHost) -> Value {
             "port": host.port,
             "identities": host.identities,
         }
-    })
+    });
+    if active {
+        row["badges"] = json!(["active"]);
+    }
+    row
 }
 
 fn is_pattern(alias: &str) -> bool {
     alias.contains('*') || alias.contains('?') || alias.starts_with('!')
+}
+
+fn is_ignored_host(alias: &str) -> bool {
+    matches!(alias.trim().to_ascii_lowercase().as_str(), "github.com")
 }
 
 fn parse_ssh_config(text: &str) -> Vec<SshHost> {
@@ -208,6 +281,9 @@ fn parse_ssh_config(text: &str) -> Vec<SshHost> {
                 hostname.clone()
             };
             for alias in aliases.iter() {
+                if is_ignored_host(alias) {
+                    continue;
+                }
                 hosts.push(SshHost {
                     alias: alias.clone(),
                     hostname: host.clone(),
@@ -461,6 +537,15 @@ fn run_ssh_add(identities: &[String]) -> bool {
     spawn_detached(&argv, &[])
 }
 
+fn notify_ssh_add(alias: &str) {
+    let _ = Command::new("notify-send")
+        .args(["-a", "Neoscope", "SSH", &format!("ssh-add: {alias}")])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn();
+}
+
 fn activate(payload: &Value, secondary: bool) -> bool {
     let alias = payload
         .get("alias")
@@ -483,7 +568,11 @@ fn activate(payload: &Value, secondary: bool) -> bool {
                 .collect()
         })
         .unwrap_or_default();
-    run_ssh_add(&identities)
+    let ok = run_ssh_add(&identities);
+    if ok {
+        notify_ssh_add(alias);
+    }
+    ok
 }
 
 #[cfg(test)]
