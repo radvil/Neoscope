@@ -289,6 +289,12 @@ pub struct DaemonState {
     /// Live window snapshot taken when the overlay opens (KWin WindowsRunner)
     /// used to badge/focus running apps while `focusExistingWindow` is on.
     pub window_snapshot: Vec<apps::WindowInfo>,
+    /// Virtual desktop count prefetched on panel open (0 = unknown);
+    /// only fetched while `openAppOnDesktop` is enabled.
+    pub desktop_count: usize,
+    /// Current virtual desktop (1-based, 0 = unknown), prefetched with
+    /// `desktop_count` on panel open.
+    pub current_desktop: i32,
     /// Loaded config.
     pub config: Config,
     /// Discovered plugins.
@@ -317,6 +323,51 @@ impl std::fmt::Debug for DaemonState {
     }
 }
 
+/// EXPERIMENTAL background mover for Alt+N launches: wait for a NEW
+/// window of `entry` (id not in `before`), focus it, press KWin's
+/// `Window to Desktop {target}` shortcut, then switch back only if the
+/// user is still on `target` (never yank them). Aborts silently (one
+/// log line) when no new window appears — e.g. a single-instance app
+/// re-presented an existing window, which must not be moved.
+fn move_new_window_to_desktop(
+    entry: crate::apps::DesktopEntry,
+    before: std::collections::HashSet<String>,
+    target: i32,
+    original: i32,
+) {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+    let found = loop {
+        let snap = crate::apps::window_snapshot();
+        if let Some(win) = crate::apps::match_window(&snap, &entry) {
+            if !before.contains(&win.id) {
+                break Some(win.id.clone());
+            }
+        }
+        if std::time::Instant::now() >= deadline {
+            break None;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(75));
+    };
+    let Some(window_id) = found else {
+        eprintln!("neoscope: virtual-desktop move skipped: no new window for target {target}");
+        return;
+    };
+    if !crate::apps::focus_window_by_id(&window_id) {
+        eprintln!("neoscope: virtual-desktop move skipped: could not focus new window");
+        return;
+    }
+    std::thread::sleep(std::time::Duration::from_millis(150));
+    if !crate::apps::invoke_window_to_desktop(target) {
+        eprintln!("neoscope: virtual-desktop move failed: shortcut invoke failed");
+        return;
+    }
+    let cur = crate::apps::current_desktop();
+    if cur == target && original > 0 && original != target {
+        crate::apps::set_current_desktop(original);
+    }
+    eprintln!("neoscope: moved new window to desktop {target}");
+}
+
 impl DaemonState {
     /// Refresh the live-window snapshot used by app row badges and the
     /// enter-to-focus behavior. Clears it (and skips the KWin call) when
@@ -326,6 +377,20 @@ impl DaemonState {
             self.window_snapshot = apps::window_snapshot();
         } else {
             self.window_snapshot.clear();
+        }
+    }
+
+    /// Prefetch desktop count + current desktop for Alt+N validation.
+    /// One extra busctl call per panel open, only when the experimental
+    /// `openAppOnDesktop` feature is enabled.
+    fn refresh_desktop_info(&mut self) {
+        if self.config.open_app_on_desktop {
+            let entries = apps::runner_entries();
+            self.desktop_count = apps::desktop_count_from_entries(&entries);
+            self.current_desktop = apps::current_desktop();
+        } else {
+            self.desktop_count = 0;
+            self.current_desktop = 0;
         }
     }
 
@@ -343,6 +408,7 @@ impl DaemonState {
                     .to_string();
                 self.visible = true;
                 self.refresh_window_snapshot();
+                self.refresh_desktop_info();
                 if !seed.is_empty() {
                     self.last_seed = seed;
                 }
@@ -362,6 +428,7 @@ impl DaemonState {
                         .to_string();
                     self.visible = true;
                     self.refresh_window_snapshot();
+                    self.refresh_desktop_info();
                     if !seed.is_empty() {
                         self.last_seed = seed;
                     }
@@ -381,6 +448,7 @@ impl DaemonState {
                 if !self.visible {
                     self.visible = true;
                     self.refresh_window_snapshot();
+                    self.refresh_desktop_info();
                 }
                 self.apply_buffered_key(key);
                 if self.visible {
@@ -409,7 +477,22 @@ impl DaemonState {
                     .and_then(Value::as_str)
                     .unwrap_or("")
                     .trim();
-                if !window_id.is_empty()
+                // EXPERIMENTAL Alt+N launch: a validated target desktop
+                // different from the current one moves the new window
+                // there after spawn (background mover below). The panel
+                // has already closed by then via the normal launch path.
+                let target_desktop: i64 = if self.config.open_app_on_desktop {
+                    msg.get("targetDesktop")
+                        .and_then(Value::as_i64)
+                        .unwrap_or(0)
+                } else {
+                    0
+                };
+                let want_move = target_desktop > 0
+                    && (self.desktop_count == 0 || target_desktop as usize <= self.desktop_count)
+                    && target_desktop != i64::from(self.current_desktop);
+                if !want_move
+                    && !window_id.is_empty()
                     && self.config.focus_existing_window
                     && apps::focus_window_by_id(window_id)
                 {
@@ -433,7 +516,23 @@ impl DaemonState {
                     terminal,
                 };
                 match apps::launch_entry(&entry) {
-                    Ok(pid) => json!({"ok": true, "pid": pid}),
+                    Ok(pid) => {
+                        if want_move {
+                            let before: std::collections::HashSet<String> =
+                                self.window_snapshot.iter().map(|w| w.id.clone()).collect();
+                            let original = self.current_desktop;
+                            let entry_for_mover = entry.clone();
+                            std::thread::spawn(move || {
+                                move_new_window_to_desktop(
+                                    entry_for_mover,
+                                    before,
+                                    target_desktop as i32,
+                                    original,
+                                );
+                            });
+                        }
+                        json!({"ok": true, "pid": pid})
+                    }
                     Err(e) => json!({"ok": false, "error": e}),
                 }
             }
@@ -455,6 +554,8 @@ impl DaemonState {
             "version": self.version,
             "buffer": self.buffer,
             "submitPending": self.submit_pending,
+            "desktopCount": self.desktop_count,
+            "currentDesktop": self.current_desktop,
             "hasInjection": has_injection,
             "injectedText": injected_text,
             "injectedSubmit": injected_submit

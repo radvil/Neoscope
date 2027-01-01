@@ -6,7 +6,7 @@ It includes a daemon + CLI, a GUI overlay, and a JSONL plugin system with builti
 
 ## Features
 
-- App launcher (desktop entries)
+- App launcher (desktop entries), including **experimental** `Alt+<desktop-number>` to open an app on a specific virtual desktop (KDE/KWin shortcut route; enabled by default, disable with `"openAppOnDesktop": false` in `config.json`)
 - Qt/QML overlay GUI
 - Daemon + CLI
 - Plugin system (JSONL v4, stdio)

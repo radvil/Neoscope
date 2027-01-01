@@ -92,6 +92,11 @@ pub struct Config {
     /// (`focusExistingWindow`, default `true`). Also drives the `Active`
     /// badge and the window-title subtitle on app rows.
     pub focus_existing_window: bool,
+    /// EXPERIMENTAL: allow Alt+N in the panel to open an app on virtual
+    /// desktop N via KWin's `Window to Desktop N` shortcut (brief focus
+    /// grab after the panel closes). Default `true`; set `false` to
+    /// disable Alt+N handling and desktop prefetch entirely.
+    pub open_app_on_desktop: bool,
     /// Exit the GUI process after being hidden for `respawnTimeoutMs` (`suicideOnIdle`, default `false`).
     pub suicide_on_idle: bool,
     /// Idle duration in ms before exiting the hidden GUI (`respawnTimeoutMs`, default 30000, min 1000).
@@ -118,6 +123,7 @@ impl Default for Config {
             animate_search: false,
             hide_cursor_on_show: true,
             focus_existing_window: true,
+            open_app_on_desktop: true,
             suicide_on_idle: false,
             respawn_timeout_ms: 30_000,
             plugins: Map::new(),
@@ -214,6 +220,9 @@ impl Config {
                 }
                 "focusExistingWindow" => {
                     self.focus_existing_window = python_truthy(&value);
+                }
+                "openAppOnDesktop" => {
+                    self.open_app_on_desktop = python_truthy(&value);
                 }
                 "suicideOnIdle" => {
                     self.suicide_on_idle = python_truthy(&value);
@@ -410,6 +419,16 @@ mod tests {
         assert_eq!(cfg.search_position_cycle_up, "Ctrl+P");
         assert!(cfg.animate_search_position);
         assert_eq!(cfg.search_position, SearchPosition::Bottom);
+    }
+
+    #[test]
+    fn open_app_on_desktop_defaults_true_and_parses_false() {
+        assert!(Config::default().open_app_on_desktop);
+        let mut cfg = Config::default();
+        let mut map = Map::new();
+        map.insert("openAppOnDesktop".to_string(), json!(false));
+        cfg.apply(map);
+        assert!(!cfg.open_app_on_desktop);
     }
 
     #[test]

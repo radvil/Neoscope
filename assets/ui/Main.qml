@@ -104,6 +104,12 @@ Window {
     property bool pendingSubmit: false
     // Alt variant of a pending submit (remembered Enter or injection).
     property bool pendingSecondary: false
+    // Virtual-desktop target of a pending submit (Alt+N remembered Enter).
+    property int pendingTargetDesktop: 0
+    // Experimental Alt+N app launch: prefetched by the daemon on open.
+    property int desktopCount: 0
+    property int currentDesktop: 0
+    property bool openAppOnDesktop: backend.openAppOnDesktop()
     // True from requestResults until that request's final (non-apps-stage)
     // results arrive: whatever is on screen still belongs to the previous
     // query, so Enter must be remembered for the final results rather
@@ -220,6 +226,9 @@ Window {
         root.searchPositionCycleDown = backend.searchPositionCycleDown()
         root.searchPositionCycleUp = backend.searchPositionCycleUp()
         root.animateSearchPosition = backend.animateSearchPosition()
+        root.desktopCount = backend.desktopCount()
+        root.currentDesktop = backend.currentDesktop()
+        root.openAppOnDesktop = backend.openAppOnDesktop()
         root.maxVisibleRows = backend.maxVisibleRows()
         root.animateSearch = backend.animateSearch()
         root.hideCursorOnShow = backend.hideCursorOnShow()
@@ -233,6 +242,7 @@ Window {
         backend.cancelSearches()
         root.pendingSubmit = false
         root.pendingSecondary = false
+        root.pendingTargetDesktop = 0
         root.searchPending = false
         root.resultsGeneration += 1
         root.resultsSourceGeneration = -1
@@ -278,7 +288,7 @@ Window {
     // Launch results[rowIndex] in the background (T6). Blocked while a
     // launch is already in flight (double-submit guard, mirrored in the
     // backend). Completion annotates the captured row via onLaunchFinished.
-    function launchRow(rowIndex, secondary) {
+    function launchRow(rowIndex, secondary, targetDesktop) {
         if (root.launchInFlight || rowIndex < 0 || rowIndex >= root.results.length)
             return
         // Query finished: persist a live position toggle now (once, not
@@ -292,7 +302,7 @@ Window {
         root.launchInFlight = true
         root.pendingLaunchRow = rowIndex
         root.pendingLaunchGeneration = root.resultsGeneration
-        backend.launchResultAsync(root.results[rowIndex], secondary, rowIndex)
+        backend.launchResultAsync(root.results[rowIndex], secondary, rowIndex, targetDesktop || 0)
     }
 
     function handleLaunchStatus(res, rowIndex) {
@@ -301,6 +311,7 @@ Window {
         if (res.setQuery) {
             root.pendingSubmit = false
             root.pendingSecondary = false
+            root.pendingTargetDesktop = 0
             // Leave any active command mode first: the new query may use a
             // different prefix (e.g. switching from "/ls" to ":w").
             root.exitCommandMode()
@@ -380,6 +391,7 @@ Window {
         backend.clearColorschemePreview()
         root.pendingSubmit = false
         root.pendingSecondary = false
+        root.pendingTargetDesktop = 0
         root.searchPending = true
         root.resultsGeneration += 1
         backend.searchAsync(text, preserveSelection)
@@ -536,6 +548,31 @@ Window {
             event.accepted = true
             return
         }
+        // EXPERIMENTAL Alt+N: open the selected app on virtual desktop N
+        // (Alt+0 = desktop 10). App rows only; the panel closes on
+        // launch and the daemon moves the new window afterwards.
+        if (root.openAppOnDesktop && (event.modifiers & Qt.AltModifier) !== 0
+                && event.key >= Qt.Key_0 && event.key <= Qt.Key_9
+                && root.results.length > 0 && root.selectedIndex >= 0
+                && root.selectedIndex < root.results.length) {
+            const sel = root.results[root.selectedIndex]
+            const digit = event.key - Qt.Key_0
+            const targetDesktop = digit === 0 ? 10 : digit
+            if (sel && sel.kind === "app" && sel.payload && sel.payload.exec) {
+                event.accepted = true
+                if (root.desktopCount <= 0 || targetDesktop <= root.desktopCount) {
+                    if (root.searchPending) {
+                        // Results on screen are stale: remember for row 0.
+                        root.pendingSubmit = true
+                        root.pendingSecondary = false
+                        root.pendingTargetDesktop = targetDesktop
+                    } else {
+                        root.launchRow(root.selectedIndex, false, targetDesktop)
+                    }
+                }
+                return
+            }
+        }
         const providerCycle = event.key === Qt.Key_Tab || event.key === Qt.Key_Backtab
             || (ctrl && event.key === Qt.Key_L) || (ctrl && event.key === Qt.Key_H)
         if (providerCycle && root.results.length > 0) {
@@ -644,6 +681,7 @@ Window {
             // clears this again via requestResults.
             root.pendingSubmit = submit
             root.pendingSecondary = false
+            root.pendingTargetDesktop = 0
         }
         // Async search landed (backend already dropped stale generations).
         // Apps stage (progressive): apply app results now, keep waiting
@@ -692,16 +730,19 @@ Window {
             }
             if (root.pendingSubmit) {
                 const secondary = root.pendingSecondary
+                const targetDesktop = root.pendingTargetDesktop
                 root.pendingSubmit = false
                 root.pendingSecondary = false
+                root.pendingTargetDesktop = 0
                 if (nextResults.length > 0) {
                     root.selectedIndex = 0
                     // Async completion annotates this row via
                     // handleLaunchStatus (two-press confirmation, T6).
-                    root.launchRow(0, secondary)
+                    root.launchRow(0, secondary, targetDesktop)
                 }
             } else {
                 root.pendingSecondary = false
+                root.pendingTargetDesktop = 0
             }
             if (root.timingEnabled)
                 console.info("[timing] gui results applied (full) ms=" + (Date.now() - startedMs).toFixed(2) + " results=" + nextResults.length)

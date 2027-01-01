@@ -704,9 +704,10 @@ pub fn match_window<'a>(windows: &'a [WindowInfo], app: &DesktopEntry) -> Option
     best.map(|(_, win)| win)
 }
 
-/// Query KWin's WindowsRunner for all live windows (KDE Plasma only;
-/// returns an empty list elsewhere or when KWin is unreachable).
-pub fn window_snapshot() -> Vec<WindowInfo> {
+/// Raw WindowsRunner match entries (one busctl call). Empty when KWin
+/// is unreachable. Shared by [`window_snapshot`] and desktop counting
+/// so a panel-open prefetch costs a single subprocess.
+pub fn runner_entries() -> Vec<Value> {
     let out = match std::process::Command::new("busctl")
         .args([
             "--user",
@@ -733,14 +734,142 @@ pub fn window_snapshot() -> Vec<WindowInfo> {
         Ok(value) => value,
         Err(_) => return Vec::new(),
     };
-    let entries = payload
+    payload
         .get("data")
         .and_then(Value::as_array)
         .and_then(|a| a.first())
         .and_then(Value::as_array)
         .cloned()
-        .unwrap_or_default();
-    parse_window_entries(&entries)
+        .unwrap_or_default()
+}
+
+/// Query KWin's WindowsRunner for all live windows (KDE Plasma only;
+/// returns an empty list elsewhere or when KWin is unreachable).
+pub fn window_snapshot() -> Vec<WindowInfo> {
+    parse_window_entries(&runner_entries())
+}
+
+/// Count virtual desktops from raw runner entries: one entry per
+/// desktop (`8_*` ids / "Switch to desktop …" subtext).
+pub fn desktop_count_from_entries(entries: &[Value]) -> usize {
+    let mut seen = std::collections::HashSet::new();
+    for entry in entries {
+        let Some(arr) = entry.as_array() else {
+            continue;
+        };
+        let id = arr.first().and_then(Value::as_str).unwrap_or("");
+        let subtext = arr
+            .get(5)
+            .and_then(|p| p.get("subtext"))
+            .and_then(|o| o.get("data"))
+            .and_then(Value::as_str)
+            .unwrap_or("");
+        if !id.is_empty()
+            && (id.starts_with("8_") || subtext.to_lowercase().starts_with("switch to desktop"))
+        {
+            seen.insert(id.to_string());
+        }
+    }
+    seen.len()
+}
+
+/// Parse `busctl` output of `/KWin currentDesktop` (e.g. `"i 2"`).
+pub fn parse_current_desktop_output(text: &str) -> Option<i32> {
+    text.split_whitespace().next_back()?.parse::<i32>().ok()
+}
+
+/// Current virtual desktop (1-based), 0 when unavailable.
+pub fn current_desktop() -> i32 {
+    let out = match std::process::Command::new("busctl")
+        .args([
+            "--user",
+            "call",
+            "org.kde.KWin",
+            "/KWin",
+            "org.kde.KWin",
+            "currentDesktop",
+        ])
+        .stdin(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .output()
+    {
+        Ok(out) => out,
+        Err(_) => return 0,
+    };
+    if !out.status.success() {
+        return 0;
+    }
+    parse_current_desktop_output(&String::from_utf8_lossy(&out.stdout)).unwrap_or(0)
+}
+
+/// Switch to virtual desktop `n` (1-based). Returns call success.
+pub fn set_current_desktop(n: i32) -> bool {
+    let n_s = n.to_string();
+    matches!(
+        std::process::Command::new("busctl")
+            .args([
+                "--user",
+                "call",
+                "org.kde.KWin",
+                "/KWin",
+                "org.kde.KWin",
+                "setCurrentDesktop",
+                "i",
+                &n_s,
+            ])
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status(),
+        Ok(s) if s.success()
+    )
+}
+
+/// Press KWin's `Window to Desktop N` shortcut for the *active* window
+/// via kglobalaccel (experimental route — there is no direct
+/// move-window method on `org.kde.KWin`). Checks the shortcut is still
+/// registered first; returns whether the invoke call succeeded.
+pub fn invoke_window_to_desktop(n: i32) -> bool {
+    let name = format!("Window to Desktop {n}");
+    let names = match std::process::Command::new("busctl")
+        .args([
+            "--user",
+            "--json=short",
+            "call",
+            "org.kde.kglobalaccel",
+            "/component/kwin",
+            "org.kde.kglobalaccel.Component",
+            "shortcutNames",
+        ])
+        .stdin(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .output()
+    {
+        Ok(out) if out.status.success() => String::from_utf8_lossy(&out.stdout).to_string(),
+        _ => return false,
+    };
+    if !names.contains(&format!("\"{name}\"")) {
+        eprintln!("neoscope: shortcut {name:?} not registered, skipping desktop move");
+        return false;
+    }
+    matches!(
+        std::process::Command::new("busctl")
+            .args([
+                "--user",
+                "call",
+                "org.kde.kglobalaccel",
+                "/component/kwin",
+                "org.kde.kglobalaccel.Component",
+                "invokeShortcut",
+                "s",
+                &name,
+            ])
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status(),
+        Ok(s) if s.success()
+    )
 }
 
 /// Parse WindowsRunner match entries into deduplicated [`WindowInfo`] values.
@@ -889,6 +1018,25 @@ mod window_tests {
         assert_eq!(windows[0].id, "0_a");
         assert_eq!(windows[0].title, "New Title");
         assert_eq!(windows[0].app, "Alacritty");
+    }
+
+    #[test]
+    fn desktop_count_counts_unique_desktop_entries_only() {
+        let entries = vec![
+            entry("8_a", "D", "", 0.1),
+            entry("8_b", "N", "", 0.1),
+            entry("8_b", "N", "", 0.1),
+            entry("0_win", "Term", "kitty", 0.9),
+        ];
+        assert_eq!(desktop_count_from_entries(&entries), 2);
+        assert_eq!(desktop_count_from_entries(&[]), 0);
+    }
+
+    #[test]
+    fn parse_current_desktop_output_reads_last_token() {
+        assert_eq!(parse_current_desktop_output("i 2\n"), Some(2));
+        assert_eq!(parse_current_desktop_output(""), None);
+        assert_eq!(parse_current_desktop_output("garbage"), None);
     }
 
     #[test]
