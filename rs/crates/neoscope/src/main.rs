@@ -79,6 +79,9 @@ fn run() -> Result<(), CliError> {
             let resp = send(&json!({"cmd":"reload_config"}))?;
             print_response(&resp, json_out);
         }
+        [grp, sub] if grp == "daemon" && sub == "force-reload" => {
+            force_reload(json_out)?;
+        }
         [grp, sub] if grp == "daemon" && sub == "clear-cache" => {
             print_warn(
                 "clear-cache will wipe plugin caches (including clipboard history) and rebuild the app index.",
@@ -687,6 +690,200 @@ fn find_daemon_pids() -> Vec<u32> {
     }
     pids.sort_unstable();
     pids
+}
+
+/// Live `neoscope-gui` processes (the resident overlay), via /proc —
+/// mirrors [`find_daemon_pids`].
+fn find_gui_pids() -> Vec<u32> {
+    let self_pid = std::process::id();
+    let mut pids = Vec::new();
+    let Ok(entries) = std::fs::read_dir("/proc") else {
+        return pids;
+    };
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let Some(pid) = name.to_str().and_then(|s| s.parse::<u32>().ok()) else {
+            continue;
+        };
+        if pid == self_pid {
+            continue;
+        }
+        // /proc/<pid>/exe is the authoritative binary identity even
+        // when argv[0] is a wrapper/shortcut spelling.
+        let is_gui = std::fs::read_link(entry.path().join("exe"))
+            .map(|p| p.file_name().is_some_and(|f| f == "neoscope-gui"))
+            .unwrap_or(false);
+        if is_gui {
+            pids.push(pid);
+        }
+    }
+    pids.sort_unstable();
+    pids
+}
+
+fn kill_pids(pids: &[u32], signal: &str) {
+    for pid in pids {
+        let _ = std::process::Command::new("kill")
+            .args([signal, &pid.to_string()])
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status();
+    }
+}
+
+/// Locate the `neoscope-gui` binary: sibling of this executable first
+/// (installed lib dir and cargo target dir both carry it), then PATH.
+fn gui_binary() -> Option<std::path::PathBuf> {
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(dir) = exe.parent() {
+            let candidate = dir.join("neoscope-gui");
+            if candidate.is_file() {
+                return Some(candidate);
+            }
+        }
+    }
+    let path_var = std::env::var_os("PATH")?;
+    for dir in std::env::split_paths(&path_var) {
+        let candidate = dir.join("neoscope-gui");
+        if candidate.is_file() {
+            return Some(candidate);
+        }
+    }
+    None
+}
+
+/// `neoscope daemon force-reload`: reload daemon config/plugins, then
+/// terminate the GUI process (TERM, escalating to KILL) and relaunch it
+/// detached. This is the recovery path for a wedged GUI: the resident
+/// process holds the single-instance lock, so every shortcut launch
+/// merely forwards toggle to it, and neither daemon reload nor a
+/// daemon service restart ever touches it.
+fn force_reload(json_out: bool) -> Result<(), CliError> {
+    let daemon_reloaded = match send(&json!({"cmd":"reload_config"})) {
+        Ok(resp) => {
+            if !json_out {
+                print_info("daemon config/plugins reloaded.");
+            }
+            resp.get("ok").and_then(Value::as_bool).unwrap_or(false)
+        }
+        Err(e) => {
+            print_warn(&format!(
+                "daemon reload failed ({e}); restarting GUI anyway (start the daemon with `neoscope daemon start` if it is down)."
+            ));
+            false
+        }
+    };
+
+    let old_pids = find_gui_pids();
+    if !old_pids.is_empty() {
+        kill_pids(&old_pids, "-TERM");
+        for _ in 0..20 {
+            if find_gui_pids().is_empty() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
+        let remaining = find_gui_pids();
+        if !remaining.is_empty() {
+            kill_pids(&remaining, "-KILL");
+            for _ in 0..10 {
+                if find_gui_pids().is_empty() {
+                    break;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(100));
+            }
+        }
+        if !json_out {
+            print_info(&format!(
+                "terminated GUI process(es): {}",
+                old_pids
+                    .iter()
+                    .map(u32::to_string)
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ));
+        }
+    }
+
+    let Some(gui) = gui_binary() else {
+        let msg = "neoscope-gui binary not found (next to this binary or on PATH)";
+        if json_out {
+            write_stdout_line(
+                &serde_json::to_string(&json!({"ok": false, "daemonReloaded": daemon_reloaded, "guiRestarted": false, "error": msg}))
+                    .unwrap_or_else(|_| "{}".to_string()),
+            );
+        }
+        return Err(CliError::Operational(msg.to_string()));
+    };
+
+    let log_path = neoscope_core::paths::runtime_dir().join("neoscope-gui.log");
+    let log_file = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(&log_path)
+        .ok();
+    let mut cmd = std::process::Command::new(&gui);
+    cmd.stdin(std::process::Stdio::null());
+    match &log_file {
+        Some(f) => {
+            cmd.stdout(std::process::Stdio::from(f.try_clone().unwrap_or_else(
+                |_| std::fs::File::create("/dev/null").expect("devnull"),
+            )));
+            cmd.stderr(std::process::Stdio::from(f.try_clone().unwrap_or_else(
+                |_| std::fs::File::create("/dev/null").expect("devnull"),
+            )));
+        }
+        None => {
+            cmd.stdout(std::process::Stdio::null());
+            cmd.stderr(std::process::Stdio::null());
+        }
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        cmd.process_group(0);
+    }
+    let spawned = cmd.spawn();
+    let gui_restarted = spawned.is_ok();
+    if let Err(e) = &spawned {
+        print_warn(&format!("failed to launch {}: {e}", gui.display()));
+    }
+
+    // Give the new GUI a moment to take the single-instance lock and
+    // start its daemon-state poll, then verify it is alive.
+    std::thread::sleep(std::time::Duration::from_millis(700));
+    let new_pids = find_gui_pids();
+    let gui_alive = !new_pids.is_empty();
+
+    if json_out {
+        write_stdout_line(
+            &serde_json::to_string(&json!({
+                "ok": daemon_reloaded && gui_alive,
+                "daemonReloaded": daemon_reloaded,
+                "guiRestarted": gui_restarted,
+                "guiPid": new_pids.first(),
+                "guiLog": log_path.display().to_string(),
+            }))
+            .unwrap_or_else(|_| "{}".to_string()),
+        );
+    } else if gui_alive {
+        print_success(&format!(
+            "GUI restarted (pid {}), log: {}",
+            new_pids[0],
+            log_path.display()
+        ));
+    } else {
+        print_warn(&format!(
+            "GUI did not stay running; see log: {}",
+            log_path.display()
+        ));
+    }
+    if !gui_alive {
+        return Err(CliError::Operational(
+            "force-reload: GUI did not stay running".to_string(),
+        ));
+    }
+    Ok(())
 }
 
 fn stop_daemon(force: bool) -> Result<(), String> {

@@ -530,6 +530,11 @@ pub fn print_daemon_help() {
     help_row("status", "Check daemon status", styled);
     help_row("reload", "Reload daemon config and plugins", styled);
     help_row(
+        "force-reload",
+        "Reload daemon + restart GUI process (recovers a wedged GUI)",
+        styled,
+    );
+    help_row(
         "clear-cache [--yes]",
         "Clear plugin caches (prompts unless --yes)",
         styled,
