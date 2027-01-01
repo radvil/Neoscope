@@ -447,6 +447,16 @@ pub fn print_help() {
         styled,
     );
     help_row(
+        "force-reload",
+        "Reload daemon + restart GUI process (recovers a wedged GUI)",
+        styled,
+    );
+    help_row(
+        "logs",
+        "Show GUI/daemon logs and runtime state for debugging",
+        styled,
+    );
+    help_row(
         "upgrade",
         "Check latest release, verify SHA-256, install prebuilt bundle",
         styled,
@@ -529,11 +539,6 @@ pub fn print_daemon_help() {
     help_row("start", "Run the daemon (foreground)", styled);
     help_row("status", "Check daemon status", styled);
     help_row("reload", "Reload daemon config and plugins", styled);
-    help_row(
-        "force-reload",
-        "Reload daemon + restart GUI process (recovers a wedged GUI)",
-        styled,
-    );
     help_row(
         "clear-cache [--yes]",
         "Clear plugin caches (prompts unless --yes)",

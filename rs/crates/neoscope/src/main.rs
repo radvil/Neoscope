@@ -64,6 +64,12 @@ fn run() -> Result<(), CliError> {
         [cmd] if cmd == "checkhealth" => {
             run_checkhealth(json_out)?;
         }
+        [cmd] if cmd == "force-reload" => {
+            force_reload(json_out)?;
+        }
+        [cmd] if cmd == "logs" => {
+            show_logs(json_out)?;
+        }
 
         // Daemon commands (`neoscope daemon <subcommand>`)
         [grp, sub] if grp == "daemon" && sub == "start" => {
@@ -80,6 +86,7 @@ fn run() -> Result<(), CliError> {
             print_response(&resp, json_out);
         }
         [grp, sub] if grp == "daemon" && sub == "force-reload" => {
+            // Back-compat alias; canonical is top-level `neoscope force-reload`.
             force_reload(json_out)?;
         }
         [grp, sub] if grp == "daemon" && sub == "clear-cache" => {
@@ -883,6 +890,133 @@ fn force_reload(json_out: bool) -> Result<(), CliError> {
             "force-reload: GUI did not stay running".to_string(),
         ));
     }
+    Ok(())
+}
+
+fn tail_lines(text: &str, max_lines: usize) -> String {
+    let lines: Vec<&str> = text.lines().collect();
+    let start = lines.len().saturating_sub(max_lines);
+    lines[start..].join("\n")
+}
+
+fn show_logs(json_out: bool) -> Result<(), CliError> {
+    let gui_log_path = neoscope_core::paths::runtime_dir().join("neoscope-gui.log");
+    let gui_log = std::fs::read_to_string(&gui_log_path).unwrap_or_default();
+    let gui_log_tail = tail_lines(&gui_log, 120);
+
+    let journal = std::process::Command::new("journalctl")
+        .args([
+            "--user",
+            "-u",
+            "neoscope.service",
+            "-n",
+            "120",
+            "--no-pager",
+            "-o",
+            "short-iso",
+        ])
+        .output()
+        .ok()
+        .map(|o| {
+            if o.status.success() || !o.stdout.is_empty() {
+                String::from_utf8_lossy(&o.stdout).to_string()
+            } else {
+                String::from_utf8_lossy(&o.stderr).to_string()
+            }
+        })
+        .unwrap_or_else(|| "(journalctl unavailable)".to_string());
+    let journal_tail = tail_lines(journal.trim_end(), 120);
+
+    let daemon_state = send(&json!({"cmd":"state"})).ok();
+    let gui_pids = find_gui_pids();
+    let daemon_pids = find_daemon_pids();
+
+    if json_out {
+        write_stdout_line(
+            &serde_json::to_string_pretty(&json!({
+                "ok": true,
+                "guiLogPath": gui_log_path.display().to_string(),
+                "guiLogTail": gui_log_tail,
+                "guiPids": gui_pids,
+                "daemonPids": daemon_pids,
+                "daemonState": daemon_state,
+                "journalTail": journal_tail,
+            }))
+            .unwrap_or_else(|_| "{}".to_string()),
+        );
+        return Ok(());
+    }
+
+    let styled = stdout_styled();
+    write_stdout_line(&format!("\n  {}", bold("Neoscope logs", styled)));
+    write_stdout_line(&format!(
+        "  {}",
+        dim(
+            "GUI errors (QML/load/runtime) are captured when launched via `neoscope force-reload`.",
+            styled
+        )
+    ));
+
+    let mut summary = new_list(&["Field", "Value"]);
+    summary.add_row(vec![
+        "GUI log".to_string(),
+        gui_log_path.display().to_string(),
+    ]);
+    summary.add_row(vec![
+        "GUI pids".to_string(),
+        if gui_pids.is_empty() {
+            dim("(none)", styled)
+        } else {
+            gui_pids
+                .iter()
+                .map(u32::to_string)
+                .collect::<Vec<_>>()
+                .join(", ")
+        },
+    ]);
+    summary.add_row(vec![
+        "daemon pids".to_string(),
+        if daemon_pids.is_empty() {
+            dim("(none)", styled)
+        } else {
+            daemon_pids
+                .iter()
+                .map(u32::to_string)
+                .collect::<Vec<_>>()
+                .join(", ")
+        },
+    ]);
+    if let Some(st) = &daemon_state {
+        let visible = st.get("visible").and_then(Value::as_bool).unwrap_or(false);
+        let ver = st.get("version").and_then(Value::as_u64).unwrap_or(0);
+        summary.add_row(vec!["daemon visible".to_string(), visible.to_string()]);
+        summary.add_row(vec!["state version".to_string(), ver.to_string()]);
+    } else {
+        summary.add_row(vec![
+            "daemon".to_string(),
+            dim("not reachable", styled).to_string(),
+        ]);
+    }
+    write_stdout_line(&summary.to_string());
+
+    write_stdout_line(&format!("\n  {}", bold("GUI log (tail)", styled)));
+    if gui_log_tail.trim().is_empty() {
+        write_stdout_line(&format!("  {}", dim("(empty)", styled)));
+    } else {
+        for line in gui_log_tail.lines() {
+            write_stdout_line(&format!("  {}", line));
+        }
+    }
+
+    write_stdout_line(&format!("\n  {}", bold("Daemon journal (tail)", styled)));
+    if journal_tail.trim().is_empty() {
+        write_stdout_line(&format!("  {}", dim("(empty)", styled)));
+    } else {
+        for line in journal_tail.lines() {
+            write_stdout_line(&format!("  {}", line));
+        }
+    }
+    write_stdout_line("");
     Ok(())
 }
 
