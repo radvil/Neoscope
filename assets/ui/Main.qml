@@ -33,7 +33,7 @@ Window {
     property bool cursorHidePosSet: false
     property point cursorHidePos: Qt.point(0, 0)
     // "top"/"center" sit a little above their nominal anchor points.
-    readonly property int searchY: searchPosition === "top"
+    property int searchY: searchPosition === "top"
         ? Math.max(Math.round(80 * uiScale), Math.round(screenH * 0.20))
         : searchPosition === "bottom"
             ? screenH - searchHeight - Math.round(80 * uiScale)
