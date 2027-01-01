@@ -640,6 +640,7 @@ mod tests {
                 "lockscreen",
                 "clear-cache",
                 "toggle-dark-mode",
+                "toggle-transparency",
             ]
         );
         assert!(items
@@ -701,7 +702,7 @@ mod tests {
             .iter()
             .filter_map(|item| item.get("payload")?.get("id")?.as_str())
             .collect();
-        // All 6 defaults remain alongside the added command.
+        // All 7 defaults remain alongside the added command.
         assert_eq!(
             ids,
             vec![
@@ -710,6 +711,7 @@ mod tests {
                 "lockscreen",
                 "clear-cache",
                 "toggle-dark-mode",
+                "toggle-transparency",
                 "custom",
             ]
         );
