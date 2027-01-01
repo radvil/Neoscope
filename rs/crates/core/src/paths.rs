@@ -99,6 +99,29 @@ pub fn kdeglobals_path() -> PathBuf {
     }
 }
 
+/// Builtin plugins shipped with Neoscope (`./builtin/` in dev layout).
+/// `NEO_SCOPE_BUILTIN_DIR` overrides for manual checks.
+pub fn builtin_dir() -> PathBuf {
+    if let Ok(path) = std::env::var("NEO_SCOPE_BUILTIN_DIR") {
+        if !path.is_empty() {
+            return PathBuf::from(path);
+        }
+    }
+    let cwd = PathBuf::from("builtin");
+    if cwd.is_dir() {
+        return cwd;
+    }
+    let from_base = base_dir().join("builtin");
+    if from_base.is_dir() {
+        return from_base;
+    }
+    let system = PathBuf::from("/usr/share/neoscope/builtin");
+    if system.is_dir() {
+        return system;
+    }
+    from_base
+}
+
 /// Bundled extras/plugins directory (`./extras/` in dev layout).
 /// `NEO_SCOPE_EXTRAS_DIR` overrides for manual checks.
 pub fn extras_dir() -> PathBuf {

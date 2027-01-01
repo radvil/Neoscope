@@ -20,7 +20,7 @@ Find and focus open windows: /w, /win, /window (KWin WindowsRunner over D-Bus vi
 
 When `mru` is enabled, windows you switch to via this plugin are ordered so the most recently blurred window appears near the top (Alt-Tab-like, for `/w`-driven switching).
 
-- **Plugin-local only:** MRU is kept in plugin process memory. It resets when the plugin/daemon restarts (e.g. after `apply-plugin` / daemon restart), so the first selection after restart has no previous window to promote yet; ordering improves on subsequent activations.
+- **Plugin-local only:** MRU is kept in plugin process memory. It resets when the plugin/daemon restarts (e.g. after `install-local.sh` / daemon restart), so the first selection after restart has no previous window to promote yet; ordering improves on subsequent activations.
 - **Not global:** focus changes made outside `/w` (normal Alt-Tab, clicking windows, taskbar) are not tracked.
 
 ## Manual install

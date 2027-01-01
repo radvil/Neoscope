@@ -1,13 +1,13 @@
 #!/usr/bin/env sh
 set -eu
 
-# Builds Rust plugin binaries and copies them into ./extras/<id>/.
+# Builds Rust plugin binaries and copies them into ./builtin/<id>/ or ./extras/<id>/.
 # Dev convenience only (no sudo). Optionally installs to ~/.config/neoscope/plugins/.
 #
 # Usage:
-#   scripts/dev-plugins.sh                # debug build + copy into ./extras
+#   scripts/dev-plugins.sh                # debug build + copy into ./builtin and ./extras
 #   scripts/dev-plugins.sh --release      # release build
-#   scripts/dev-plugins.sh --install-user # also copy extras/* into ~/.config/neoscope/plugins/
+#   scripts/dev-plugins.sh --install-user # also copy builtin/* and extras/* into ~/.config/neoscope/plugins/
 
 ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
 MANIFEST="$ROOT/rs/Cargo.toml"
@@ -46,8 +46,8 @@ done
 # shellcheck disable=SC2086
 cargo build --manifest-path "$MANIFEST" $PKG_FLAGS $CARGO_ARGS
 
-echo "== copy binaries into extras =="
-for manifest in "$ROOT"/extras/*/plugin.json; do
+echo "== copy binaries into builtin/extras =="
+for manifest in "$ROOT"/builtin/*/plugin.json "$ROOT"/extras/*/plugin.json; do
   [ -f "$manifest" ] || continue
   dir="$(dirname -- "$manifest")"
   id="$(basename -- "$dir")"
@@ -63,14 +63,14 @@ for manifest in "$ROOT"/extras/*/plugin.json; do
   fi
   cp -f "$src" "$dir/$exec_name"
   chmod +x "$dir/$exec_name"
-  echo "copied $id -> extras/$id/$exec_name"
+  echo "copied $id -> src/$id/$exec_name"
 done
 
 if [ "$INSTALL_USER" = "1" ]; then
   dest="${XDG_CONFIG_HOME:-$HOME/.config}/neoscope/plugins"
   mkdir -p "$dest"
-  echo "== install extras into $dest =="
-  for dir in "$ROOT"/extras/*; do
+  echo "== install plugins into $dest =="
+  for dir in "$ROOT"/builtin/* "$ROOT"/extras/*; do
     [ -d "$dir" ] || continue
     id="$(basename -- "$dir")"
     rm -rf "$dest/$id"

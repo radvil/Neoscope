@@ -548,10 +548,7 @@ pub extern "C" fn neoscope_gui_launch(
         if window_id.is_null() {
             String::new()
         } else {
-            CStr::from_ptr(window_id)
-                .to_str()
-                .unwrap_or("")
-                .to_string()
+            CStr::from_ptr(window_id).to_str().unwrap_or("").to_string()
         }
     };
     let resp = ipc::send_request(

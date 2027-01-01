@@ -10,7 +10,7 @@ pub use neoscope_palette::{
 
 /// Load the theme registry: builtin colorschemes plus data-only theme packs
 /// discovered from plugin manifests (enabled, api v4). Theme pack entries
-/// override same-name builtins (user/extras plugin discovery order applies).
+/// override same-name builtins (user > builtin > extras discovery order).
 pub fn load_theme_registry(cfg: &crate::config::Config) -> BTreeMap<String, Palette> {
     let plugins = crate::plugins::discover_plugins(cfg);
     load_theme_registry_with_plugins(cfg, &plugins)

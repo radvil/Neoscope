@@ -24,7 +24,7 @@ Requires:       systemd
 %description
 Neoscope is a fast keyboard-driven launcher/command palette for Linux (KDE
 Plasma focused), written in Rust with a Qt/QML GUI. It includes a daemon + CLI,
-a GUI overlay, and a JSONL plugin system with bundled extra plugins.
+a GUI overlay, and a JSONL plugin system with builtin plugins.
 
 %prep
 %autosetup -n %{name}-%{version}
@@ -42,21 +42,21 @@ install -Dpm 0755 rs/target/release/neoscope-gui %{buildroot}%{_bindir}/neoscope
 # Shared data (UI, colorschemes, default config, plugin manifests/assets)
 install -d %{buildroot}%{_datadir}/neoscope/ui
 install -d %{buildroot}%{_datadir}/neoscope/colorschemes
-install -d %{buildroot}%{_datadir}/neoscope/extras
+install -d %{buildroot}%{_datadir}/neoscope/builtin
 cp -R assets/ui/. %{buildroot}%{_datadir}/neoscope/ui/
 cp -R assets/colorschemes/. %{buildroot}%{_datadir}/neoscope/colorschemes/
 install -Dpm 0644 assets/config.json %{buildroot}%{_datadir}/neoscope/config.json
-cp -R extras/. %{buildroot}%{_datadir}/neoscope/extras/
+cp -R builtin/. %{buildroot}%{_datadir}/neoscope/builtin/
 
-# Plugin programs (CPU-dependent) under libdir; symlink into share extras dirs
+# Plugin programs (CPU-dependent) under libdir; symlink into share builtin dirs
 # so core discovers manifest+exec in the same plugin dir without wrappers.
-for manifest in %{buildroot}%{_datadir}/neoscope/extras/*/plugin.json; do
+for manifest in %{buildroot}%{_datadir}/neoscope/builtin/*/plugin.json; do
   [ -f "${manifest}" ] || continue
   id="$(basename "$(dirname "${manifest}")")"
   exec_name="$(sed -n 's/.*"exec"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "${manifest}" | head -n 1)"
   if [ -n "${exec_name}" ] && [ -f "rs/target/release/${exec_name}" ]; then
     install -Dpm 0755 "rs/target/release/${exec_name}" "%{buildroot}%{_libdir}/neoscope/${id}/${exec_name}"
-    ln -sfn "%{_libdir}/neoscope/${id}/${exec_name}" "%{buildroot}%{_datadir}/neoscope/extras/${id}/${exec_name}"
+    ln -sfn "%{_libdir}/neoscope/${id}/${exec_name}" "%{buildroot}%{_datadir}/neoscope/builtin/${id}/${exec_name}"
   fi
 done
 

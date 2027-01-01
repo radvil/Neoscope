@@ -2,7 +2,7 @@
 
 Neoscope is a fast keyboard-driven launcher/command palette for Linux (KDE Plasma focused), written in Rust with a Qt/QML GUI.
 
-It includes a daemon + CLI, a GUI overlay, and a JSONL plugin system with bundled extra plugins.
+It includes a daemon + CLI, a GUI overlay, and a JSONL plugin system with builtin plugins plus optional extras.
 
 ## Features
 
@@ -10,7 +10,7 @@ It includes a daemon + CLI, a GUI overlay, and a JSONL plugin system with bundle
 - Qt/QML overlay GUI
 - Daemon + CLI
 - Plugin system (JSONL v4, stdio)
-- Slash-command plugins (`/yt`, `/emoji`, `/cmd`, `/tmux`, `/clip`, ...)
+- Slash-command plugins (`/emoji`, `/theme`, ...; optional extras add `/cmd`, `/yt`, `/tmux`, `/clip`)
 
 ## Install (recommended: prebuilt bundle)
 
@@ -128,10 +128,11 @@ neoscope plugin list
 
 Plugin locations:
 
-- Bundled: installed share `extras/` (or repo `extras/` in a source checkout)
+- Builtin: installed share `builtin/` (or repo `builtin/` in a source checkout) — always installed
+- Extras: optional plugins, installed on demand into `~/.config/neoscope/plugins/<id>/` (legacy dev installs may also have them in share `extras/`)
 - User overrides: `~/.config/neoscope/plugins/<id>/`
 
-Discovery order is bundled first, then user plugins. If a user plugin uses the same `id` as a bundled plugin, the user plugin overrides it. A disabled user override also hides the bundled plugin with that `id`.
+Discovery priority is user > builtin > extras. If a user plugin uses the same `id` as a builtin or extras plugin, the user plugin overrides it. A disabled user override also hides the plugin with that `id`.
 
 ### Manual plugin install
 
@@ -140,7 +141,17 @@ mkdir -p ~/.config/neoscope/plugins
 cp -r /path/to/plugin-folder ~/.config/neoscope/plugins/
 ```
 
-Each plugin folder should contain `plugin.json` (and the executable named by `exec` for executable plugins). See `extras/<plugin>/README.md`.
+Each plugin folder should contain `plugin.json` (and the executable named by `exec` for executable plugins). See `builtin/<plugin>/README.md` and `extras/<plugin>/README.md`.
+
+Extras are not installed by default. From a source checkout, build the plugin binary first, then install the folder:
+
+```bash
+cargo build --manifest-path rs/Cargo.toml --release -p neoscope-plugin-youtube
+cp rs/target/release/youtube extras/youtube/youtube
+neoscope plugin install extras/youtube
+```
+
+`neoscope plugin install` also accepts a `.tar.gz`/`.zip` archive or URL.
 
 ### Plugin prefix standard
 
@@ -156,22 +167,28 @@ Rules for plugin authors:
 - A plugin's prefix list lives in `plugin.json` `commandPrefixes` and may be overridden by `config.plugins.<id>.commandPrefixes`.
 - Plugin-specific syntax must be handled by the plugin using the resolved prefixes; core only routes by manifest/config data.
 
-> Future plan: `neoscope plugin install <url-or-path>` for easier plugin installs.
+> `neoscope plugin install <url-or-path>` installs a plugin directory, archive (`.tar.gz`/`.zip`) or URL into `~/.config/neoscope/plugins/<id>/`.
 
-### Bundled extra plugins
+### Builtin plugins (always installed)
+
+| Plugin | Trigger | Notes |
+|---|---|---|
+| `calculator` | math / `= ...` | Inline calculator |
+| `color` | `#hex`, `rgb(...)`, `hsl(...)` | Color converter + copy |
+| `converter` | `100 km to miles`, `USD to IDR` | Units + currency (background rates) |
+| `emoji` | `/emoji ...`, `/emo ...`, `:smile:` | Emoji picker/copy |
+| `google` | no app match | Web search |
+| `theme` | `/theme` | Switch/follow colorschemes |
+
+### Extras plugins (optional, install on demand)
 
 | Plugin | Trigger | Notes |
 |---|---|---|
 | `audio` | `/sink`, `/audio` | Switch default audio sink (pactl/wpctl) |
-| `calculator` | math / `= ...` | Inline calculator |
 | `clipboard` | `/clip`, `/cp` | Clipboard history via `cliphist` (optional) |
-| `color` | `#hex`, `rgb(...)`, `hsl(...)` | Color converter + copy |
 | `commandline` | `/cmd` | Allowlisted commands (Reboot/Power Off use KDE `LogoutPrompt`; Lock Screen requires two-step Enter; `config.json` `commands` patch defaults by `id`, and overriding `argv` without `dangerous` requires confirmation) |
-| `converter` | `100 km to miles`, `USD to IDR` | Units + currency (background rates) |
-| `emoji` | `/emoji ...`, `/emo ...`, `:smile:` | Emoji picker/copy |
-| `google` | no app match | Web search |
+| `easyeffects-presets` | `/fx` | EasyEffects presets |
 | `qmlslot-demo` | `/slotdemo` | Disabled demo |
-| `theme` | `/theme` | Switch/follow colorschemes |
 | `theme-*` (data-only packs) | `/theme` | Data-only theme packs (lovi + gruvbox/hackerman/nord/rosepine) |
 | `tmux` | `/tmux`, `/mx` | Tmux session switch/attach |
 | `window` | `/w`, `/win`, `/window` | Window switcher (KWin/busctl) |
@@ -200,8 +217,9 @@ Optional: also remove user config and user plugin overrides:
 rm -rf ~/.config/neoscope
 ```
 
-> `~/.local/share/neoscope/extras/` contains bundled plugin binaries/assets.
-> `~/.config/neoscope/plugins/` contains your manually installed/override plugins.
+> `~/.local/share/neoscope/builtin/` contains builtin plugin binaries/assets.
+> `~/.config/neoscope/plugins/` contains your manually installed extras/overrides.
+> Old installs may still have `~/.local/share/neoscope/extras/` (legacy extras dir; safe to remove).
 
 ## Development
 
@@ -210,4 +228,15 @@ cargo fmt --manifest-path rs/Cargo.toml --all -- --check
 cargo clippy --manifest-path rs/Cargo.toml --workspace -- -D warnings
 cargo build --manifest-path rs/Cargo.toml --workspace
 ```
+
+Local install from the working tree (daemon + GUI + builtin plugins, optional extras):
+
+```bash
+./scripts/install-local.sh --extras=none        # builtin plugins only
+./scripts/install-local.sh --extras=all         # builtin + every extras plugin
+./scripts/install-local.sh --extras=tmux,window # pick specific extras
+./scripts/install-local.sh --dry-run            # show actions without changing anything
+```
+
+`NEOSCOPE_PREFIX` overrides the install prefix (default `~/.local`).
 

@@ -5,8 +5,8 @@ This directory contains Debian packaging for Neoscope (separated binaries).
 ## Layout (installed)
 
 - Binaries: `/usr/bin/neoscope`, `/usr/bin/neoscope-gui`
-- Shared data: `/usr/share/neoscope/` (`ui/`, `colorschemes/`, `config.json`, `extras/` plugin manifests/assets)
-- Plugin programs (CPU-dependent): `/usr/lib/neoscope/<plugin>/<plugin>` (symlinked into `/usr/share/neoscope/extras/<plugin>/` for discovery)
+- Shared data: `/usr/share/neoscope/` (`ui/`, `colorschemes/`, `config.json`, `builtin/` plugin manifests/assets)
+- Plugin programs (CPU-dependent): `/usr/lib/neoscope/<plugin>/<plugin>` (symlinked into `/usr/share/neoscope/builtin/<plugin>/` for discovery)
 - systemd user unit: `/usr/lib/systemd/user/neoscope.service`
 
 User config/plugins remain in `~/.config/neoscope/`.

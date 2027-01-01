@@ -10,7 +10,7 @@ Unit and currency converter. 100 km to miles, 72f, 5 kg, 50rb IDR to USD. Enter 
 - **Enabled by default:** `true`
 - **Kind:** executable plugin
 - **Show when:** `always`
-- **Executable:** `converter` (bundled as `extras/converter/converter`)
+- **Executable:** `converter` (bundled as `builtin/converter/converter`)
 - **Trigger:** query-based (no slash command prefix)
 - **Options:**
   - `defaultCurrency`: `USD`
@@ -24,7 +24,7 @@ Copy this plugin folder into your Neoscope plugins directory:
 
 ```bash
 mkdir -p ~/.config/neoscope/plugins
-cp -r extras/converter ~/.config/neoscope/plugins/
+cp -r builtin/converter ~/.config/neoscope/plugins/
 ```
 
 The plugin folder must contain `plugin.json` and the `converter` executable (same name as `exec`).

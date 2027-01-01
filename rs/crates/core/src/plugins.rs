@@ -1,9 +1,9 @@
 //! Plugin manifest discovery and validation (protocol v4).
 //!
-//! Discovers plugin folders from the bundled extras dir then the user
-//! plugins dir (user overrides same id). Validation is lenient but safe:
-//! invalid/incompatible/disabled plugins are skipped with warnings and
-//! never block other plugins.
+//! Discovers plugin folders from the extras dir (lowest priority), the
+//! builtin dir, then the user plugins dir (highest, overrides same id).
+//! Validation is lenient but safe: invalid/incompatible/disabled plugins
+//! are skipped with warnings and never block other plugins.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -18,7 +18,9 @@ pub const PLUGIN_API: i64 = 4;
 /// Where a plugin was discovered from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PluginSource {
-    /// Shipped with Neoscope (`./extras/`).
+    /// Core plugin baked into Neoscope (`./builtin/`).
+    Builtin,
+    /// Shipped extra plugin (`./extras/`, legacy/optional).
     Bundled,
     /// User override/install (`~/.config/neoscope/plugins/`).
     User,
@@ -28,6 +30,7 @@ impl PluginSource {
     /// Stable label for display/manual checks.
     pub fn as_str(self) -> &'static str {
         match self {
+            Self::Builtin => "builtin",
             Self::Bundled => "bundled",
             Self::User => "user",
         }
@@ -93,14 +96,17 @@ pub struct ThemePackTheme {
 pub fn discover_plugins(cfg: &Config) -> Vec<DiscoveredPlugin> {
     discover_plugins_from(
         &crate::paths::extras_dir(),
+        &crate::paths::builtin_dir(),
         &crate::paths::user_plugins_dir(),
         cfg,
     )
 }
 
-/// Discover plugins from explicit dirs (bundled extras, then user plugins).
+/// Discover plugins from explicit dirs (priority: extras, then builtin,
+/// then user plugins — later dirs override earlier ones for the same id).
 pub fn discover_plugins_from(
     extras_dir: &Path,
+    builtin_dir: &Path,
     user_dir: &Path,
     cfg: &Config,
 ) -> Vec<DiscoveredPlugin> {
@@ -108,6 +114,7 @@ pub fn discover_plugins_from(
 
     for (base, source) in [
         (extras_dir, PluginSource::Bundled),
+        (builtin_dir, PluginSource::Builtin),
         (user_dir, PluginSource::User),
     ] {
         if !base.is_dir() {
@@ -179,6 +186,7 @@ pub fn discover_plugins_from(
 pub fn discover_theme_packs(cfg: &Config) -> Vec<ThemePackTheme> {
     discover_theme_packs_from(
         &crate::paths::extras_dir(),
+        &crate::paths::builtin_dir(),
         &crate::paths::user_plugins_dir(),
         cfg,
     )
@@ -187,10 +195,11 @@ pub fn discover_theme_packs(cfg: &Config) -> Vec<ThemePackTheme> {
 /// Discover data-only theme pack entries from explicit plugin dirs.
 pub fn discover_theme_packs_from(
     extras_dir: &Path,
+    builtin_dir: &Path,
     user_dir: &Path,
     cfg: &Config,
 ) -> Vec<ThemePackTheme> {
-    let plugins = discover_plugins_from(extras_dir, user_dir, cfg);
+    let plugins = discover_plugins_from(extras_dir, builtin_dir, user_dir, cfg);
     discover_theme_packs_from_plugins(&plugins)
 }
 
@@ -667,6 +676,102 @@ mod tests {
     fn effective_plugin_options_handles_missing_and_unknown_keys() {
         let eff = effective_plugin_options("custom", None, Some(&json!({"foo": "bar"})));
         assert_eq!(eff, json!({"foo": "bar"}));
+    }
+}
+
+#[cfg(test)]
+mod discovery_tests {
+    use super::*;
+    use std::fs;
+    use std::path::PathBuf;
+
+    fn temp_root(tag: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!(
+            "neoscope-discovery-{tag}-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    fn write_plugin(base: &std::path::Path, id: &str, enabled: bool) {
+        let dir = base.join(id);
+        fs::create_dir_all(&dir).unwrap();
+        let manifest = serde_json::json!({
+            "id": id,
+            "name": id,
+            "version": "1.0.0",
+            "api": PLUGIN_API,
+            "enabled": enabled,
+        });
+        fs::write(dir.join("plugin.json"), manifest.to_string()).unwrap();
+    }
+
+    fn sources(plugins: &[DiscoveredPlugin]) -> BTreeMap<String, PluginSource> {
+        plugins
+            .iter()
+            .map(|p| (p.manifest.id.clone(), p.source))
+            .collect()
+    }
+
+    #[test]
+    fn builtin_overrides_extras_and_user_overrides_builtin() {
+        let root = temp_root("order");
+        let extras = root.join("extras");
+        let builtin = root.join("builtin");
+        let user = root.join("user");
+        write_plugin(&extras, "dup", true);
+        write_plugin(&builtin, "dup", true);
+        write_plugin(&extras, "extra-only", true);
+        write_plugin(&builtin, "builtin-only", true);
+
+        let cfg = Config::default();
+        let plugins = discover_plugins_from(&extras, &builtin, &user, &cfg);
+        let map = sources(&plugins);
+        assert_eq!(map.get("dup"), Some(&PluginSource::Builtin));
+        assert_eq!(map.get("extra-only"), Some(&PluginSource::Bundled));
+        assert_eq!(map.get("builtin-only"), Some(&PluginSource::Builtin));
+
+        write_plugin(&user, "dup", true);
+        let plugins = discover_plugins_from(&extras, &builtin, &user, &cfg);
+        let map = sources(&plugins);
+        assert_eq!(map.get("dup"), Some(&PluginSource::User));
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn disabled_user_override_hides_builtin() {
+        let root = temp_root("disabled");
+        let extras = root.join("extras");
+        let builtin = root.join("builtin");
+        let user = root.join("user");
+        write_plugin(&builtin, "dup", true);
+        write_plugin(&user, "dup", false);
+
+        let cfg = Config::default();
+        let plugins = discover_plugins_from(&extras, &builtin, &user, &cfg);
+        assert!(plugins.iter().all(|p| p.manifest.id != "dup"));
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn missing_dirs_are_skipped() {
+        let root = temp_root("missing");
+        let cfg = Config::default();
+        let plugins = discover_plugins_from(
+            &root.join("nope-extras"),
+            &root.join("nope-builtin"),
+            &root.join("nope-user"),
+            &cfg,
+        );
+        assert!(plugins.is_empty());
+        let _ = fs::remove_dir_all(&root);
     }
 }
 

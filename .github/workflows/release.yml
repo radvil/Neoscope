@@ -54,15 +54,15 @@ jobs:
       - name: Package release tarball and checksum
         run: |
           staging="neoscope-${VERSION}-linux-x86_64"
-          mkdir -p "$staging/bin" "$staging/lib/neoscope" "$staging/share/neoscope/ui" "$staging/share/neoscope/colorschemes" "$staging/share/neoscope/extras" "$staging/share/neoscope/systemd/user"
+          mkdir -p "$staging/bin" "$staging/lib/neoscope" "$staging/share/neoscope/ui" "$staging/share/neoscope/colorschemes" "$staging/share/neoscope/builtin" "$staging/share/neoscope/systemd/user"
           install -m 0755 rs/target/release/neoscope "$staging/lib/neoscope/neoscope"
           install -m 0755 rs/target/release/neoscope-gui "$staging/lib/neoscope/neoscope-gui"
           cp -R assets/ui/. "$staging/share/neoscope/ui/"
           cp -R assets/colorschemes/. "$staging/share/neoscope/colorschemes/"
           cp assets/config.json "$staging/share/neoscope/config.json"
-          cp -R extras/. "$staging/share/neoscope/extras/"
+          cp -R builtin/. "$staging/share/neoscope/builtin/"
           cp -R assets/systemd/user/. "$staging/share/neoscope/systemd/user/"
-          for manifest in "$staging"/share/neoscope/extras/*/plugin.json; do
+          for manifest in "$staging"/share/neoscope/builtin/*/plugin.json; do
             [ -f "$manifest" ] || continue
             dir="$(dirname "$manifest")"
             exec_name="$(sed -n 's/.*"exec"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$manifest" | head -n 1)"
@@ -76,7 +76,7 @@ jobs:
           ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
           export NEO_SCOPE_UI_DIR="${NEO_SCOPE_UI_DIR:-$ROOT/share/neoscope/ui}"
           export NEO_SCOPE_DIR="${NEO_SCOPE_DIR:-$ROOT/share/neoscope}"
-          export NEO_SCOPE_EXTRAS_DIR="${NEO_SCOPE_EXTRAS_DIR:-$ROOT/share/neoscope/extras}"
+          export NEO_SCOPE_BUILTIN_DIR="${NEO_SCOPE_BUILTIN_DIR:-$ROOT/share/neoscope/builtin}"
           exec "$ROOT/lib/neoscope/neoscope" "$@"
           WRAP
           cat > "$staging/bin/neoscope-gui" <<'WRAP'
@@ -85,7 +85,7 @@ jobs:
           ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
           export NEO_SCOPE_UI_DIR="${NEO_SCOPE_UI_DIR:-$ROOT/share/neoscope/ui}"
           export NEO_SCOPE_DIR="${NEO_SCOPE_DIR:-$ROOT/share/neoscope}"
-          export NEO_SCOPE_EXTRAS_DIR="${NEO_SCOPE_EXTRAS_DIR:-$ROOT/share/neoscope/extras}"
+          export NEO_SCOPE_BUILTIN_DIR="${NEO_SCOPE_BUILTIN_DIR:-$ROOT/share/neoscope/builtin}"
           exec "$ROOT/lib/neoscope/neoscope-gui" "$@"
           WRAP
           chmod +x "$staging/bin/neoscope" "$staging/bin/neoscope-gui"

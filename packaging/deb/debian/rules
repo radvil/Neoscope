@@ -16,20 +16,20 @@ override_dh_auto_install:
 	# Shared data
 	install -d debian/neoscope/usr/share/neoscope/ui
 	install -d debian/neoscope/usr/share/neoscope/colorschemes
-	install -d debian/neoscope/usr/share/neoscope/extras
+	install -d debian/neoscope/usr/share/neoscope/builtin
 	cp -R assets/ui/. debian/neoscope/usr/share/neoscope/ui/
 	cp -R assets/colorschemes/. debian/neoscope/usr/share/neoscope/colorschemes/
 	install -Dpm 0644 assets/config.json debian/neoscope/usr/share/neoscope/config.json
-	cp -R extras/. debian/neoscope/usr/share/neoscope/extras/
+	cp -R builtin/. debian/neoscope/usr/share/neoscope/builtin/
 
-	# Plugin programs under /usr/lib/neoscope/<id>/ (Debian layout), symlinked into share extras.
-	for manifest in debian/neoscope/usr/share/neoscope/extras/*/plugin.json; do \
+	# Plugin programs under /usr/lib/neoscope/<id>/ (Debian layout), symlinked into share builtin.
+	for manifest in debian/neoscope/usr/share/neoscope/builtin/*/plugin.json; do \
 		[ -f "$$manifest" ] || continue; \
 		id="$$(basename "$$(dirname "$$manifest")")"; \
 		exec_name="$$(sed -n 's/.*"exec"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$$manifest" | head -n 1)"; \
 		if [ -n "$$exec_name" ] && [ -f "rs/target/release/$$exec_name" ]; then \
 			install -Dpm 0755 "rs/target/release/$$exec_name" "debian/neoscope/usr/lib/neoscope/$$id/$$exec_name"; \
-			ln -sfn "/usr/lib/neoscope/$$id/$$exec_name" "debian/neoscope/usr/share/neoscope/extras/$$id/$$exec_name"; \
+			ln -sfn "/usr/lib/neoscope/$$id/$$exec_name" "debian/neoscope/usr/share/neoscope/builtin/$$id/$$exec_name"; \
 		fi; \
 	done
 

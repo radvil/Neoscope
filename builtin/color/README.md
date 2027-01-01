@@ -10,7 +10,7 @@ Convert colors between HEX, RGB, HSL and HSV, with alpha/opacity. Type #ff0033, 
 - **Enabled by default:** `true`
 - **Kind:** executable plugin
 - **Show when:** `always`
-- **Executable:** `color` (bundled as `extras/color/color`)
+- **Executable:** `color` (bundled as `builtin/color/color`)
 - **Trigger:** query-based (no slash command prefix)
 
 ## Manual install
@@ -19,7 +19,7 @@ Copy this plugin folder into your Neoscope plugins directory:
 
 ```bash
 mkdir -p ~/.config/neoscope/plugins
-cp -r extras/color ~/.config/neoscope/plugins/
+cp -r builtin/color ~/.config/neoscope/plugins/
 ```
 
 The plugin folder must contain `plugin.json` and the `color` executable (same name as `exec`).

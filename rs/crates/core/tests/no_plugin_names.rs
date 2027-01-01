@@ -35,14 +35,16 @@ fn core_does_not_name_any_plugin() {
             }
         }
     }
-    for entry in std::fs::read_dir(repo_root.join("extras"))
-        .expect("read extras")
-        .filter_map(Result::ok)
-    {
-        let manifest = entry.path().join("plugin.json");
-        if manifest.is_file() {
-            if let Some(name) = entry.file_name().to_str() {
-                plugin_names.insert(name.to_string());
+    for dir in ["extras", "builtin"] {
+        for entry in std::fs::read_dir(repo_root.join(dir))
+            .expect("read plugin dir")
+            .filter_map(Result::ok)
+        {
+            let manifest = entry.path().join("plugin.json");
+            if manifest.is_file() {
+                if let Some(name) = entry.file_name().to_str() {
+                    plugin_names.insert(name.to_string());
+                }
             }
         }
     }

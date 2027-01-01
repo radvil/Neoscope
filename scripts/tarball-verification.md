@@ -13,7 +13,7 @@ scripts/verify-tarball.sh /path/to/neoscope-v1.0.0-linux-x86_64.tar.gz
 
 The script verifies:
 - optional `.sha256` sidecar
-- tarball layout (`bin/`, `lib/neoscope/`, `share/neoscope/ui|colorschemes|extras|config.json`, systemd user unit)
+- tarball layout (`bin/`, `lib/neoscope/`, `share/neoscope/ui|colorschemes|builtin|config.json`, systemd user unit)
 - CLI entrypoints execute
 - no missing shared libraries (`ldd`, best effort)
 
@@ -34,5 +34,5 @@ The script verifies:
 
 - `~/.local/bin/neoscope`, `~/.local/bin/neoscope-gui` (wrappers)
 - `~/.local/lib/neoscope/` (real binaries)
-- `~/.local/share/neoscope/` (`ui/`, `colorschemes/`, `extras/`, `config.json`, `systemd/user/`)
+- `~/.local/share/neoscope/` (`ui/`, `colorschemes/`, `builtin/`, `config.json`, `systemd/user/`)
 - `~/.config/systemd/user/neoscope.service`

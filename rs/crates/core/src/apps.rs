@@ -918,9 +918,15 @@ mod window_tests {
             },
         ];
         let code = app("Visual Studio Code", &["code", "%F"]);
-        assert_eq!(match_window(&windows, &code).map(|w| w.id.as_str()), Some("w1"));
+        assert_eq!(
+            match_window(&windows, &code).map(|w| w.id.as_str()),
+            Some("w1")
+        );
         let chrome = app("Google Chrome", &["google-chrome-stable", "%U"]);
-        assert_eq!(match_window(&windows, &chrome).map(|w| w.id.as_str()), Some("w2"));
+        assert_eq!(
+            match_window(&windows, &chrome).map(|w| w.id.as_str()),
+            Some("w2")
+        );
         let unknown = app("Firefox", &["firefox"]);
         assert!(match_window(&windows, &unknown).is_none());
     }
@@ -962,6 +968,9 @@ mod window_tests {
         ];
         let alacritty = app("Alacritty", &["alacritty"]);
         // Ties keep snapshot order; both windows match the same app key.
-        assert_eq!(match_window(&windows, &alacritty).map(|w| w.id.as_str()), Some("low"));
+        assert_eq!(
+            match_window(&windows, &alacritty).map(|w| w.id.as_str()),
+            Some("low")
+        );
     }
 }

@@ -58,7 +58,7 @@ for p in \
   share/neoscope/config.json \
   share/neoscope/ui/Main.qml \
   share/neoscope/colorschemes \
-  share/neoscope/extras \
+  share/neoscope/builtin \
   share/neoscope/systemd/user/neoscope.service; do
   [ -e "$ROOT/$p" ] || fail "missing expected path: $p"
 done
@@ -97,7 +97,7 @@ cat <<'CHECKLIST'
 [ ] Install: NEOSCOPE_TARBALL=<tarball> bash ./install.sh
 [ ] Daemon: neoscope daemon status returns ok after daemon start (or systemctl --user start neoscope.service)
 [ ] GUI: neoscope-gui opens, search works, Esc hides
-[ ] Plugins: /emoji, /yt, /clip, /tmux, /audio show results (as available on system)
+[ ] Plugins: /emoji, /theme, color/converter/calculator show results (builtin); extras only after `neoscope plugin install`
 [ ] Service: systemctl --user enable --now neoscope.service; restart works
 [ ] Config: ~/.config/neoscope/config.json created/migrated as expected; no writes to data dir
 CHECKLIST

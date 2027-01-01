@@ -8,19 +8,20 @@ CLAUDE.md
 AGENTS.md
 
 # Built plugin binaries (dev script output)
-/extras/*/calculator
-/extras/*/google
+/builtin/*/calculator
+/builtin/*/google
+/builtin/*/emoji
+/builtin/*/converter
+/builtin/*/theme
+/builtin/*/color
 /extras/*/youtube
-/extras/*/emoji
-/extras/*/converter
 /extras/*/window
 /extras/*/audio
-/extras/*/theme
 /extras/*/commandline
 /extras/*/qmlslot-demo
-/extras/*/color
 /extras/*/tmux
 /extras/*/clipboard
+/extras/*/easyeffects-presets
 
 # Local workflow/docs (not released)
 .team/

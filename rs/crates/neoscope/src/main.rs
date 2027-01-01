@@ -1139,8 +1139,8 @@ fn install_bundle_from_dir(src: &std::path::Path, prefix: &std::path::Path) -> R
         0o644,
     )?;
     copy_dir_replace(
-        &src.join("share/neoscope/extras"),
-        &share_dir.join("extras"),
+        &src.join("share/neoscope/builtin"),
+        &share_dir.join("builtin"),
     )?;
     if src.join("share/neoscope/systemd/user").is_dir() {
         copy_dir_replace(
@@ -1149,8 +1149,8 @@ fn install_bundle_from_dir(src: &std::path::Path, prefix: &std::path::Path) -> R
         )?;
     }
 
-    let neoscope_wrapper = format!("#!/usr/bin/env bash\nset -euo pipefail\nPREFIX=\"${{NEOSCOPE_PREFIX:-{}}}\"\nexport NEO_SCOPE_UI_DIR=\"${{NEO_SCOPE_UI_DIR:-$PREFIX/share/neoscope/ui}}\"\nexport NEO_SCOPE_DIR=\"${{NEO_SCOPE_DIR:-$PREFIX/share/neoscope}}\"\nexport NEO_SCOPE_EXTRAS_DIR=\"${{NEO_SCOPE_EXTRAS_DIR:-$PREFIX/share/neoscope/extras}}\"\nexec \"$PREFIX/lib/neoscope/neoscope\" \"$@\"\n", prefix.display());
-    let gui_wrapper = format!("#!/usr/bin/env bash\nset -euo pipefail\nPREFIX=\"${{NEOSCOPE_PREFIX:-{}}}\"\nexport NEO_SCOPE_UI_DIR=\"${{NEO_SCOPE_UI_DIR:-$PREFIX/share/neoscope/ui}}\"\nexport NEO_SCOPE_DIR=\"${{NEO_SCOPE_DIR:-$PREFIX/share/neoscope}}\"\nexport NEO_SCOPE_EXTRAS_DIR=\"${{NEO_SCOPE_EXTRAS_DIR:-$PREFIX/share/neoscope/extras}}\"\nexec \"$PREFIX/lib/neoscope/neoscope-gui\" \"$@\"\n", prefix.display());
+    let neoscope_wrapper = format!("#!/usr/bin/env bash\nset -euo pipefail\nPREFIX=\"${{NEOSCOPE_PREFIX:-{}}}\"\nexport NEO_SCOPE_UI_DIR=\"${{NEO_SCOPE_UI_DIR:-$PREFIX/share/neoscope/ui}}\"\nexport NEO_SCOPE_DIR=\"${{NEO_SCOPE_DIR:-$PREFIX/share/neoscope}}\"\nexport NEO_SCOPE_BUILTIN_DIR=\"${{NEO_SCOPE_BUILTIN_DIR:-$PREFIX/share/neoscope/builtin}}\"\nexec \"$PREFIX/lib/neoscope/neoscope\" \"$@\"\n", prefix.display());
+    let gui_wrapper = format!("#!/usr/bin/env bash\nset -euo pipefail\nPREFIX=\"${{NEOSCOPE_PREFIX:-{}}}\"\nexport NEO_SCOPE_UI_DIR=\"${{NEO_SCOPE_UI_DIR:-$PREFIX/share/neoscope/ui}}\"\nexport NEO_SCOPE_DIR=\"${{NEO_SCOPE_DIR:-$PREFIX/share/neoscope}}\"\nexport NEO_SCOPE_BUILTIN_DIR=\"${{NEO_SCOPE_BUILTIN_DIR:-$PREFIX/share/neoscope/builtin}}\"\nexec \"$PREFIX/lib/neoscope/neoscope-gui\" \"$@\"\n", prefix.display());
     write_executable(&bin_dir.join("neoscope"), &neoscope_wrapper)?;
     write_executable(&bin_dir.join("neoscope-gui"), &gui_wrapper)?;
 
@@ -2157,7 +2157,10 @@ fn run_checkhealth(json_out: bool) -> Result<(), CliError> {
             f.plugin.clone()
         };
         let rank = severity_rank(f.severity);
-        if let Some(group) = groups.iter_mut().find(|(group_name, _, _)| *group_name == name) {
+        if let Some(group) = groups
+            .iter_mut()
+            .find(|(group_name, _, _)| *group_name == name)
+        {
             group.1 = group.1.max(rank);
             group.2.push(f);
         } else {

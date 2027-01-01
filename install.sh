@@ -76,13 +76,13 @@ install_from_dir() {
   local SRC="$1"
   local SYSTEMD_USER_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
   echo "==> Installing files"
-  mkdir -p "$BIN_DIR" "$LIB_DIR" "$SHARE_DIR/ui" "$SHARE_DIR/colorschemes" "$SHARE_DIR/extras" "$SHARE_DIR/systemd/user" "$SYSTEMD_USER_DIR"
+  mkdir -p "$BIN_DIR" "$LIB_DIR" "$SHARE_DIR/ui" "$SHARE_DIR/colorschemes" "$SHARE_DIR/builtin" "$SHARE_DIR/systemd/user" "$SYSTEMD_USER_DIR"
   install -m 0755 "$SRC/lib/neoscope/neoscope" "$LIB_DIR/neoscope"
   install -m 0755 "$SRC/lib/neoscope/neoscope-gui" "$LIB_DIR/neoscope-gui"
   cp -R "$SRC/share/neoscope/ui/." "$SHARE_DIR/ui/"
   cp -R "$SRC/share/neoscope/colorschemes/." "$SHARE_DIR/colorschemes/"
   cp "$SRC/share/neoscope/config.json" "$SHARE_DIR/config.json"
-  cp -R "$SRC/share/neoscope/extras/." "$SHARE_DIR/extras/"
+  cp -R "$SRC/share/neoscope/builtin/." "$SHARE_DIR/builtin/"
   if [ -d "$SRC/share/neoscope/systemd/user" ]; then
     cp -R "$SRC/share/neoscope/systemd/user/." "$SHARE_DIR/systemd/user/"
   fi
@@ -93,7 +93,7 @@ set -euo pipefail
 PREFIX="${NEOSCOPE_PREFIX:-$HOME/.local}"
 export NEO_SCOPE_UI_DIR="${NEO_SCOPE_UI_DIR:-$PREFIX/share/neoscope/ui}"
 export NEO_SCOPE_DIR="${NEO_SCOPE_DIR:-$PREFIX/share/neoscope}"
-export NEO_SCOPE_EXTRAS_DIR="${NEO_SCOPE_EXTRAS_DIR:-$PREFIX/share/neoscope/extras}"
+export NEO_SCOPE_BUILTIN_DIR="${NEO_SCOPE_BUILTIN_DIR:-$PREFIX/share/neoscope/builtin}"
 exec "$PREFIX/lib/neoscope/neoscope" "$@"
 WRAP
   chmod +x "$BIN_DIR/neoscope"
@@ -104,7 +104,7 @@ set -euo pipefail
 PREFIX="${NEOSCOPE_PREFIX:-$HOME/.local}"
 export NEO_SCOPE_UI_DIR="${NEO_SCOPE_UI_DIR:-$PREFIX/share/neoscope/ui}"
 export NEO_SCOPE_DIR="${NEO_SCOPE_DIR:-$PREFIX/share/neoscope}"
-export NEO_SCOPE_EXTRAS_DIR="${NEO_SCOPE_EXTRAS_DIR:-$PREFIX/share/neoscope/extras}"
+export NEO_SCOPE_BUILTIN_DIR="${NEO_SCOPE_BUILTIN_DIR:-$PREFIX/share/neoscope/builtin}"
 exec "$PREFIX/lib/neoscope/neoscope-gui" "$@"
 WRAP
   chmod +x "$BIN_DIR/neoscope-gui"
@@ -158,15 +158,15 @@ build_from_source() {
   install_system_deps build
   echo "==> Building release binaries (requires Qt6 dev packages + Rust toolchain)"
   cargo build --manifest-path rs/Cargo.toml --release --workspace
-  mkdir -p "$TMP/prebuilt/bin" "$TMP/prebuilt/lib/neoscope" "$TMP/prebuilt/share/neoscope/ui" "$TMP/prebuilt/share/neoscope/colorschemes" "$TMP/prebuilt/share/neoscope/extras" "$TMP/prebuilt/share/neoscope/systemd/user"
+  mkdir -p "$TMP/prebuilt/bin" "$TMP/prebuilt/lib/neoscope" "$TMP/prebuilt/share/neoscope/ui" "$TMP/prebuilt/share/neoscope/colorschemes" "$TMP/prebuilt/share/neoscope/builtin" "$TMP/prebuilt/share/neoscope/systemd/user"
   cp rs/target/release/neoscope "$TMP/prebuilt/lib/neoscope/"
   cp rs/target/release/neoscope-gui "$TMP/prebuilt/lib/neoscope/"
   cp -R assets/ui/. "$TMP/prebuilt/share/neoscope/ui/"
   cp -R assets/colorschemes/. "$TMP/prebuilt/share/neoscope/colorschemes/"
   cp assets/config.json "$TMP/prebuilt/share/neoscope/config.json"
-  cp -R extras/. "$TMP/prebuilt/share/neoscope/extras/"
+  cp -R builtin/. "$TMP/prebuilt/share/neoscope/builtin/"
   cp -R assets/systemd/user/. "$TMP/prebuilt/share/neoscope/systemd/user/"
-  for manifest in "$TMP"/prebuilt/share/neoscope/extras/*/plugin.json; do
+  for manifest in "$TMP"/prebuilt/share/neoscope/builtin/*/plugin.json; do
     [ -f "$manifest" ] || continue
     dir="$(dirname "$manifest")"
     exec_name="$(sed -n 's/.*"exec"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$manifest" | head -n 1)"

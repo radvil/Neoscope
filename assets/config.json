@@ -24,40 +24,15 @@
       "ratesUrl": "https://open.er-api.com/v6/latest/USD",
       "refreshSeconds": 3600
     },
-    "youtube": {
-      "enabled": true,
-      "url": "https://www.youtube.com/results?search_query={query}"
-    },
     "color": {
       "enabled": true
     },
     "emoji": {
       "enabled": true
     },
-    "clipboard": {
-      "enabled": true
-    },
-    "window": {
-      "enabled": true,
-      "limit": 8
-    },
-    "audio": {
-      "enabled": true,
-      "limit": 8
-    },
-    "tmux": {
-      "enabled": true,
-      "limit": 8
-    },
-    "commandline": {
-      "enabled": true
-    },
     "theme": {
       "enabled": true,
       "limit": 12
-    },
-    "qmlslot-demo": {
-      "enabled": false
     }
   }
 }
