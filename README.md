@@ -194,7 +194,7 @@ Rules for plugin authors:
 | `theme-*` (data-only packs) | `/theme` | Data-only theme packs (lovi + gruvbox/hackerman/nord/rosepine) |
 | `tmux` | `/tmux`, `/mx` | Tmux session switch/attach |
 | `window` | `/w`, `/win`, `/window` | Window switcher (KWin/busctl) |
-| `ssh` | `/ssh` | SSH hosts from `~/.ssh/config` (Enter opens terminal, Alt+Enter copies command) |
+| `ssh` | `/ssh` | SSH hosts from `~/.ssh/config` (Enter runs `ssh-add` for the host's IdentityFiles via KDE askpass, terminal fallback; Alt+Enter copies `ssh` command) |
 | `ps` | `/ps` | Search processes; Enter SIGTERM, Alt+Enter SIGKILL (confirmed) |
 | `sysd` | `/sysd`, `/systemd` | systemd --user services: start/stop/restart (all confirmed) |
 | `youtube` | `/yt ...` | YouTube search |

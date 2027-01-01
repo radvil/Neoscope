@@ -11,6 +11,7 @@ struct SshHost {
     hostname: String,
     user: String,
     port: String,
+    identities: Vec<String>,
 }
 
 #[derive(Default)]
@@ -168,7 +169,7 @@ fn row_for(host: &SshHost) -> Value {
         "plugin": "ssh",
         "provider": "ssh",
         "title": host.alias,
-        "subtitle": format!("{} · Enter: ssh · Alt+Enter: copy", target_string(host)),
+        "subtitle": format!("{} · Enter: ssh-add · Alt+Enter: copy", target_string(host)),
         "icon": "ssh.svg",
         "searchBarIcon": "ssh.svg",
         "uiSlot": "",
@@ -177,6 +178,7 @@ fn row_for(host: &SshHost) -> Value {
             "hostname": host.hostname,
             "user": host.user,
             "port": host.port,
+            "identities": host.identities,
         }
     })
 }
@@ -191,11 +193,13 @@ fn parse_ssh_config(text: &str) -> Vec<SshHost> {
     let mut hostname = String::new();
     let mut user = String::new();
     let mut port = String::new();
+    let mut identities: Vec<String> = Vec::new();
 
     let flush = |aliases: &mut Vec<String>,
                  hostname: &mut String,
                  user: &mut String,
                  port: &mut String,
+                 identities: &mut Vec<String>,
                  hosts: &mut Vec<SshHost>| {
         if !aliases.is_empty() {
             let host = if hostname.is_empty() {
@@ -209,6 +213,7 @@ fn parse_ssh_config(text: &str) -> Vec<SshHost> {
                     hostname: host.clone(),
                     user: user.clone(),
                     port: port.clone(),
+                    identities: identities.clone(),
                 });
             }
         }
@@ -216,6 +221,7 @@ fn parse_ssh_config(text: &str) -> Vec<SshHost> {
         hostname.clear();
         user.clear();
         port.clear();
+        identities.clear();
     };
 
     for raw in text.lines() {
@@ -235,6 +241,7 @@ fn parse_ssh_config(text: &str) -> Vec<SshHost> {
                     &mut hostname,
                     &mut user,
                     &mut port,
+                    &mut identities,
                     &mut hosts,
                 );
                 for alias in value.split_whitespace() {
@@ -252,6 +259,9 @@ fn parse_ssh_config(text: &str) -> Vec<SshHost> {
             "port" if !aliases.is_empty() && port.is_empty() => {
                 port = value.to_string();
             }
+            "identityfile" if !aliases.is_empty() && !value.is_empty() => {
+                identities.push(value.to_string());
+            }
             _ => {}
         }
     }
@@ -260,6 +270,7 @@ fn parse_ssh_config(text: &str) -> Vec<SshHost> {
         &mut hostname,
         &mut user,
         &mut port,
+        &mut identities,
         &mut hosts,
     );
     hosts
@@ -339,6 +350,117 @@ fn terminal_argv(command: &[String]) -> Option<Vec<String>> {
     None
 }
 
+/// Expand a leading `~/` (or lone `~`) in an IdentityFile path.
+fn expand_identity_path(path: &str, home: &str) -> String {
+    if path == "~" {
+        return home.to_string();
+    }
+    if let Some(rest) = path.strip_prefix("~/") {
+        if home.is_empty() {
+            return path.to_string();
+        }
+        return format!("{home}/{rest}");
+    }
+    path.to_string()
+}
+
+fn home_dir() -> String {
+    std::env::var("HOME").unwrap_or_default()
+}
+
+/// `ssh-add` argv for the host's identities (expanded); bare `ssh-add`
+/// (all default identities) when the host declares none.
+fn ssh_add_argv(identities: &[String], home: &str) -> Vec<String> {
+    let mut argv = vec!["ssh-add".to_string()];
+    for id in identities {
+        let trimmed = id.trim();
+        if !trimmed.is_empty() {
+            argv.push(expand_identity_path(trimmed, home));
+        }
+    }
+    argv
+}
+
+fn shell_quote(s: &str) -> String {
+    format!("'{}'", s.replace('\'', "'\\''"))
+}
+
+/// Terminal fallback wrapper: run ssh-add, close the terminal on
+/// success, stay open in a shell on failure so the error is readable.
+fn terminal_wrapper_argv(identities: &[String], home: &str) -> Vec<String> {
+    let argv = ssh_add_argv(identities, home);
+    let joined = argv
+        .iter()
+        .map(|a| shell_quote(a))
+        .collect::<Vec<_>>()
+        .join(" ");
+    let script = format!("{joined} && exit 0; echo ssh-add failed; exec \"${{SHELL:-/bin/sh}}\"");
+    vec!["sh".to_string(), "-c".to_string(), script]
+}
+
+/// KDE askpass first (`ksshaskpass`), then `$SSH_ASKPASS`, then
+/// `ssh-askpass`. `which_fn` injected for tests.
+fn find_askpass<F: Fn(&str) -> Option<String>>(
+    env_askpass: Option<&str>,
+    which_fn: &F,
+) -> Option<String> {
+    if let Some(p) = which_fn("ksshaskpass") {
+        return Some(p);
+    }
+    if let Some(p) = env_askpass.map(str::trim).filter(|s| !s.is_empty()) {
+        return Some(p.to_string());
+    }
+    which_fn("ssh-askpass")
+}
+
+fn find_askpass_env() -> Option<String> {
+    find_askpass(std::env::var("SSH_ASKPASS").ok().as_deref(), &which)
+}
+
+fn spawn_detached(argv: &[String], envs: &[(&str, &str)]) -> bool {
+    let Some((prog, rest)) = argv.split_first() else {
+        return false;
+    };
+    let mut cmd = Command::new(prog);
+    cmd.args(rest)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    for (k, v) in envs {
+        cmd.env(k, v);
+    }
+    cmd.spawn().is_ok()
+}
+
+/// Run ssh-add for `identities`: via the KDE askpass when available
+/// (no terminal), otherwise in a new default-terminal instance that
+/// closes itself on success.
+fn run_ssh_add(identities: &[String]) -> bool {
+    let home = home_dir();
+    if let Some(askpass) = find_askpass_env() {
+        let argv = ssh_add_argv(identities, &home);
+        let askpass = askpass.clone();
+        // Detached on purpose: the passphrase prompt may outlive the
+        // 3s activate timeout (PROTOCOL.md), so never block on it here.
+        let ok = spawn_detached(
+            &argv,
+            &[
+                ("SSH_ASKPASS", askpass.as_str()),
+                ("SSH_ASKPASS_REQUIRE", "force"),
+            ],
+        );
+        if !ok {
+            eprintln!("neoscope-plugin-ssh: failed to spawn ssh-add");
+        }
+        return ok;
+    }
+    let Some(argv) = terminal_argv(&terminal_wrapper_argv(identities, &home)) else {
+        eprintln!("neoscope-plugin-ssh: no askpass and no terminal for ssh-add fallback");
+        return false;
+    };
+    spawn_detached(&argv, &[])
+}
+
 fn activate(payload: &Value, secondary: bool) -> bool {
     let alias = payload
         .get("alias")
@@ -348,23 +470,20 @@ fn activate(payload: &Value, secondary: bool) -> bool {
     if alias.is_empty() {
         return false;
     }
-    let command = vec!["ssh".to_string(), alias.to_string()];
     if secondary {
-        return neoscope_plugin_sdk::copy_to_clipboard(&command.join(" "));
+        return neoscope_plugin_sdk::copy_to_clipboard(&format!("ssh {alias}"));
     }
-    let Some(argv) = terminal_argv(&command) else {
-        return false;
-    };
-    let Some((prog, rest)) = argv.split_first() else {
-        return false;
-    };
-    Command::new(prog)
-        .args(rest)
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-        .is_ok()
+    let identities: Vec<String> = payload
+        .get("identities")
+        .and_then(Value::as_array)
+        .map(|arr| {
+            arr.iter()
+                .filter_map(Value::as_str)
+                .map(ToOwned::to_owned)
+                .collect()
+        })
+        .unwrap_or_default();
+    run_ssh_add(&identities)
 }
 
 #[cfg(test)]
@@ -394,18 +513,21 @@ Host db
                     hostname: "10.0.0.5".into(),
                     user: "deploy".into(),
                     port: "2222".into(),
+                    identities: vec![],
                 },
                 SshHost {
                     alias: "web-prod".into(),
                     hostname: "10.0.0.5".into(),
                     user: "deploy".into(),
                     port: "2222".into(),
+                    identities: vec![],
                 },
                 SshHost {
                     alias: "db".into(),
                     hostname: "db.internal".into(),
                     user: String::new(),
                     port: String::new(),
+                    identities: vec![],
                 },
             ]
         );
@@ -424,6 +546,7 @@ Host db
             hostname: "10.0.0.5".into(),
             user: "deploy".into(),
             port: "2222".into(),
+            identities: vec![],
         };
         assert_eq!(target_string(&host), "deploy@10.0.0.5:2222");
     }
@@ -439,12 +562,14 @@ Host db
                     hostname: "10.0.0.5".into(),
                     user: "deploy".into(),
                     port: String::new(),
+                    identities: vec![],
                 },
                 SshHost {
                     alias: "db".into(),
                     hostname: "db.internal".into(),
                     user: String::new(),
                     port: String::new(),
+                    identities: vec![],
                 },
             ],
             ..Default::default()
@@ -456,8 +581,58 @@ Host db
         assert_eq!(items[0]["title"], json!("web"));
         assert_eq!(
             items[0]["subtitle"],
-            json!("deploy@10.0.0.5 · Enter: ssh · Alt+Enter: copy")
+            json!("deploy@10.0.0.5 · Enter: ssh-add · Alt+Enter: copy")
         );
+    }
+
+    #[test]
+    fn parses_identity_files_per_host() {
+        let config = "Host web\n  HostName 10.0.0.5\n  IdentityFile ~/.ssh/web\n  IdentityFile /keys/other\n\nHost db\n  HostName db.internal\n";
+        let hosts = parse_ssh_config(config);
+        assert_eq!(hosts.len(), 2);
+        assert_eq!(
+            hosts[0].identities,
+            vec!["~/.ssh/web".to_string(), "/keys/other".to_string()]
+        );
+        assert!(hosts[1].identities.is_empty());
+    }
+
+    #[test]
+    fn ssh_add_argv_expands_tilde_and_defaults_bare() {
+        assert_eq!(ssh_add_argv(&[], "/home/u"), vec!["ssh-add"]);
+        assert_eq!(
+            ssh_add_argv(&["~/a".into(), "/b".into()], "/home/u"),
+            vec!["ssh-add", "/home/u/a", "/b"]
+        );
+        assert_eq!(expand_identity_path("~", "/home/u"), "/home/u");
+        assert_eq!(expand_identity_path("~root/x", "/home/u"), "~root/x");
+    }
+
+    #[test]
+    fn terminal_wrapper_closes_on_success_stays_open_on_failure() {
+        let argv = terminal_wrapper_argv(&["~/k".into()], "/home/u");
+        assert_eq!(argv[0], "sh");
+        assert_eq!(argv[1], "-c");
+        assert!(argv[2].contains("'/home/u/k' && exit 0"));
+        assert!(argv[2].contains("exec \"${SHELL:-/bin/sh}\""));
+    }
+
+    #[test]
+    fn askpass_prefers_ksshaskpass_then_env_then_ssh_askpass() {
+        let env = Some("/custom/askpass");
+        let all = |n: &str| Some(format!("/bin/{n}"));
+        assert_eq!(find_askpass(env, &all).as_deref(), Some("/bin/ksshaskpass"));
+        let no_kde = |n: &str| (n == "ssh-askpass").then(|| "/bin/ssh-askpass".to_string());
+        assert_eq!(
+            find_askpass(env, &no_kde).as_deref(),
+            Some("/custom/askpass")
+        );
+        assert_eq!(
+            find_askpass(None, &no_kde).as_deref(),
+            Some("/bin/ssh-askpass")
+        );
+        let none = |_: &str| None;
+        assert_eq!(find_askpass(None, &none), None);
     }
 
     #[test]
