@@ -93,9 +93,15 @@ for NAME in "${NAMES[@]}"; do
   install -d "$EXTRAS_DIR"
   install -m 0755 "$BIN" "$EXTRAS_DIR/$NAME"
 
-  # Sync plugin.json too if present (keeps manifest/options in step with code).
-  if [ -f "extras/$NAME/plugin.json" ]; then
-    install -m 0644 "extras/$NAME/plugin.json" "$EXTRAS_DIR/plugin.json"
+  # Sync the rest of the plugin folder (manifest, icons, QML slots, docs)
+  # so checkhealth asset checks and UI slots keep working after updates.
+  if [ -d "extras/$NAME" ]; then
+    for asset in "extras/$NAME"/*; do
+      [ -f "$asset" ] || continue
+      base="$(basename -- "$asset")"
+      [ "$base" = "$NAME" ] && continue
+      install -m 0644 "$asset" "$EXTRAS_DIR/$base"
+    done
   fi
 done
 
