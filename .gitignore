@@ -22,6 +22,7 @@ AGENTS.md
 /extras/*/tmux
 /extras/*/clipboard
 /extras/*/easyeffects-presets
+/extras/*/zoxide
 
 # Local workflow/docs (not released)
 .team/

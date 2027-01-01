@@ -650,6 +650,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "neoscope-plugin-zoxide"
+version = "1.2.7"
+dependencies = [
+ "neoscope-plugin-sdk",
+ "serde_json",
+]
+
+[[package]]
 name = "number_prefix"
 version = "0.4.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"

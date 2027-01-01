@@ -19,6 +19,7 @@ members = [
     "plugins/tmux",
     "plugins/clipboard",
     "plugins/easyeffects-presets",
+    "plugins/zoxide",
 ]
 resolver = "2"
 

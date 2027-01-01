@@ -193,6 +193,7 @@ Rules for plugin authors:
 | `tmux` | `/tmux`, `/mx` | Tmux session switch/attach |
 | `window` | `/w`, `/win`, `/window` | Window switcher (KWin/busctl) |
 | `youtube` | `/yt ...` | YouTube search |
+| `zoxide` | `/z`, `/zoxide` | Jump to zoxide directories as tmux sessions (zmux-compatible; Alt+Enter = nvim) |
 
 ## Uninstall
 

@@ -60,6 +60,7 @@ info()    { printf '  %sINFO%s    %s\n' "$C_INFO" "$C_RESET" "$*"; }
 success() { printf '  %sSUCCESS%s %s\n' "$C_SUCCESS" "$C_RESET" "$*"; }
 warn()    { printf '  %sWARN%s    %s\n' "$C_WARN" "$C_RESET" "$*" >&2; }
 error()   { printf '  %sERROR%s   %s\n' "$C_ERROR" "$C_RESET" "$*" >&2; }
+dim()     { printf '%s%s%s' "$C_DIM" "$*" "$C_RESET"; }
 
 usage() {
   cat <<EOF
@@ -116,7 +117,7 @@ while [ "$#" -gt 0 ]; do
       ;;
     *)
       error "unknown option: $arg"
-      printf '  Try: %s --help\n' "$0" >&2
+      printf '  Try: %s --help\n' "$(dim "$0")" >&2
       exit 2
       ;;
   esac
@@ -160,7 +161,7 @@ for spec in "${EXTRAS_SPECS[@]}"; do
         error "'$name' is a builtin plugin (always installed); remove it from --extras"
       else
         error "unknown extras plugin: '$name'"
-        printf '  available extras: %s\n' "${AVAILABLE_EXTRAS[*]:-none}" >&2
+        printf '  available extras: %s\n' "$(dim "${AVAILABLE_EXTRAS[*]:-none}")" >&2
       fi
       exit 2
     fi
@@ -206,9 +207,13 @@ if [ "$DRY_RUN" -eq 1 ]; then
   warn "dry-run mode: nothing will be built, installed or restarted"
 fi
 
-info "Building: neoscope, neoscope-gui${PLUGIN_NAMES:+ + plugins: ${PLUGIN_NAMES[*]}}"
+plugins_note=""
+if [ "${#PLUGIN_NAMES[@]}" -gt 0 ]; then
+  plugins_note=" $(dim "+ plugins: ${PLUGIN_NAMES[*]}")"
+fi
+info "Building: neoscope, neoscope-gui${plugins_note}"
 if [ "$DRY_RUN" -eq 1 ]; then
-  info "would run: cargo build --manifest-path rs/Cargo.toml --release ${PKG_ARGS[*]}"
+  info "would run: $(dim "cargo build --manifest-path rs/Cargo.toml --release ${PKG_ARGS[*]}")"
 else
   cargo build --manifest-path rs/Cargo.toml --release "${PKG_ARGS[@]}"
   success "build complete"
@@ -220,7 +225,7 @@ if command -v systemctl >/dev/null 2>&1 && systemctl --user cat neoscope.service
   HAS_SYSTEMD_UNIT=1
 fi
 if [ "$DRY_RUN" -eq 1 ]; then
-  info "would stop: neoscope-gui and neoscope daemon (systemd unit: $([ "$HAS_SYSTEMD_UNIT" -eq 1 ] && echo yes || echo no))"
+  info "would stop: neoscope-gui and neoscope daemon $(dim "(systemd unit: $([ "$HAS_SYSTEMD_UNIT" -eq 1 ] && echo yes || echo no))")"
 else
   # Stop GUI first so it doesn't fight over visibility/focus.
   pkill -x neoscope-gui >/dev/null 2>&1 || true
@@ -233,11 +238,11 @@ else
   success "stopped running processes"
 fi
 
-info "Installing binaries, UI and assets to $SHARE_DIR"
+info "Installing binaries, UI and assets to $(dim "$SHARE_DIR")"
 if [ "$DRY_RUN" -eq 1 ]; then
-  info "would install: neoscope, neoscope-gui -> $LIB_DIR"
-  info "would copy: assets/ui -> $UI_DIR, assets/colorschemes -> $COLORSCHEMES_DIR"
-  info "would copy: assets/config.json -> $SHARE_DIR/config.json"
+  info "would install: neoscope, neoscope-gui $(dim "-> $LIB_DIR")"
+  info "would copy: assets/ui $(dim "-> $UI_DIR"), assets/colorschemes $(dim "-> $COLORSCHEMES_DIR")"
+  info "would copy: assets/config.json $(dim "-> $SHARE_DIR/config.json")"
 else
   install -d "$LIB_DIR" "$UI_DIR" "$COLORSCHEMES_DIR" "$BUILTIN_DIR"
   install -m 0755 rs/target/release/neoscope "$LIB_DIR/neoscope"
@@ -259,9 +264,9 @@ install_plugin() { # $1 = id, $2 = source dir, $3 = target base dir
 
   if [ "$DRY_RUN" -eq 1 ]; then
     if [ -n "$exec_name" ]; then
-      info "would install plugin $name: built binary rs/target/release/$exec_name + assets -> $target"
+      info "would install plugin $name: $(dim "built binary rs/target/release/$exec_name + assets -> $target")"
     else
-      info "would install plugin $name: assets -> $target"
+      info "would install plugin $name: $(dim "assets -> $target")"
     fi
     return 0
   fi
@@ -295,7 +300,7 @@ if [ "${#EXTRAS_NAMES[@]}" -gt 0 ]; then
     install_plugin "$name" "extras/$name" "$EXTRAS_DIR"
   done
 else
-  info "no extras requested (use --extras=all or --extras=name1,name2 to install some)"
+  info "no extras requested $(dim "(use --extras=all or --extras=name1,name2 to install some)")"
 fi
 
 if [ "$HAS_SYSTEMD_UNIT" -eq 1 ]; then
@@ -316,9 +321,9 @@ fi
 info "Starting neoscope daemon"
 if [ "$DRY_RUN" -eq 1 ]; then
   if [ "$HAS_SYSTEMD_UNIT" -eq 1 ]; then
-    info "would run: systemctl --user start neoscope.service"
+    info "would run: $(dim "systemctl --user start neoscope.service")"
   else
-    info "would start: $LIB_DIR/neoscope daemon start"
+    info "would start: $(dim "$LIB_DIR/neoscope daemon start")"
   fi
   success "dry-run finished (nothing changed)"
   exit 0
@@ -344,9 +349,9 @@ if [ "$up" -eq 1 ]; then
   success "daemon is up"
 else
   warn "daemon did not respond yet"
-  printf '  Check: systemctl --user status neoscope.service --no-pager\n' >&2
-  printf '  Log:   %s\n' "$DAEMON_LOG" >&2
+  printf '  %s\n' "$(dim "Check: systemctl --user status neoscope.service --no-pager")" >&2
+  printf '  %s\n' "$(dim "Log:   $DAEMON_LOG")" >&2
 fi
 
 success "done — builtin: ${BUILTIN_NAMES[*]}${EXTRAS_NAMES:+ | extras: ${EXTRAS_NAMES[*]}}"
-info "test with: neoscope gui toggle"
+info "test with: $(dim "neoscope gui toggle")"

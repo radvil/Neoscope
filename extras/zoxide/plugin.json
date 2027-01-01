@@ -1,0 +1,19 @@
+{
+  "id": "zoxide",
+  "name": "Zoxide Directories",
+  "version": "1.0.0",
+  "api": 4,
+  "enabled": true,
+  "description": "Jump to zoxide directories as tmux sessions (zmux-compatible): /z or /zoxide filters; Enter opens/switches the tmux session, Alt+Enter starts nvim in a new session.",
+  "icon": "zoxide.svg",
+  "searchBarIcon": "zoxide.svg",
+  "showWhen": "always",
+  "exec": "zoxide",
+  "commandPrefixes": [
+    "/z",
+    "/zoxide"
+  ],
+  "options": {
+    "limit": 8
+  }
+}
