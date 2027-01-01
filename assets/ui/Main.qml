@@ -812,10 +812,10 @@ Window {
     // focus flicker (compositor panel grabs, activation races) that
     // returns within the interval cancels the hide instead of closing;
     // sustained focus loss hides as before, just 40 ms later.
-    // 1s spam guard for live position cycling (see cycleSearchPosition).
+    // 0.5s spam guard for live position cycling (see cycleSearchPosition).
     Timer {
         id: positionDebounce
-        interval: 1000
+        interval: 500
         repeat: false
     }
 
