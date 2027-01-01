@@ -1,6 +1,6 @@
 # Themes
 
-Switch Neoscope colorschemes: /theme or /themes lists options, /theme <name> filters. Enter applies. Includes Follow system colors.
+Switch Neoscope colorschemes: /theme or /themes lists options, /theme <name> filters. Enter applies. Includes Follow system colors. On rows from the `theme-lovi` pack, Alt+Enter additionally runs `lovi-theme apply <variant>` (name minus the `lovi-` prefix, e.g. `lovi-sophia` → `lovi-theme apply sophia`) and still applies the Neoscope colorscheme; like the other side effects it only actually spawns in real side-effect mode (`applySideEffects` option / `NEOSCOPE_THEME_APPLY_SIDEEFFECTS=real`), otherwise it is reported as a dry-run plan. A missing `lovi-theme` binary is reported, not fatal.
 
 ## Spec
 

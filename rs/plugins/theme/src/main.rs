@@ -206,12 +206,17 @@ fn handle(req: &Request, state: &mut State) -> Response {
         }
         "activate" => {
             let payload = req.params.get("payload").cloned().unwrap_or(Value::Null);
+            let secondary = req
+                .params
+                .get("secondary")
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
             if let Some(opts) = req.params.get("options") {
                 state.options = opts.clone();
             }
             let result = {
                 let options = state.options.clone();
-                activate(&payload, &options, state)
+                activate(&payload, secondary, &options, state)
             };
             state.cache = None;
             Response::ok(req.id, result)
@@ -302,7 +307,10 @@ fn search(query: &str, options: &Value, state: &mut State) -> Vec<Value> {
             "theme-pack".to_string()
         };
         let mut subtitle = "Enter: apply colorscheme".to_string();
-        if !source_plugin.is_empty() {
+        if source_plugin == "theme-lovi" {
+            let variant = key.strip_prefix("lovi-").unwrap_or(key.as_str());
+            subtitle.push_str(&format!(" · Alt+Enter: + lovi-theme apply {variant}"));
+        } else if !source_plugin.is_empty() {
             subtitle.push_str(&format!(" · {source_plugin}"));
         }
         results.push(json!({
@@ -328,7 +336,70 @@ fn search(query: &str, options: &Value, state: &mut State) -> Vec<Value> {
     results
 }
 
-fn activate(payload: &Value, options: &Value, state: &mut State) -> Value {
+/// `lovi-theme apply <variant>` argv; the variant is the theme name
+/// without the `lovi-` pack prefix (`lovi-sophia` -> `sophia`).
+fn lovi_apply_argv(theme_name: &str) -> Vec<String> {
+    let variant = theme_name.strip_prefix("lovi-").unwrap_or(theme_name);
+    vec![
+        "lovi-theme".to_string(),
+        "apply".to_string(),
+        variant.to_string(),
+    ]
+}
+
+/// Decide the Alt+Enter lovi step purely (no spawning): only
+/// `theme-lovi`-pack rows, only on `secondary`, and only in `real`
+/// side-effect mode. Returns the report object embedded in the result.
+fn plan_lovi_theme(theme_name: &str, source_plugin: &str, secondary: bool, mode: &str) -> Value {
+    let argv = lovi_apply_argv(theme_name);
+    if !secondary {
+        return json!({"status": "skipped", "reason": "primary activation", "argv": argv});
+    }
+    if source_plugin != "theme-lovi" {
+        return json!({"status": "skipped", "reason": "not a theme-lovi pack row", "argv": argv});
+    }
+    if mode != "real" {
+        return json!({"status": "dry-run", "argv": argv});
+    }
+    json!({"status": "spawn", "argv": argv})
+}
+
+/// Execute a planned lovi step (detached spawn). A missing binary is
+/// reported, never fatal — the colorscheme still applies.
+fn apply_lovi_theme(plan: &Value) -> Value {
+    if plan.get("status").and_then(Value::as_str) != Some("spawn") {
+        return plan.clone();
+    }
+    let argv: Vec<String> = plan
+        .get("argv")
+        .and_then(Value::as_array)
+        .map(|arr| {
+            arr.iter()
+                .filter_map(Value::as_str)
+                .map(ToOwned::to_owned)
+                .collect()
+        })
+        .unwrap_or_default();
+    let Some((bin, args)) = argv.split_first() else {
+        return json!({"status": "skipped", "reason": "missing command", "argv": argv});
+    };
+    let Some(bin_path) = which(bin) else {
+        return json!({"status": "skipped", "reason": "lovi-theme not found", "argv": argv});
+    };
+    let spawned = Command::new(bin_path)
+        .args(args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .is_ok();
+    json!({
+        "status": if spawned { "spawned" } else { "error" },
+        "argv": argv,
+    })
+}
+
+fn activate(payload: &Value, secondary: bool, options: &Value, state: &mut State) -> Value {
     let action = payload.get("action").and_then(Value::as_str).unwrap_or("");
     match action {
         "follow-system" => json!({
@@ -353,11 +424,24 @@ fn activate(payload: &Value, options: &Value, state: &mut State) -> Value {
             };
             let side_effects = plan_side_effects(&name, &theme, &cache.config);
             let (mode, applied) = apply_side_effects(&side_effects, options);
+            // Alt+Enter on a theme-lovi row additionally runs
+            // `lovi-theme apply <variant>` (detached), then falls through
+            // to the normal colorscheme apply below. Gated by the same
+            // side-effect mode as wallpaper/nvim-reload above.
+            let source_plugin = theme
+                .extra
+                .get("sourcePlugin")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string();
+            let lovi_plan = plan_lovi_theme(&name, &source_plugin, secondary, &mode);
+            let lovi_applied = apply_lovi_theme(&lovi_plan);
             json!({
                 "ok": true,
                 "action": "set-colorscheme",
                 "name": name,
                 "sideEffects": {"mode": mode, "planned": side_effects, "applied": applied},
+                "loviTheme": lovi_applied,
                 "effects": [Effect::set_theme(name)],
             })
         }
@@ -674,4 +758,43 @@ fn unsafe_uid() -> u32 {
                 .and_then(|v| v.parse().ok())
         })
         .unwrap_or(0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn lovi_argv_strips_pack_prefix() {
+        assert_eq!(
+            lovi_apply_argv("lovi-sophia"),
+            vec!["lovi-theme", "apply", "sophia"]
+        );
+        assert_eq!(
+            lovi_apply_argv("sophia"),
+            vec!["lovi-theme", "apply", "sophia"]
+        );
+    }
+
+    #[test]
+    fn lovi_plan_gates_on_secondary_pack_and_mode() {
+        // Primary activation never spawns.
+        let p = plan_lovi_theme("lovi-sophia", "theme-lovi", false, "real");
+        assert_eq!(p["status"], json!("skipped"));
+        // Non-lovi packs never spawn.
+        let p = plan_lovi_theme("lovi-sophia", "", true, "real");
+        assert_eq!(p["status"], json!("skipped"));
+        let p = plan_lovi_theme("nord", "theme-nord", true, "real");
+        assert_eq!(p["status"], json!("skipped"));
+        // Dry-run (the default) plans but does not spawn.
+        let p = plan_lovi_theme("lovi-sophia", "theme-lovi", true, "dry-run");
+        assert_eq!(p["status"], json!("dry-run"));
+        assert_eq!(p["argv"][2], json!("sophia"));
+        // Real mode on a lovi row spawns.
+        let p = plan_lovi_theme("lovi-sophia", "theme-lovi", true, "real");
+        assert_eq!(p["status"], json!("spawn"));
+        // Non-spawn plans pass through apply unchanged.
+        let applied = apply_lovi_theme(&json!({"status": "dry-run", "argv": ["lovi-theme"]}));
+        assert_eq!(applied["status"], json!("dry-run"));
+    }
 }
