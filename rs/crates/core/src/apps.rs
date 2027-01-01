@@ -690,6 +690,15 @@ pub fn match_window<'a>(windows: &'a [WindowInfo], app: &DesktopEntry) -> Option
             || (!exec_key.is_empty() && tail_key == exec_key)
         {
             2
+        } else if !name_key.is_empty() && app_key.is_empty() {
+            // Some windows (e.g. Brave Origin via WindowsRunner) report an
+            // empty app/class; fall back to title containing the app name.
+            let title_key = window_key(&win.title);
+            if !title_key.is_empty() && title_key.contains(&name_key) {
+                1
+            } else {
+                continue;
+            }
         } else {
             continue;
         };
