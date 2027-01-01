@@ -2137,24 +2137,52 @@ fn run_checkhealth(json_out: bool) -> Result<(), CliError> {
         ));
         return Ok(());
     }
-    let mut list = new_list(&["Severity", "Plugin", "Message"]);
+    let severity_rank = |severity: &str| match severity {
+        "ERROR" => 2,
+        "WARN" => 1,
+        _ => 0,
+    };
+    let severity_badge = |rank: u8| match rank {
+        2 => badge_error(styled),
+        1 => badge_warn(styled),
+        _ => badge_info(styled),
+    };
+    // Group findings by plugin (first-appearance order); the heading shows
+    // the highest severity found for that plugin.
+    let mut groups: Vec<(String, u8, Vec<&HealthFinding>)> = Vec::new();
     for f in &findings {
-        let severity = match f.severity {
-            "ERROR" => badge_error(styled),
-            "WARN" => badge_warn(styled),
-            _ => badge_info(styled),
+        let name = if f.plugin.is_empty() {
+            "config".to_string()
+        } else {
+            f.plugin.clone()
         };
-        list.add_row(vec![severity, f.plugin.clone(), dim(&f.message, styled)]);
+        let rank = severity_rank(f.severity);
+        if let Some(group) = groups.iter_mut().find(|(group_name, _, _)| *group_name == name) {
+            group.1 = group.1.max(rank);
+            group.2.push(f);
+        } else {
+            groups.push((name, rank, vec![f]));
+        }
+    }
+    let mut body = String::new();
+    for (plugin, rank, items) in &groups {
+        body.push_str(&format!(
+            "\n  - {} {}\n",
+            bold(plugin, styled),
+            severity_badge(*rank)
+        ));
+        for f in items {
+            body.push_str(&format!("    - {}\n", dim(&f.message, styled)));
+        }
     }
     write_stdout_line(&format!(
-        "\n  {} {} {}\n\n{}\n",
+        "\n  {} {}\n{}",
         bold("Check health", styled),
         dim(
             &format!("({errors} error(s), {warnings} warning(s))"),
             styled
         ),
-        "",
-        list
+        body
     ));
     if errors > 0 {
         return Err(CliError::Operational(format!(
