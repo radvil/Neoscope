@@ -1,0 +1,264 @@
+{
+  "id": "theme-lovi",
+  "name": "Lovi Themes",
+  "version": "1.0.0",
+  "api": 4,
+  "enabled": true,
+  "description": "Data-only Lovi theme packs (colors + optional wallpaper/nvim side-effect metadata). Side effects are dry-run by default.",
+  "icon": "preferences-desktop-color",
+  "showWhen": "always",
+  "themes": [
+    {
+      "name": "lovi-adelina",
+      "palette": {
+        "name": "lovi-adelina",
+        "bg": "#f7e5a1",
+        "surface": "#dfc87c",
+        "fg": "#240909",
+        "muted": "#796247",
+        "accent": "#8f4d2e",
+        "border": "#5e4238"
+      },
+      "sideEffects": {
+        "dryRunByDefault": true,
+        "nvimReload": {
+          "command": "LoviReload {variant}",
+          "variant": "adelina"
+        }
+      }
+    },
+    {
+      "name": "lovi-arlecchino",
+      "palette": {
+        "bg": "#1F1B1B",
+        "surface": "#342725",
+        "fg": "#f3e3cf",
+        "muted": "#9c7e76",
+        "accent": "#d29f84",
+        "border": "#b89c90"
+      },
+      "sideEffects": {
+        "dryRunByDefault": true,
+        "wallpaper": {
+          "path": "/home/radvil/Pictures/Wallpapers/1440p/arlecchino.jpg",
+          "command": [
+            "plasma-apply-wallpaperimage",
+            "{path}"
+          ]
+        },
+        "nvimReload": {
+          "command": "LoviReload {variant}",
+          "variant": "arlecchino"
+        }
+      }
+    },
+    {
+      "name": "lovi-fuoco",
+      "palette": {
+        "name": "lovi-fuoco",
+        "bg": "#292b35",
+        "surface": "#3E4049",
+        "fg": "#e2dfd8",
+        "muted": "#92949c",
+        "accent": "#fbd194",
+        "border": "#a89aa2"
+      },
+      "sideEffects": {
+        "dryRunByDefault": true,
+        "nvimReload": {
+          "command": "LoviReload {variant}",
+          "variant": "fuoco"
+        }
+      }
+    },
+    {
+      "name": "lovi-laxasia",
+      "palette": {
+        "name": "lovi-laxasia",
+        "bg": "#fdf6e3",
+        "surface": "#eee8d5",
+        "fg": "#46555b",
+        "muted": "#657474",
+        "accent": "#2074af",
+        "border": "#809294"
+      },
+      "sideEffects": {
+        "dryRunByDefault": true,
+        "nvimReload": {
+          "command": "LoviReload {variant}",
+          "variant": "laxasia"
+        }
+      }
+    },
+    {
+      "name": "lovi-murphy",
+      "palette": {
+        "name": "lovi-murphy",
+        "bg": "#1B2333",
+        "surface": "#3B4A64",
+        "fg": "#dde7ef",
+        "muted": "#768aae",
+        "accent": "#658dc0",
+        "border": "#78869b"
+      },
+      "sideEffects": {
+        "dryRunByDefault": true,
+        "nvimReload": {
+          "command": "LoviReload {variant}",
+          "variant": "murphy"
+        }
+      }
+    },
+    {
+      "name": "lovi-paracelsus",
+      "palette": {
+        "name": "lovi-paracelsus",
+        "bg": "#1E2634",
+        "surface": "#3A4A62",
+        "fg": "#dde7ef",
+        "muted": "#7f8fa7",
+        "accent": "#b5d4fc",
+        "border": "#96a8b9"
+      },
+      "sideEffects": {
+        "dryRunByDefault": true,
+        "nvimReload": {
+          "command": "LoviReload {variant}",
+          "variant": "paracelsus"
+        }
+      }
+    },
+    {
+      "name": "lovi-patricia",
+      "palette": {
+        "bg": "#EFEDF7",
+        "surface": "#C8CBE0",
+        "fg": "#302e43",
+        "muted": "#5f6a98",
+        "accent": "#215b8e",
+        "border": "#79778f"
+      },
+      "sideEffects": {
+        "dryRunByDefault": true,
+        "wallpaper": {
+          "path": "/home/radvil/Pictures/Wallpapers/1440p/wpp-light-mode.png",
+          "command": [
+            "plasma-apply-wallpaperimage",
+            "{path}"
+          ]
+        },
+        "nvimReload": {
+          "command": "LoviReload {variant}",
+          "variant": "patricia"
+        }
+      }
+    },
+    {
+      "name": "lovi-romeo",
+      "palette": {
+        "name": "lovi-romeo",
+        "bg": "#2A233B",
+        "surface": "#433B53",
+        "fg": "#dcdbdd",
+        "muted": "#928b9f",
+        "accent": "#9584be",
+        "border": "#a39fad"
+      },
+      "sideEffects": {
+        "dryRunByDefault": true,
+        "nvimReload": {
+          "command": "LoviReload {variant}",
+          "variant": "romeo"
+        }
+      }
+    },
+    {
+      "name": "lovi-simon",
+      "palette": {
+        "name": "lovi-simon",
+        "bg": "#1D2E3C",
+        "surface": "#2E3C50",
+        "fg": "#d3dde1",
+        "muted": "#8395a7",
+        "accent": "#88b9ff",
+        "border": "#a6bac3"
+      },
+      "sideEffects": {
+        "dryRunByDefault": true,
+        "nvimReload": {
+          "command": "LoviReload {variant}",
+          "variant": "simon"
+        }
+      }
+    },
+    {
+      "name": "lovi-sophia",
+      "palette": {
+        "bg": "#21283B",
+        "surface": "#363A4F",
+        "fg": "#eee0e7",
+        "muted": "#8d8fa3",
+        "accent": "#a6b5d4",
+        "border": "#958997"
+      },
+      "sideEffects": {
+        "dryRunByDefault": true,
+        "wallpaper": {
+          "path": "/home/radvil/Pictures/Wallpapers/1440p/wpp-dark-mode.png",
+          "command": [
+            "plasma-apply-wallpaperimage",
+            "{path}"
+          ]
+        },
+        "nvimReload": {
+          "command": "LoviReload {variant}",
+          "variant": "sophia"
+        }
+      }
+    },
+    {
+      "name": "lovi-swampy",
+      "palette": {
+        "bg": "#22242E",
+        "surface": "#363641",
+        "fg": "#d6dbe0",
+        "muted": "#888c9b",
+        "accent": "#6a8fba",
+        "border": "#737994"
+      },
+      "sideEffects": {
+        "dryRunByDefault": true,
+        "wallpaper": {
+          "path": "/home/radvil/Pictures/Wallpapers/1440p/swampy.jpg",
+          "command": [
+            "plasma-apply-wallpaperimage",
+            "{path}"
+          ]
+        },
+        "nvimReload": {
+          "command": "LoviReload {variant}",
+          "variant": "swampy"
+        }
+      }
+    },
+    {
+      "name": "lovi-victor",
+      "palette": {
+        "name": "lovi-victor",
+        "bg": "#04313C",
+        "surface": "#073642",
+        "fg": "#b1bbbb",
+        "muted": "#479eb4",
+        "accent": "#3f9cdc",
+        "border": "#597c83"
+      },
+      "sideEffects": {
+        "dryRunByDefault": true,
+        "nvimReload": {
+          "command": "LoviReload {variant}",
+          "variant": "victor"
+        }
+      }
+    }
+  ]
+}

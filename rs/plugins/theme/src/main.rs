@@ -85,16 +85,40 @@ fn base_dir() -> PathBuf {
     PathBuf::from(".")
 }
 
+fn extras_dirs() -> Vec<PathBuf> {
+    let mut dirs: Vec<PathBuf> = Vec::new();
+    let mut push = |p: PathBuf| {
+        if !p.as_os_str().is_empty() && !dirs.contains(&p) {
+            dirs.push(p);
+        }
+    };
+
+    if let Ok(path) = std::env::var("NEO_SCOPE_EXTRAS_DIR") {
+        if !path.is_empty() {
+            push(PathBuf::from(path));
+        }
+    }
+    let base = base_dir();
+    push(base.join("extras"));
+    push(PathBuf::from("extras"));
+    // Plugins are spawned with cwd = their own directory (extras/<id>), so
+    // the bundled extras dir is the plugin directory's parent.
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(parent) = exe.parent().and_then(|p| p.parent()) {
+            push(parent.to_path_buf());
+        }
+    }
+    push(PathBuf::from("/usr/share/neoscope/extras"));
+    dirs
+}
+
 fn load_themes() -> BTreeMap<String, Palette> {
     let base = base_dir();
     let mut themes = load_builtin_themes(&base.join("colorschemes"));
-    for dir in [
-        base.join("extras"),
-        PathBuf::from("extras"),
-        user_config_dir().join("plugins"),
-    ] {
+    for dir in extras_dirs() {
         discover_theme_packs_in_dir(&dir, &mut themes);
     }
+    discover_theme_packs_in_dir(&user_config_dir().join("plugins"), &mut themes);
     themes
 }
 

@@ -484,12 +484,6 @@ Window {
                 root.previewSelectedTheme()
             }
             event.accepted = true
-        } else if (ctrl && event.key === Qt.Key_H) {
-            backend.cycleColorscheme(-1)
-            event.accepted = true
-        } else if (ctrl && event.key === Qt.Key_L) {
-            backend.cycleColorscheme(1)
-            event.accepted = true
         }
     }
 
