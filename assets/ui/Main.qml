@@ -446,8 +446,38 @@ Window {
     }
 
     // === Keyboard ===
+    // Google multi-provider cycling: Tab/Shift+Tab and Ctrl+L/Ctrl+H move
+    // the selection within the google plugin's provider rows only (Google
+    // first, so index 0 after a fresh search is always the default). The
+    // search-bar icon follows the selected row automatically.
+    function cycleSearchProvider(delta) {
+        const idx = []
+        for (let i = 0; i < root.results.length; i++) {
+            const r = root.results[i]
+            if (r && r.plugin === "google" && r.payload && r.payload.provider)
+                idx.push(i)
+        }
+        if (idx.length < 2)
+            return false
+        let pos = idx.indexOf(root.selectedIndex)
+        if (pos < 0)
+            return false
+        pos = (pos + delta + idx.length) % idx.length
+        root.selectedIndex = idx[pos]
+        return true
+    }
+
     function handleKey(event) {
         const ctrl = (event.modifiers & Qt.ControlModifier) !== 0
+        const providerCycle = event.key === Qt.Key_Tab || event.key === Qt.Key_Backtab
+            || (ctrl && event.key === Qt.Key_L) || (ctrl && event.key === Qt.Key_H)
+        if (providerCycle && root.results.length > 0) {
+            const delta = (event.key === Qt.Key_Backtab || (ctrl && event.key === Qt.Key_H)) ? -1 : 1
+            if (root.cycleSearchProvider(delta)) {
+                event.accepted = true
+                return
+            }
+        }
 
         // Per-plugin keybindings (e.g. clipboard Ctrl+D delete):
         // only for the selected result's plugin. Skip the FFI lookup for

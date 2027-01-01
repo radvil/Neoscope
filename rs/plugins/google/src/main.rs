@@ -6,6 +6,109 @@ use serde_json::{json, Value};
 
 const DEFAULT_URL: &str = "https://www.google.com/search?q={query}";
 
+/// One web-search provider behind the `google` plugin.
+struct Provider {
+    id: &'static str,
+    label: &'static str,
+    domain: &'static str,
+    url: &'static str,
+    icon: &'static str,
+}
+
+/// Built-in providers, Google first (the always-on default).
+const PROVIDERS: &[Provider] = &[
+    Provider {
+        id: "google",
+        label: "Google",
+        domain: "google.com",
+        url: "https://www.google.com/search?q={query}",
+        icon: "google.svg",
+    },
+    Provider {
+        id: "wikipedia",
+        label: "Wikipedia",
+        domain: "wikipedia.org",
+        url: "https://en.wikipedia.org/w/index.php?search={query}",
+        icon: "wikipedia.svg",
+    },
+    Provider {
+        id: "brave",
+        label: "Brave",
+        domain: "search.brave.com",
+        url: "https://search.brave.com/search?q={query}",
+        icon: "brave.svg",
+    },
+];
+
+fn provider_by_id(id: &str) -> Option<&'static Provider> {
+    PROVIDERS.iter().find(|p| p.id == id)
+}
+
+/// Providers enabled by `options`: `providers` (allowlist, if non-empty)
+/// minus `disabledProviders`. Unknown ids are ignored; an empty result
+/// falls back to Google alone so search never comes up empty-handed.
+fn enabled_providers(options: &Value) -> Vec<&'static Provider> {
+    let names = |key: &str| -> Vec<String> {
+        options
+            .get(key)
+            .and_then(Value::as_array)
+            .map(|arr| {
+                arr.iter()
+                    .filter_map(Value::as_str)
+                    .map(|s| s.trim().to_lowercase())
+                    .filter(|s| !s.is_empty())
+                    .collect()
+            })
+            .unwrap_or_default()
+    };
+    let allow = names("providers");
+    let deny = names("disabledProviders");
+    let mut out: Vec<&'static Provider> = PROVIDERS
+        .iter()
+        .filter(|p| {
+            (allow.is_empty() || allow.iter().any(|a| a == p.id)) && !deny.iter().any(|d| d == p.id)
+        })
+        .collect();
+    if out.is_empty() {
+        out.push(&PROVIDERS[0]);
+    }
+    out
+}
+
+/// URL template for `provider`: `options.providerUrls.<id>` wins, then
+/// the legacy `options.url` (Google only), then the built-in table.
+/// Unknown providers fall back to Google.
+fn resolve_template_string(options: &Value, provider: &str) -> String {
+    let provider = if provider_by_id(provider).is_some() {
+        provider
+    } else {
+        "google"
+    };
+    if let Some(url) = options
+        .get("providerUrls")
+        .and_then(Value::as_object)
+        .and_then(|m| m.get(provider))
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        return url.to_string();
+    }
+    if provider == "google" {
+        if let Some(url) = options
+            .get("url")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            return url.to_string();
+        }
+    }
+    provider_by_id(provider)
+        .map(|p| p.url.to_string())
+        .unwrap_or_else(|| DEFAULT_URL.to_string())
+}
+
 struct State {
     options: Value,
 }
@@ -32,7 +135,7 @@ fn handle(req: &Request, state: &mut State) -> Response {
                 .get("query")
                 .and_then(Value::as_str)
                 .unwrap_or("");
-            Response::ok(req.id, json!({"items": search(query)}))
+            Response::ok(req.id, json!({"items": search(query, &state.options)}))
         }
         "activate" => {
             let payload = req.params.get("payload").cloned().unwrap_or(Value::Null);
@@ -55,11 +158,13 @@ fn handle(req: &Request, state: &mut State) -> Response {
             if query.is_empty() {
                 return Response::ok(req.id, json!({"ok": false, "error": "missing query"}));
             }
-            let template = options
-                .get("url")
+            let provider = payload
+                .get("provider")
                 .and_then(Value::as_str)
-                .filter(|s| !s.trim().is_empty())
-                .unwrap_or(DEFAULT_URL);
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .unwrap_or("google");
+            let template = resolve_template_string(&options, provider);
             let url = template.replace("{query}", &quote_plus(&query));
             let result = open_url(&url, secondary);
             Response::ok(req.id, result)
@@ -73,23 +178,28 @@ fn handle(req: &Request, state: &mut State) -> Response {
     }
 }
 
-fn search(query: &str) -> Vec<Value> {
+fn search(query: &str, options: &Value) -> Vec<Value> {
     let q = query.trim();
     if q.is_empty() || q.starts_with('/') {
         return vec![];
     }
-    vec![json!({
-        "kind": "web",
-        "plugin": "google",
-        "provider": "google",
-        "title": format!("Search Google for \"{q}\""),
-        "subtitle": "google.com · Enter: open · Alt+Enter: private window",
-        "icon": "google.svg",
-        "searchBarIcon": "google.svg",
-        "uiSlot": "",
-        "payload": {"query": q},
-        "actions": []
-    })]
+    enabled_providers(options)
+        .into_iter()
+        .map(|p| {
+            json!({
+                "kind": "web",
+                "plugin": "google",
+                "provider": p.id,
+                "title": format!("Search {} for \"{q}\"", p.label),
+                "subtitle": format!("{} · Enter: open · Alt+Enter: private window", p.domain),
+                "icon": p.icon,
+                "searchBarIcon": p.icon,
+                "uiSlot": "",
+                "payload": {"query": q, "provider": p.id},
+                "actions": []
+            })
+        })
+        .collect()
 }
 
 fn quote_plus(s: &str) -> String {
@@ -374,5 +484,58 @@ mod tests {
             state.options.get("url").and_then(Value::as_str),
             Some("https://override.example/?q={query}")
         );
+    }
+
+    #[test]
+    fn search_defaults_to_all_providers_google_first() {
+        let items = search("rust", &json!({}));
+        assert_eq!(items.len(), 3);
+        assert_eq!(items[0]["provider"], json!("google"));
+        assert_eq!(items[0]["payload"]["provider"], json!("google"));
+        assert_eq!(items[1]["provider"], json!("wikipedia"));
+        assert_eq!(items[1]["searchBarIcon"], json!("wikipedia.svg"));
+        assert_eq!(items[2]["provider"], json!("brave"));
+    }
+
+    #[test]
+    fn providers_allowlist_and_denylist() {
+        let allow = search("rust", &json!({"providers": ["brave", "google"]}));
+        assert_eq!(allow.len(), 2);
+        let deny = search(
+            "rust",
+            &json!({"disabledProviders": ["wikipedia", "brave"]}),
+        );
+        assert_eq!(deny.len(), 1);
+        assert_eq!(deny[0]["provider"], json!("google"));
+        // Unknown ids ignored; disabling everything falls back to Google.
+        let none = search("rust", &json!({"providers": ["nope"]}));
+        assert_eq!(none.len(), 1);
+        assert_eq!(none[0]["provider"], json!("google"));
+    }
+
+    #[test]
+    fn template_resolution_precedence() {
+        // Built-in table.
+        assert_eq!(
+            resolve_template_string(&json!({}), "wikipedia"),
+            "https://en.wikipedia.org/w/index.php?search={query}"
+        );
+        // Legacy `url` overrides Google only.
+        let opts = json!({"url": "https://legacy.example/?q={query}"});
+        assert_eq!(
+            resolve_template_string(&opts, "google"),
+            "https://legacy.example/?q={query}"
+        );
+        assert!(resolve_template_string(&opts, "brave").starts_with("https://search.brave.com"));
+        // providerUrls wins over both, unknown provider falls back.
+        let opts = json!({
+            "url": "https://legacy.example/?q={query}",
+            "providerUrls": {"google": "https://custom.example/?q={query}"}
+        });
+        assert_eq!(
+            resolve_template_string(&opts, "google"),
+            "https://custom.example/?q={query}"
+        );
+        assert!(resolve_template_string(&opts, "nope").contains("custom.example"));
     }
 }
