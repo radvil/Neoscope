@@ -106,6 +106,7 @@ Useful CLI commands:
 ```bash
 neoscope daemon status
 neoscope daemon reload
+neoscope daemon force-reload
 neoscope daemon clear-cache
 neoscope daemon search <query>
 neoscope daemon run <plugin> <id> [--yes]
@@ -119,6 +120,10 @@ neoscope gui cycle-colorscheme
 neoscope gui suicide-on-idle on|off
 neoscope plugin list
 ```
+
+If the GUI gets wedged (toggle/shortcuts stop responding but the daemon is
+healthy), run `neoscope daemon force-reload` to reload daemon config and
+restart the GUI process.
 
 ### GUI idle memory
 
