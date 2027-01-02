@@ -317,7 +317,6 @@ impl std::fmt::Debug for DaemonState {
     }
 }
 
-
 impl DaemonState {
     /// Refresh the live-window snapshot used by app row badges and the
     /// enter-to-focus behavior. Clears it (and skips the KWin call) when
@@ -363,7 +362,7 @@ impl DaemonState {
                         .to_string();
                     self.visible = true;
                     self.refresh_window_snapshot();
-                        if !seed.is_empty() {
+                    if !seed.is_empty() {
                         self.last_seed = seed;
                     }
                 }
@@ -382,7 +381,7 @@ impl DaemonState {
                 if !self.visible {
                     self.visible = true;
                     self.refresh_window_snapshot();
-                    }
+                }
                 self.apply_buffered_key(key);
                 if self.visible {
                     let timeout_ms =

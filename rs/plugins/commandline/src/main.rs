@@ -627,7 +627,6 @@ mod tests {
         }
     }
 
-
     #[test]
     fn search_ignores_queries_without_cmd_prefix() {
         let cmds = default_commands();

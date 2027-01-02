@@ -612,7 +612,9 @@ pub extern "C" fn neoscope_gui_launch(
         }
         match CStr::from_ptr(exec).to_str() {
             Ok(s) => s,
-            Err(_) => return cstring(json!({"ok": false, "error": "invalid exec utf-8"}).to_string()),
+            Err(_) => {
+                return cstring(json!({"ok": false, "error": "invalid exec utf-8"}).to_string())
+            }
         }
     };
     let window_id = unsafe {

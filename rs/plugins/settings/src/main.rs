@@ -69,10 +69,7 @@ fn handle(req: &Request, state: &mut State) -> Response {
                 .unwrap_or(12)
                 .max(1) as usize;
             let entries = state.entries.get_or_insert_with(load_entries);
-            Response::ok(
-                req.id,
-                json!({"items": search(&rest, entries, limit)}),
-            )
+            Response::ok(req.id, json!({"items": search(&rest, entries, limit)}))
         }
         "activate" => {
             let payload = req.params.get("payload").cloned().unwrap_or(Value::Null);
@@ -447,7 +444,8 @@ mod tests {
 
     #[test]
     fn desktop_entry_parses_localized_name_and_exec() {
-        let dir = std::env::temp_dir().join(format!("neoscope-settings-test-{}", std::process::id()));
+        let dir =
+            std::env::temp_dir().join(format!("neoscope-settings-test-{}", std::process::id()));
         let _ = std::fs::create_dir_all(&dir);
         let path = dir.join("kcm_kwinrules.desktop");
         std::fs::write(
@@ -467,9 +465,24 @@ mod tests {
     #[test]
     fn search_matches_window_rules_query() {
         let entries = vec![
-            entry("kcm_kwinrules", "Window Rules", "Individual Window Behavior", &["window", "rules"]),
-            entry("kcm_kwinoptions", "Window Behavior", "Configure window actions", &["window"]),
-            entry("kcm_style", "Application Style", "Choose application style", &[]),
+            entry(
+                "kcm_kwinrules",
+                "Window Rules",
+                "Individual Window Behavior",
+                &["window", "rules"],
+            ),
+            entry(
+                "kcm_kwinoptions",
+                "Window Behavior",
+                "Configure window actions",
+                &["window"],
+            ),
+            entry(
+                "kcm_style",
+                "Application Style",
+                "Choose application style",
+                &[],
+            ),
         ];
         let items = search("Window rules", &entries, 12);
         assert_eq!(items.len(), 1);
