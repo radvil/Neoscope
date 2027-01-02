@@ -197,6 +197,7 @@ Rules for plugin authors:
 | `commandline` | `/cmd` | Allowlisted commands (Reboot/Power Off use KDE `LogoutPrompt`; Lock Screen requires two-step Enter; `config.json` `commands` patch defaults by `id`, and overriding `argv` without `dangerous` requires confirmation) |
 | `easyeffects-presets` | `/fx` | EasyEffects presets |
 | `qmlslot-demo` | `/slotdemo` | Disabled demo |
+| `settings` | `/settings`, `/system` | Search KDE System Settings modules |
 | `theme-*` (data-only packs) | `/theme` | Data-only theme packs (lovi + gruvbox/hackerman/nord/rosepine) |
 | `tmux` | `/tmux`, `/mx` | Tmux session switch/attach |
 | `window` | `/w`, `/win`, `/window` | Window switcher (KWin/busctl) |

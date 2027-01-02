@@ -633,6 +633,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "neoscope-plugin-settings"
+version = "1.2.7"
+dependencies = [
+ "neoscope-plugin-sdk",
+ "serde_json",
+]
+
+[[package]]
 name = "neoscope-plugin-ssh"
 version = "1.2.7"
 dependencies = [

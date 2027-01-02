@@ -1,0 +1,20 @@
+{
+  "id": "settings",
+  "name": "KDE Settings",
+  "version": "1.0.0",
+  "api": 4,
+  "enabled": true,
+  "description": "Search KDE System Settings modules: /settings [filter] or /system [filter]. Enter opens the selected settings page.",
+  "icon": "preferences-system",
+  "searchBarIcon": "preferences-system",
+  "commandPlaceholder": "Search KDE settings…",
+  "showWhen": "always",
+  "exec": "settings",
+  "commandPrefixes": [
+    "/settings",
+    "/system"
+  ],
+  "options": {
+    "limit": 12
+  }
+}
