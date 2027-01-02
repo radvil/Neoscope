@@ -4,7 +4,7 @@
   "version": "1.0.0",
   "api": 4,
   "enabled": true,
-  "description": "Run registered commands only: /cmd [filter]. Defaults: Reboot and Power Off (KDE confirmation dialog), Lock Screen (two-step Enter confirmation), Clear Cache (all plugin caches + app index rebuild), Toggle Dark Mode, Toggle Transparency, Toggle Night Light. No arbitrary shell.",
+  "description": "Run registered commands only: /cmd [filter]. Defaults: Reboot and Power Off (KDE confirmation dialog), Lock Screen (two-step Enter confirmation), Clear Cache (all plugin caches + app index rebuild), Toggle Dark Mode, Toggle Transparency. No arbitrary shell.",
   "icon": "utilities-terminal",
   "searchBarIcon": "utilities-terminal",
   "commandPlaceholder": "Search commands…",

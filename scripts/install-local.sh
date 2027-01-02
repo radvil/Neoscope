@@ -7,16 +7,16 @@
 # replaces the files, then starts the daemon again.
 #
 # Usage:
-#   ./scripts/install-local.sh --extras=none
+#   ./scripts/install-local.sh
 #   ./scripts/install-local.sh --extras=all
 #   ./scripts/install-local.sh --extras=tmux,window
 #   ./scripts/install-local.sh --extras=tmux --extras=window --dry-run
 #   NEOSCOPE_PREFIX=/custom/prefix ./scripts/install-local.sh
 #
 # Options:
-#   --extras=<spec>   Install extras plugins in addition to builtin ones.
-#                     <spec> is `all`, `none`, or a comma-separated list of
-#                     plugin names (repeatable).
+#   --extras=<spec>   Install extras plugins in addition to builtin ones
+#                     (default: no extras). <spec> is `all` or a
+#                     comma-separated list of plugin names (repeatable).
 #   --dry-run         Print what would happen without changing anything.
 #   -h, --help        Show this help.
 #
@@ -71,9 +71,9 @@ Usage:
   $0 --help
 
 Options:
-  --extras=<spec>   Extras plugins to install in addition to builtin ones.
-                    <spec> is "all", "none", or a comma-separated list of
-                    plugin names. May be repeated.
+  --extras=<spec>   Extras plugins to install in addition to builtin ones
+                    (default: no extras). <spec> is "all" or a
+                    comma-separated list of plugin names. May be repeated.
   --dry-run         Print what would happen; change nothing.
   -h, --help        Show this help.
 
@@ -90,10 +90,6 @@ EOF
 DRY_RUN=0
 EXTRAS_SPECS=()
 SHOW_HELP=0
-
-if [ "$#" -eq 0 ]; then
-  SHOW_HELP=1
-fi
 
 while [ "$#" -gt 0 ]; do
   arg="$1"
@@ -147,9 +143,6 @@ for spec in "${EXTRAS_SPECS[@]}"; do
   spec="${spec//,/ }"
   for name in $spec; do
     [ -n "$name" ] || continue
-    if [ "$name" = "none" ]; then
-      continue
-    fi
     if [ "$name" = "all" ]; then
       for e in "${AVAILABLE_EXTRAS[@]}"; do
         EXTRAS_NAMES+=("$e")
@@ -300,7 +293,7 @@ if [ "${#EXTRAS_NAMES[@]}" -gt 0 ]; then
     install_plugin "$name" "extras/$name" "$EXTRAS_DIR"
   done
 else
-  info "no extras requested $(dim "(use --extras=all or --extras=name1,name2 to install some)")"
+  info "no extras installed $(dim "(use --extras=all or --extras=name1,name2 to install some)")"
 fi
 
 if [ "$HAS_SYSTEMD_UNIT" -eq 1 ]; then

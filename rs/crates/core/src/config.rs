@@ -89,8 +89,9 @@ pub struct Config {
     /// Cursor reappears on mouse movement.
     pub hide_cursor_on_show: bool,
     /// Focus an existing app window instead of launching a new instance
-    /// (`focusExistingWindow`, default `true`). Also drives the `Active`
-    /// badge and the window-title subtitle on app rows.
+    /// (`focusExistingWindow`, default `true`). Alt+Enter always forces a
+    /// new instance. Also drives the `Active` badge and the window-title
+    /// subtitle on app rows.
     pub focus_existing_window: bool,
     /// EXPERIMENTAL: allow Alt+N in the panel to open an app on virtual
     /// desktop N via KWin's `Window to Desktop N` shortcut (brief focus

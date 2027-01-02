@@ -41,8 +41,8 @@ char *neoscope_gui_search(const char *query);
 char *neoscope_gui_search_stream(const char *query, void (*callback)(void *, const char *), void *userdata);
 char *neoscope_gui_search_apps_only(const char *query);
 char *neoscope_gui_command_mode_json(const char *query);
-bool neoscope_gui_launch(const char *exec, bool terminal, const char *window_id);
 char *neoscope_gui_activate(const char *plugin, const char *payload_json, bool secondary);
+bool neoscope_gui_launch(const char *exec, bool terminal, const char *window_id, bool secondary);
 bool neoscope_gui_action(const char *plugin, const char *action, const char *payload_json);
 char *neoscope_gui_keybinding_action(const char *plugin, const char *combo);
 char *neoscope_gui_ui_slot_json(const char *plugin, const char *slot);
@@ -699,8 +699,8 @@ QVariantMap GuiBackend::launchBlocking(const QVariantMap &result, bool secondary
     if (!exec.trimmed().isEmpty()) {
         const QByteArray execBytes = exec.toUtf8();
         const QByteArray windowIdBytes = windowId.toUtf8();
-        const bool ok =
-            neoscope_gui_launch(execBytes.constData(), terminal, windowIdBytes.constData());
+        const bool ok = neoscope_gui_launch(execBytes.constData(), terminal,
+                                            windowIdBytes.constData(), secondary);
         if (ok) {
             return {{"ok", true}, {"_hide", true}};
         }

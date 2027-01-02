@@ -121,22 +121,6 @@ struct CmdDef {
 
 trait CommandRunner {
     fn run(&self, argv: &[String]) -> Result<(), String>;
-
-    /// Run `argv` and return trimmed stdout (for state-reading calls
-    /// such as KWin NightLight `inhibit`, which returns a cookie).
-    fn capture(&self, argv: &[String]) -> Result<String, String> {
-        let bin = argv.first().ok_or_else(|| "empty argv".to_string())?;
-        let out = Command::new(bin)
-            .args(&argv[1..])
-            .stdin(Stdio::null())
-            .stderr(Stdio::null())
-            .output()
-            .map_err(|e| format!("failed to run '{bin}': {e}"))?;
-        if !out.status.success() {
-            return Err(format!("'{bin}' failed ({})", out.status));
-        }
-        Ok(String::from_utf8_lossy(&out.stdout).trim().to_string())
-    }
 }
 
 struct SystemCommandRunner;
@@ -617,16 +601,11 @@ mod tests {
     #[derive(Default)]
     struct RecordingCommandRunner {
         recorded: Mutex<Vec<Vec<String>>>,
-        captured: Mutex<Vec<Vec<String>>>,
-        capture_replies: Mutex<Vec<Result<String, String>>>,
     }
 
     impl RecordingCommandRunner {
         fn recorded(&self) -> Vec<Vec<String>> {
             self.recorded.lock().unwrap().clone()
-        }
-        fn push_capture_reply(&self, r: Result<String, String>) {
-            self.capture_replies.lock().unwrap().push(r);
         }
     }
 
@@ -634,20 +613,6 @@ mod tests {
         fn run(&self, argv: &[String]) -> Result<(), String> {
             self.recorded.lock().unwrap().push(argv.to_vec());
             Ok(())
-        }
-
-        fn capture(&self, argv: &[String]) -> Result<String, String> {
-            self.captured.lock().unwrap().push(argv.to_vec());
-            let mut replies = self.capture_replies.lock().unwrap();
-            if !replies.is_empty() {
-                return replies.remove(0);
-            }
-            // Default: get-property inhibited -> false, inhibit -> cookie 7.
-            if argv.iter().any(|a| a == "get-property") {
-                Ok("b false".to_string())
-            } else {
-                Ok("u 7".to_string())
-            }
         }
     }
 

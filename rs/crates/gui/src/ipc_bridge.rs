@@ -603,6 +603,7 @@ pub extern "C" fn neoscope_gui_launch(
     exec: *const c_char,
     terminal: bool,
     window_id: *const c_char,
+    secondary: bool,
 ) -> bool {
     let exec = unsafe {
         if exec.is_null() {
@@ -620,7 +621,7 @@ pub extern "C" fn neoscope_gui_launch(
             CStr::from_ptr(window_id).to_str().unwrap_or("").to_string()
         }
     };
-    let resp = ipc::send_request(&neoscope_core::paths::socket_path(), &json!({"cmd":"launch","exec": exec, "terminal": terminal, "windowId": window_id}));
+    let resp = ipc::send_request(&neoscope_core::paths::socket_path(), &json!({"cmd":"launch","exec": exec, "terminal": terminal, "windowId": window_id, "secondary": secondary}));
     matches!(resp, Ok(v) if v.get("ok").and_then(|x| x.as_bool()) == Some(true))
 }
 

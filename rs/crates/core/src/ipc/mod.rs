@@ -405,12 +405,19 @@ impl DaemonState {
                     .get("terminal")
                     .and_then(Value::as_bool)
                     .unwrap_or(false);
+                let secondary = msg
+                    .get("secondary")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false);
                 let window_id = msg
                     .get("windowId")
                     .and_then(Value::as_str)
                     .unwrap_or("")
                     .trim();
-                if !window_id.is_empty()
+                // Alt+Enter (`secondary`) forces a fresh instance even when a
+                // live window for the app is available to focus.
+                if !secondary
+                    && !window_id.is_empty()
                     && self.config.focus_existing_window
                     && apps::focus_window_by_id(window_id)
                 {

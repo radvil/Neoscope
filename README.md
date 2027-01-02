@@ -244,7 +244,7 @@ cargo build --manifest-path rs/Cargo.toml --workspace
 Local install from the working tree (daemon + GUI + builtin plugins, optional extras):
 
 ```bash
-./scripts/install-local.sh --extras=none        # builtin plugins only
+./scripts/install-local.sh                     # builtin plugins only
 ./scripts/install-local.sh --extras=all         # builtin + every extras plugin
 ./scripts/install-local.sh --extras=tmux,window # pick specific extras
 ./scripts/install-local.sh --dry-run            # show actions without changing anything
