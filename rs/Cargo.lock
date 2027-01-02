@@ -489,7 +489,7 @@ checksum = "4566d79b1fa17cb1520b5ec00f8d8865b2121b8e2e27a6ebbac504f45d86eb36"
 
 [[package]]
 name = "neoscope"
-version = "1.2.7"
+version = "1.2.8"
 dependencies = [
  "comfy-table",
  "console",
@@ -501,7 +501,7 @@ dependencies = [
 
 [[package]]
 name = "neoscope-core"
-version = "1.2.7"
+version = "1.2.8"
 dependencies = [
  "neoscope-palette",
  "neoscope-plugin-sdk",
@@ -511,7 +511,7 @@ dependencies = [
 
 [[package]]
 name = "neoscope-gui"
-version = "1.2.7"
+version = "1.2.8"
 dependencies = [
  "cxx",
  "cxx-qt",
@@ -523,14 +523,14 @@ dependencies = [
 
 [[package]]
 name = "neoscope-palette"
-version = "1.2.7"
+version = "1.2.8"
 dependencies = [
  "serde_json",
 ]
 
 [[package]]
 name = "neoscope-plugin-audio"
-version = "1.2.7"
+version = "1.2.8"
 dependencies = [
  "neoscope-plugin-sdk",
  "serde_json",
@@ -538,7 +538,7 @@ dependencies = [
 
 [[package]]
 name = "neoscope-plugin-calculator"
-version = "1.2.7"
+version = "1.2.8"
 dependencies = [
  "neoscope-plugin-sdk",
  "serde_json",
@@ -546,7 +546,7 @@ dependencies = [
 
 [[package]]
 name = "neoscope-plugin-clipboard"
-version = "1.2.7"
+version = "1.2.8"
 dependencies = [
  "neoscope-plugin-sdk",
  "serde_json",
@@ -554,7 +554,7 @@ dependencies = [
 
 [[package]]
 name = "neoscope-plugin-color"
-version = "1.2.7"
+version = "1.2.8"
 dependencies = [
  "neoscope-plugin-sdk",
  "serde_json",
@@ -562,7 +562,7 @@ dependencies = [
 
 [[package]]
 name = "neoscope-plugin-commandline"
-version = "1.2.7"
+version = "1.2.8"
 dependencies = [
  "neoscope-plugin-sdk",
  "serde_json",
@@ -570,7 +570,7 @@ dependencies = [
 
 [[package]]
 name = "neoscope-plugin-converter"
-version = "1.2.7"
+version = "1.2.8"
 dependencies = [
  "neoscope-plugin-sdk",
  "serde_json",
@@ -578,7 +578,7 @@ dependencies = [
 
 [[package]]
 name = "neoscope-plugin-easyeffects-presets"
-version = "1.2.7"
+version = "1.2.8"
 dependencies = [
  "neoscope-plugin-sdk",
  "serde_json",
@@ -586,7 +586,7 @@ dependencies = [
 
 [[package]]
 name = "neoscope-plugin-emoji"
-version = "1.2.7"
+version = "1.2.8"
 dependencies = [
  "neoscope-plugin-sdk",
  "serde_json",
@@ -594,7 +594,7 @@ dependencies = [
 
 [[package]]
 name = "neoscope-plugin-google"
-version = "1.2.7"
+version = "1.2.8"
 dependencies = [
  "neoscope-plugin-sdk",
  "serde_json",
@@ -602,7 +602,7 @@ dependencies = [
 
 [[package]]
 name = "neoscope-plugin-ls"
-version = "1.2.7"
+version = "1.2.8"
 dependencies = [
  "neoscope-plugin-sdk",
  "serde_json",
@@ -610,7 +610,7 @@ dependencies = [
 
 [[package]]
 name = "neoscope-plugin-ps"
-version = "1.2.7"
+version = "1.2.8"
 dependencies = [
  "neoscope-plugin-sdk",
  "serde_json",
@@ -618,7 +618,7 @@ dependencies = [
 
 [[package]]
 name = "neoscope-plugin-qmlslot-demo"
-version = "1.2.7"
+version = "1.2.8"
 dependencies = [
  "neoscope-plugin-sdk",
  "serde_json",
@@ -626,7 +626,7 @@ dependencies = [
 
 [[package]]
 name = "neoscope-plugin-sdk"
-version = "1.2.7"
+version = "1.2.8"
 dependencies = [
  "serde",
  "serde_json",
@@ -634,7 +634,7 @@ dependencies = [
 
 [[package]]
 name = "neoscope-plugin-settings"
-version = "1.2.7"
+version = "1.2.8"
 dependencies = [
  "neoscope-plugin-sdk",
  "serde_json",
@@ -642,7 +642,7 @@ dependencies = [
 
 [[package]]
 name = "neoscope-plugin-ssh"
-version = "1.2.7"
+version = "1.2.8"
 dependencies = [
  "neoscope-plugin-sdk",
  "serde_json",
@@ -650,7 +650,7 @@ dependencies = [
 
 [[package]]
 name = "neoscope-plugin-sysd"
-version = "1.2.7"
+version = "1.2.8"
 dependencies = [
  "neoscope-plugin-sdk",
  "serde_json",
@@ -658,7 +658,7 @@ dependencies = [
 
 [[package]]
 name = "neoscope-plugin-theme"
-version = "1.2.7"
+version = "1.2.8"
 dependencies = [
  "neoscope-palette",
  "neoscope-plugin-sdk",
@@ -667,7 +667,7 @@ dependencies = [
 
 [[package]]
 name = "neoscope-plugin-tmux"
-version = "1.2.7"
+version = "1.2.8"
 dependencies = [
  "neoscope-plugin-sdk",
  "serde_json",
@@ -675,7 +675,7 @@ dependencies = [
 
 [[package]]
 name = "neoscope-plugin-window"
-version = "1.2.7"
+version = "1.2.8"
 dependencies = [
  "neoscope-plugin-sdk",
  "serde_json",
@@ -683,7 +683,7 @@ dependencies = [
 
 [[package]]
 name = "neoscope-plugin-youtube"
-version = "1.2.7"
+version = "1.2.8"
 dependencies = [
  "neoscope-plugin-sdk",
  "serde_json",
@@ -691,7 +691,7 @@ dependencies = [
 
 [[package]]
 name = "neoscope-plugin-zoxide"
-version = "1.2.7"
+version = "1.2.8"
 dependencies = [
  "neoscope-plugin-sdk",
  "serde_json",

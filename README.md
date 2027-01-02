@@ -21,11 +21,11 @@ Neoscope ships as a prebuilt bundle (daemon + GUI + QML assets + plugins).
 If you already have the tarball (e.g. `neoscope-v1.2.2-linux-x86_64.tar.gz`):
 
 ```bash
-NEOSCOPE_TARBALL=/path/to/neoscope-v1.2.7-linux-x86_64.tar.gz bash ./install.sh
+NEOSCOPE_TARBALL=/path/to/neoscope-v1.2.8-linux-x86_64.tar.gz bash ./install.sh
 ```
 
 ```fish
-env NEOSCOPE_TARBALL=/path/to/neoscope-v1.2.7-linux-x86_64.tar.gz bash ./install.sh
+env NEOSCOPE_TARBALL=/path/to/neoscope-v1.2.8-linux-x86_64.tar.gz bash ./install.sh
 ```
 
 For clean-Nobara/Fedora tarball validation before release, see `scripts/tarball-verification.md` (includes `scripts/verify-tarball.sh`).
@@ -35,17 +35,17 @@ For clean-Nobara/Fedora tarball validation before release, see `scripts/tarball-
 When a prebuilt release asset is published:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/radvil/Neoscope/v1.2.7/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/radvil/Neoscope/v1.2.8/install.sh | bash
 ```
 
 ```fish
-curl -fsSL https://raw.githubusercontent.com/radvil/Neoscope/v1.2.7/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/radvil/Neoscope/v1.2.8/install.sh | bash
 ```
 
 You can also point to a specific tarball URL:
 
 ```bash
-NEOSCOPE_TARBALL_URL="https://github.com/radvil/Neoscope/releases/download/v1.2.7/neoscope-v1.2.7-linux-x86_64.tar.gz" \
+NEOSCOPE_TARBALL_URL="https://github.com/radvil/Neoscope/releases/download/v1.2.8/neoscope-v1.2.8-linux-x86_64.tar.gz" \
   bash ./install.sh
 ```
 
@@ -66,7 +66,7 @@ sudo pacman -S qt6-base qt6-declarative base-devel
 Build/install from source via installer:
 
 ```bash
-NEOSCOPE_MODE=source curl -fsSL https://raw.githubusercontent.com/radvil/Neoscope/v1.2.7/install.sh | bash
+NEOSCOPE_MODE=source curl -fsSL https://raw.githubusercontent.com/radvil/Neoscope/v1.2.8/install.sh | bash
 ```
 
 Or manually:
