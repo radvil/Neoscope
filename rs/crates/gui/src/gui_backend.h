@@ -31,6 +31,7 @@ public:
     Q_INVOKABLE void setCursorHidden(bool hidden);
     Q_INVOKABLE QVariantMap currentPalette() const;
     Q_INVOKABLE QVariantMap uiSlotForResult(const QVariantMap &result, const QString &slot) const;
+    Q_INVOKABLE QVariantMap globalUiSlot(const QString &slot) const;
     Q_INVOKABLE QVariantList search(const QString &text) const;
     Q_INVOKABLE bool timingEnabled() const;
     Q_INVOKABLE void searchAsync(const QString &text, bool preserveSelection);

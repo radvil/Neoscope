@@ -15,6 +15,7 @@
 #include <chrono>
 #include <QTimer>
 #include <QThreadPool>
+#include <thread>
 
 extern "C" {
 char *neoscope_gui_palette_json();
@@ -42,10 +43,13 @@ char *neoscope_gui_search_stream(const char *query, void (*callback)(void *, con
 char *neoscope_gui_search_apps_only(const char *query);
 char *neoscope_gui_command_mode_json(const char *query);
 char *neoscope_gui_activate(const char *plugin, const char *payload_json, bool secondary);
-bool neoscope_gui_launch(const char *exec, bool terminal, const char *window_id, bool secondary);
+char *neoscope_gui_launch(const char *exec, bool terminal, const char *window_id, bool secondary);
 bool neoscope_gui_action(const char *plugin, const char *action, const char *payload_json);
 char *neoscope_gui_keybinding_action(const char *plugin, const char *combo);
 char *neoscope_gui_ui_slot_json(const char *plugin, const char *slot);
+char *neoscope_gui_global_ui_slot_json(const char *slot);
+char *neoscope_gui_window_signature_json();
+bool neoscope_gui_wait_for_window_change(const char *baseline_json, int timeout_ms);
 void neoscope_gui_free_string(char *s);
 }
 
@@ -334,6 +338,40 @@ QVariantMap GuiBackend::uiSlotForResult(const QVariantMap &result, const QString
     const QByteArray pluginBytes = plugin.toUtf8();
     const QByteArray slotBytes = slotName.toUtf8();
     char *json = neoscope_gui_ui_slot_json(pluginBytes.constData(), slotBytes.constData());
+    QVariantMap out;
+    if (json != nullptr) {
+        const QByteArray bytes(json);
+        neoscope_gui_free_string(json);
+        const QJsonDocument doc = QJsonDocument::fromJson(bytes);
+        if (doc.isObject()) {
+            out = doc.object().toVariantMap();
+            if (out.value(QStringLiteral("source")).toString().trimmed().isEmpty()) {
+                out.clear();
+            }
+        }
+    }
+    m_uiSlotCache.insert(cacheKey, out);
+    return out;
+}
+
+QVariantMap GuiBackend::globalUiSlot(const QString &slot) const
+{
+    const QString slotName = slot.trimmed();
+    if (slotName.isEmpty()) {
+        return {};
+    }
+    const quint64 generation = neoscope_gui_config_generation();
+    if (generation != m_uiSlotGeneration) {
+        m_uiSlotCache.clear();
+        m_uiSlotGeneration = generation;
+    }
+    const QString cacheKey = QStringLiteral("__global__\n") + slotName;
+    const auto cached = m_uiSlotCache.constFind(cacheKey);
+    if (cached != m_uiSlotCache.constEnd()) {
+        return cached.value();
+    }
+    const QByteArray slotBytes = slotName.toUtf8();
+    char *json = neoscope_gui_global_ui_slot_json(slotBytes.constData());
     QVariantMap out;
     if (json != nullptr) {
         const QByteArray bytes(json);
@@ -686,12 +724,46 @@ static QByteArray canonicalRowPayloadJson(const QVariantMap &payload)
     return QJsonDocument(obj).toJson(QJsonDocument::Compact);
 }
 
+static QString launchCompletion(const QVariantMap &launch)
+{
+    return launch.value(QStringLiteral("completion")).toString().trimmed().toLower();
+}
+
+static int launchIntMs(const QVariantMap &launch, const QString &key, int fallback)
+{
+    bool ok = false;
+    const int value = launch.value(key).toInt(&ok);
+    return ok && value > 0 ? value : fallback;
+}
+
+static void waitForLaunchCompletion(const QVariantMap &launch, const QString &baseline,
+                                    bool focusedExisting)
+{
+    if (focusedExisting) {
+        return;
+    }
+    const QString completion = launchCompletion(launch);
+    if (completion == QStringLiteral("timed")) {
+        const int ms = launchIntMs(launch, QStringLiteral("durationMs"), 800);
+        std::this_thread::sleep_for(std::chrono::milliseconds(ms));
+    } else if (completion == QStringLiteral("window")) {
+        const int timeout = launchIntMs(launch, QStringLiteral("timeoutMs"), 5000);
+        const QByteArray baselineBytes = baseline.toUtf8();
+        neoscope_gui_wait_for_window_change(baselineBytes.constData(), timeout);
+    }
+}
+
 QVariantMap GuiBackend::launchBlocking(const QVariantMap &result, bool secondary, int rowIndex,
                                         const QString &confirmPlugin, int confirmRowIndex,
                                         const QByteArray &confirmOriginalPayloadJson,
                                         const QByteArray &confirmPayloadJson)
 {
     const QVariantMap payload = result.value(QStringLiteral("payload")).toMap();
+    const QVariantMap launch = result.value(QStringLiteral("launch")).toMap();
+    const bool waitForWindow = launchCompletion(launch) == QStringLiteral("window");
+    const QString baseline = waitForWindow
+        ? take_string(neoscope_gui_window_signature_json())
+        : QString();
 
     const QString exec = payload.value(QStringLiteral("exec")).toString();
     const bool terminal = payload.value(QStringLiteral("terminal")).toBool();
@@ -699,13 +771,20 @@ QVariantMap GuiBackend::launchBlocking(const QVariantMap &result, bool secondary
     if (!exec.trimmed().isEmpty()) {
         const QByteArray execBytes = exec.toUtf8();
         const QByteArray windowIdBytes = windowId.toUtf8();
-        const bool ok = neoscope_gui_launch(execBytes.constData(), terminal,
-                                            windowIdBytes.constData(), secondary);
-        if (ok) {
+        const QString launchJson = take_string(neoscope_gui_launch(
+            execBytes.constData(), terminal, windowIdBytes.constData(), secondary));
+        const QJsonDocument launchDoc = QJsonDocument::fromJson(launchJson.toUtf8());
+        const QJsonObject launchObj = launchDoc.isObject() ? launchDoc.object() : QJsonObject();
+        if (launchObj.value(QStringLiteral("ok")).toBool(false)) {
+            const bool focusedExisting =
+                launchObj.value(QStringLiteral("focused")).toBool(false);
+            waitForLaunchCompletion(launch, baseline, focusedExisting);
             return {{"ok", true}, {"_hide", true}};
         }
-        qWarning() << "neoscope-gui: launch failed for" << exec;
-        return {{"ok", false}, {"error", QStringLiteral("launch failed")}};
+        const QString err = launchObj.value(QStringLiteral("error"))
+                                .toString(QStringLiteral("launch failed"));
+        qWarning() << "neoscope-gui: launch failed for" << exec << err;
+        return {{"ok", false}, {"error", err}};
     }
 
     const QString plugin = result.value(QStringLiteral("plugin")).toString().trimmed();
@@ -766,6 +845,7 @@ QVariantMap GuiBackend::launchBlocking(const QVariantMap &result, bool secondary
             }
         }
 
+        waitForLaunchCompletion(launch, baseline, false);
         return {{"ok", true}, {"_hide", true}};
     }
 

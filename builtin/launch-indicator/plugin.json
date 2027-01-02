@@ -1,0 +1,12 @@
+{
+  "id": "launch-indicator",
+  "name": "Launch Indicator",
+  "version": "1.0.0",
+  "api": 4,
+  "enabled": true,
+  "description": "Default loading indicator shown inside the search field while launching. An extras or user plugin declaring uiSlots.launchIndicator replaces this visual.",
+  "icon": "view-refresh",
+  "uiSlots": {
+    "launchIndicator": "loading.qml"
+  }
+}

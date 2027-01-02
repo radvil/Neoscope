@@ -185,6 +185,50 @@ pub fn discover_plugins_from(
     found.into_values().collect()
 }
 
+/// Resolve candidates for a global UI slot (e.g. `launchIndicator`),
+/// ordered by replacement priority: User > Bundled/extras > Builtin.
+///
+/// Unlike per-id plugin discovery, different plugin ids compete here so an
+/// extras plugin can replace a builtin visual without sharing its id.
+pub fn global_ui_slot_candidates<'a>(
+    plugins: &'a [DiscoveredPlugin],
+    slot: &str,
+) -> Vec<(&'a DiscoveredPlugin, String)> {
+    let slot = slot.trim();
+    if slot.is_empty() {
+        return Vec::new();
+    }
+    fn priority(source: PluginSource) -> u8 {
+        match source {
+            PluginSource::User => 2,
+            PluginSource::Bundled => 1,
+            PluginSource::Builtin => 0,
+        }
+    }
+    let mut out: Vec<(&DiscoveredPlugin, String)> = Vec::new();
+    for p in plugins {
+        let rel = p
+            .manifest
+            .raw
+            .get("uiSlots")
+            .and_then(Value::as_object)
+            .and_then(|m| m.get(slot))
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .unwrap_or("");
+        if rel.is_empty() {
+            continue;
+        }
+        out.push((p, rel.to_string()));
+    }
+    out.sort_by(|(pa, _), (pb, _)| {
+        priority(pb.source)
+            .cmp(&priority(pa.source))
+            .then_with(|| pa.manifest.id.cmp(&pb.manifest.id))
+    });
+    out
+}
+
 /// Discover data-only theme pack entries from enabled plugin manifests.
 pub fn discover_theme_packs(cfg: &Config) -> Vec<ThemePackTheme> {
     discover_theme_packs_from(
@@ -781,6 +825,52 @@ mod discovery_tests {
             &cfg,
         );
         assert!(plugins.is_empty());
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn global_ui_slot_prefers_user_then_extras_then_builtin() {
+        let root = temp_root("slot");
+        let extras = root.join("extras");
+        let builtin = root.join("builtin");
+        let user = root.join("user");
+        let write_slot = |base: &std::path::Path, id: &str| {
+            let dir = base.join(id);
+            fs::create_dir_all(&dir).unwrap();
+            fs::write(
+                dir.join("plugin.json"),
+                serde_json::json!({
+                    "id": id,
+                    "name": id,
+                    "version": "1.0.0",
+                    "api": PLUGIN_API,
+                    "enabled": true,
+                    "uiSlots": {"launchIndicator": "loading.qml"},
+                })
+                .to_string(),
+            )
+            .unwrap();
+            fs::write(dir.join("loading.qml"), "import QtQuick\nItem {}\n").unwrap();
+        };
+        write_slot(&builtin, "builtin-loader");
+        let cfg = Config::default();
+        let plugins = discover_plugins_from(&extras, &builtin, &user, &cfg);
+        let cands = global_ui_slot_candidates(&plugins, "launchIndicator");
+        assert_eq!(cands.len(), 1);
+        assert_eq!(cands[0].0.manifest.id, "builtin-loader");
+
+        write_slot(&extras, "custom-loader");
+        let plugins = discover_plugins_from(&extras, &builtin, &user, &cfg);
+        let cands = global_ui_slot_candidates(&plugins, "launchIndicator");
+        assert_eq!(cands[0].0.manifest.id, "custom-loader");
+        assert_eq!(cands[0].0.source, PluginSource::Bundled);
+
+        write_slot(&user, "user-loader");
+        let plugins = discover_plugins_from(&extras, &builtin, &user, &cfg);
+        let cands = global_ui_slot_candidates(&plugins, "launchIndicator");
+        assert_eq!(cands[0].0.manifest.id, "user-loader");
+        assert_eq!(cands[0].0.source, PluginSource::User);
+
         let _ = fs::remove_dir_all(&root);
     }
 

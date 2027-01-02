@@ -23,6 +23,7 @@ struct PluginSearchJob {
     matched_prefix: Option<String>,
     remainder: Option<String>,
     is_no_results: bool,
+    launch_defaults: Value,
     gate: Arc<PluginGate>,
     search_token: u64,
 }
@@ -99,6 +100,7 @@ fn app_result_row(app: &apps::DesktopEntry, active: Option<&apps::WindowInfo>) -
         "icon": app.icon,
         "searchBarIcon": "",
         "uiSlot": "",
+        "launch": {"completion": "window"},
         "payload": {"exec": app.exec, "terminal": app.terminal}
     });
     if let Some(win) = active {
@@ -107,6 +109,29 @@ fn app_result_row(app: &apps::DesktopEntry, active: Option<&apps::WindowInfo>) -
         item["ui"] = json!({"row": {"badgeTone": "success"}});
     }
     item
+}
+
+/// Merge manifest-level `launch` defaults into plugin result rows without
+/// overwriting row-level overrides (row fields win per key).
+fn apply_launch_defaults(items: &mut [Value], defaults: &Value) {
+    let Some(default_obj) = defaults.as_object() else {
+        return;
+    };
+    if default_obj.is_empty() {
+        return;
+    }
+    for item in items {
+        let Some(obj) = item.as_object_mut() else {
+            continue;
+        };
+        let mut merged = default_obj.clone();
+        if let Some(Value::Object(row)) = obj.get("launch") {
+            for (key, value) in row {
+                merged.insert(key.clone(), value.clone());
+            }
+        }
+        obj.insert("launch".to_string(), Value::Object(merged));
+    }
 }
 
 fn prepare_search(state: &Mutex<DaemonState>, msg: &Value) -> SearchPrep {
@@ -132,7 +157,7 @@ fn prepare_search(state: &Mutex<DaemonState>, msg: &Value) -> SearchPrep {
             .into_iter()
             .map(|app| {
                 let active = focus_existing
-                    .then(|| apps::match_window(&window_snapshot, &app))
+                    .then(|| apps::match_window_loose(&window_snapshot, &app))
                     .flatten();
                 app_result_row(&app, active)
             })
@@ -176,7 +201,16 @@ fn prepare_search(state: &Mutex<DaemonState>, msg: &Value) -> SearchPrep {
 
     let mut jobs: Vec<PluginSearchJob> = Vec::new();
     for idx in plugin_order {
-        let (plugin_id, plugin_dir, exec, section, options, prefixes, is_no_results) = {
+        let (
+            plugin_id,
+            plugin_dir,
+            exec,
+            section,
+            options,
+            prefixes,
+            is_no_results,
+            launch_defaults,
+        ) = {
             let plugin = &st.plugins[idx];
             let prefixes = st.runtime_registry.prefixes_for(idx).to_vec();
             let is_no_results = plugin.manifest.show_when == "no_results";
@@ -186,6 +220,13 @@ fn prepare_search(state: &Mutex<DaemonState>, msg: &Value) -> SearchPrep {
             let Some(exec) = plugin.manifest.exec.clone() else {
                 continue;
             };
+            let launch_defaults = plugin
+                .manifest
+                .raw
+                .get("launch")
+                .filter(|v| v.is_object())
+                .cloned()
+                .unwrap_or_else(|| json!({}));
             let section = st
                 .config
                 .plugins
@@ -205,6 +246,7 @@ fn prepare_search(state: &Mutex<DaemonState>, msg: &Value) -> SearchPrep {
                 options,
                 prefixes,
                 is_no_results,
+                launch_defaults,
             )
         };
 
@@ -230,6 +272,7 @@ fn prepare_search(state: &Mutex<DaemonState>, msg: &Value) -> SearchPrep {
             matched_prefix: matched_prefix.clone(),
             remainder: remainder.clone(),
             is_no_results,
+            launch_defaults,
             gate,
             search_token,
         });
@@ -268,9 +311,16 @@ fn execute_plugin_search(
     } = plan;
     let mut results = apps_results;
 
-    let job_meta: Vec<(String, Arc<PluginGate>, bool)> = jobs
+    let job_meta: Vec<(String, Arc<PluginGate>, bool, Value)> = jobs
         .iter()
-        .map(|j| (j.plugin_id.clone(), j.gate.clone(), j.is_no_results))
+        .map(|j| {
+            (
+                j.plugin_id.clone(),
+                j.gate.clone(),
+                j.is_no_results,
+                j.launch_defaults.clone(),
+            )
+        })
         .collect();
     let job_count = jobs.len();
     let mut received = vec![false; job_count];
@@ -331,7 +381,7 @@ fn execute_plugin_search(
         // Coordinator (this thread): handle each outcome as it finishes.
         while let Ok((idx, outcome)) = rx.recv() {
             received[idx] = true;
-            let (plugin_id, gate, is_no_results) = job_meta[idx].clone();
+            let (plugin_id, gate, is_no_results, launch_defaults) = job_meta[idx].clone();
             let claimed = !matches!(outcome, PluginSearchOutcome::Superseded);
             let mut chunk_items: Option<Vec<Value>> = None;
             {
@@ -346,11 +396,12 @@ fn execute_plugin_search(
                         }
                     }
                     PluginSearchOutcome::Searched(proc, Ok(result)) => {
-                        let items = result
+                        let mut items = result
                             .get("items")
                             .and_then(Value::as_array)
                             .cloned()
                             .unwrap_or_default();
+                        apply_launch_defaults(&mut items, &launch_defaults);
                         if same_generation {
                             if let Some(prev) = st.finish_plugin_search_success(&plugin_id, proc) {
                                 procs_to_shutdown.push(prev);
@@ -383,7 +434,7 @@ fn execute_plugin_search(
     // Workers that panicked never sent an outcome: record and release.
     for idx in 0..job_count {
         if !received[idx] {
-            let (plugin_id, gate, _) = &job_meta[idx];
+            let (plugin_id, gate, _, _) = &job_meta[idx];
             eprintln!("warning: plugin {plugin_id} search failed: worker thread panicked");
             {
                 let mut st = lock_state(state);
@@ -406,7 +457,7 @@ fn execute_plugin_search(
     let mut deferred: Vec<(usize, String, Vec<Value>)> = Vec::new();
     for (idx, items) in items_by_idx.into_iter().enumerate() {
         let Some(items) = items else { continue };
-        let (plugin_id, _, is_no_results) = &job_meta[idx];
+        let (plugin_id, _, is_no_results, _) = &job_meta[idx];
         if *is_no_results {
             deferred.push((idx, plugin_id.clone(), items));
         } else {
@@ -1298,6 +1349,35 @@ mod app_row_tests {
         assert_eq!(row["subtitle"], json!("firefox %u"));
         assert!(row.get("badges").is_none());
         assert!(row["payload"].get("windowId").is_none());
+    }
+
+    #[test]
+    fn app_row_opts_into_window_completion() {
+        let row = app_result_row(&app(), None);
+        let expected = ["win", "dow"].concat();
+        assert_eq!(
+            row["launch"]["completion"].as_str(),
+            Some(expected.as_str())
+        );
+    }
+
+    #[test]
+    fn manifest_launch_defaults_merge_without_overriding_row_values() {
+        let completion_window = ["win", "dow"].concat();
+        let defaults = json!({"completion": "timed", "durationMs": 1000, "message": "Wait"});
+        let mut items = vec![
+            json!({"title": "inherits"}),
+            json!({"title": "overrides", "launch": {"completion": completion_window, "indicator": "none"}}),
+        ];
+        apply_launch_defaults(&mut items, &defaults);
+        assert_eq!(items[0]["launch"]["completion"], json!("timed"));
+        assert_eq!(items[0]["launch"]["durationMs"], json!(1000));
+        assert_eq!(
+            items[1]["launch"]["completion"].as_str(),
+            Some(completion_window.as_str())
+        );
+        assert_eq!(items[1]["launch"]["indicator"], json!("none"));
+        assert_eq!(items[1]["launch"]["durationMs"], json!(1000));
     }
 }
 

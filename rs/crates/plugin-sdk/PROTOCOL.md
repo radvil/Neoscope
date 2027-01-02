@@ -107,6 +107,86 @@ Core computes a single effective `options` object for every plugin before
 Plugins should read `params.options` for runtime behavior. `params.config` is
 still sent alongside `params.options` for backward compatibility.
 
+## Launch Feedback Metadata
+
+Plugins can control how the GUI behaves while an activation is in flight by
+declaring an optional `launch` object. Manifest-level `launch` values are
+defaults; each result row may override them with its own `launch` object
+(merged per key, row fields win). Missing fields use core defaults.
+
+```json
+"launch": {
+  "completion": "none",
+  "timeoutMs": 5000,
+  "durationMs": 800,
+  "indicator": "default",
+  "message": "Please wait…"
+}
+```
+
+- `completion` (`"none"` | `"window"` | `"timed"`, default `"none"`): `"none"`
+  hides immediately after activation; `"window"` keeps the overlay and search
+  field locked until KWin reports a changed window snapshot (or `timeoutMs`);
+  `"timed"` waits `durationMs` before hiding.
+- `timeoutMs` (number, default `5000`): maximum wait for `completion: "window"`.
+- `durationMs` (number, default `800`): wait for `completion: "timed"`.
+- `indicator` (`"default"` | `"none"`, default `"default"`): `"none"` keeps the
+  field locked while waiting without showing the loading visual.
+- `message` (string, default `"Please wait…"`): busy placeholder override.
+- `icon` (string, optional): override the busy icon for this row; omitted keeps
+  the default reload spinner icon.
+- `spinLeadingIcon` (boolean, default `true`): set `false` to keep the busy
+  icon static.
+- `animateBorder` (boolean, default `true`): set `false` to keep the normal
+  static search-field border instead of the loader's border animation.
+
+Manifest example:
+
+```json
+{
+  "id": "my-plugin",
+  "launch": {
+    "completion": "timed",
+    "durationMs": 1000,
+    "message": "Opening…"
+  }
+}
+```
+
+Per-row override example:
+
+```json
+{
+  "title": "Open settings page",
+  "launch": {"completion": "window", "indicator": "none"},
+  "payload": {"id": "kcm_style"}
+}
+```
+
+While a launch is waiting, the search field is read-only and ignores typing,
+navigation, and injected queries. Escape still hides/cancels the visual. The
+field unlocks on error, timeout, or overlay close.
+
+## Global UI Slots
+
+Manifests may declare display-only QML components in `uiSlots`. Per-result
+slots (`detail`, `searchbar`, `row`) resolve from the result's plugin. The
+global `launchIndicator` slot is resolved across all enabled plugins with
+precedence **User > Extras (`extras/`) > Builtin**. Any extras or user plugin
+can replace the builtin launch indicator by declaring:
+
+```json
+"uiSlots": {
+  "launchIndicator": "my-loading.qml"
+}
+```
+
+The launch indicator component receives `running`, `message`, `themePal`,
+`uiScale`, `searchBarIcon`, `targetName`, and `targetIcon`, and exposes
+`placeholder`, `spinLeadingIcon`, `iconSource`, and `borderColor` properties
+that the search field applies while busy. The default message is
+`Opening <target-name>...` when no `launch.message` override is provided.
+
 ## Plugin Prefix Standard
 
 Plugin manifests declare command prefixes via `commandPrefixes` in `plugin.json`.

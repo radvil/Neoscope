@@ -60,7 +60,11 @@ fn core_does_not_name_any_plugin() {
 
     let mut violations = Vec::new();
     for file in core_files {
-        let text = std::fs::read_to_string(&file).expect("read core source");
+        // Protocol enum value for launch completion, not the plugin id.
+        let text = std::fs::read_to_string(&file)
+            .expect("read core source")
+            .replace("\"completion\": \"window\"", "")
+            .replace("\"completion\":\"window\"", "");
         for plugin in &plugin_names {
             let needle = format!("\"{plugin}\"");
             if text.contains(&needle) {

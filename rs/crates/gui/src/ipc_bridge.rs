@@ -1,6 +1,7 @@
+use std::collections::BTreeSet;
 use std::ffi::{c_char, CStr, CString};
 use std::sync::{Mutex, OnceLock};
-use std::time::SystemTime;
+use std::time::{Duration, Instant, SystemTime};
 
 use neoscope_core::config::{load_user_map, save_user_map, Config};
 use neoscope_core::ipc;
@@ -604,14 +605,14 @@ pub extern "C" fn neoscope_gui_launch(
     terminal: bool,
     window_id: *const c_char,
     secondary: bool,
-) -> bool {
+) -> *mut c_char {
     let exec = unsafe {
         if exec.is_null() {
-            return false;
+            return cstring(json!({"ok": false, "error": "missing exec"}).to_string());
         }
         match CStr::from_ptr(exec).to_str() {
             Ok(s) => s,
-            Err(_) => return false,
+            Err(_) => return cstring(json!({"ok": false, "error": "invalid exec utf-8"}).to_string()),
         }
     };
     let window_id = unsafe {
@@ -621,8 +622,56 @@ pub extern "C" fn neoscope_gui_launch(
             CStr::from_ptr(window_id).to_str().unwrap_or("").to_string()
         }
     };
-    let resp = ipc::send_request(&neoscope_core::paths::socket_path(), &json!({"cmd":"launch","exec": exec, "terminal": terminal, "windowId": window_id, "secondary": secondary}));
-    matches!(resp, Ok(v) if v.get("ok").and_then(|x| x.as_bool()) == Some(true))
+    let resp = ipc::send_request(
+        &neoscope_core::paths::socket_path(),
+        &json!({"cmd":"launch","exec": exec, "terminal": terminal, "windowId": window_id, "secondary": secondary}),
+    )
+    .unwrap_or_else(|e| json!({"ok": false, "error": e}));
+    cstring(resp.to_string())
+}
+
+fn window_signatures() -> Vec<String> {
+    let mut sigs = neoscope_core::apps::window_wait_signatures();
+    sigs.sort();
+    sigs
+}
+
+#[no_mangle]
+pub extern "C" fn neoscope_gui_window_signature_json() -> *mut c_char {
+    cstring(json!(window_signatures()).to_string())
+}
+
+#[no_mangle]
+pub extern "C" fn neoscope_gui_wait_for_window_change(
+    baseline_json: *const c_char,
+    timeout_ms: i32,
+) -> bool {
+    let baseline: BTreeSet<String> = unsafe {
+        if baseline_json.is_null() {
+            BTreeSet::new()
+        } else {
+            CStr::from_ptr(baseline_json)
+                .to_str()
+                .ok()
+                .and_then(|s| serde_json::from_str::<Vec<String>>(s).ok())
+                .map(|v| v.into_iter().collect())
+                .unwrap_or_default()
+        }
+    };
+    let timeout = Duration::from_millis(timeout_ms.clamp(0, 60_000) as u64);
+    let start = Instant::now();
+    loop {
+        let current: BTreeSet<String> = window_signatures().into_iter().collect();
+        if current != baseline {
+            return true;
+        }
+        let elapsed = start.elapsed();
+        if elapsed >= timeout {
+            return false;
+        }
+        let remaining = timeout.saturating_sub(elapsed);
+        std::thread::sleep(remaining.min(Duration::from_millis(200)));
+    }
 }
 
 #[no_mangle]
@@ -761,6 +810,43 @@ pub extern "C" fn neoscope_gui_ui_slot_json(
         })
         .to_string(),
     )
+}
+
+#[no_mangle]
+pub extern "C" fn neoscope_gui_global_ui_slot_json(slot: *const c_char) -> *mut c_char {
+    let slot = unsafe {
+        if slot.is_null() {
+            ""
+        } else {
+            CStr::from_ptr(slot).to_str().unwrap_or("").trim()
+        }
+    };
+    if slot.is_empty() {
+        return cstring("{}".to_string());
+    }
+    let mut st = match state().lock() {
+        Ok(s) => s,
+        Err(_) => return cstring("{}".to_string()),
+    };
+    st.refresh_config_if_changed();
+    let candidates = neoscope_core::plugins::global_ui_slot_candidates(&st.plugins, slot);
+    for (plugin, rel) in candidates {
+        let path = plugin.dir.join(rel);
+        let path = std::fs::canonicalize(&path).unwrap_or(path);
+        if !path.is_file() {
+            continue;
+        }
+        let source = format!("file://{}", path.to_string_lossy());
+        return cstring(
+            json!({
+                "plugin": plugin.manifest.id,
+                "slot": slot,
+                "source": source,
+            })
+            .to_string(),
+        );
+    }
+    cstring("{}".to_string())
 }
 
 #[no_mangle]

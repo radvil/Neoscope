@@ -147,6 +147,7 @@ fn search(query: &str, entries: &[SettingEntry], limit: usize) -> Vec<Value> {
                 "icon": entry.icon,
                 "searchBarIcon": "preferences-system",
                 "uiSlot": "",
+                "launch": {"completion": "window"},
                 "payload": {
                     "module": entry.module,
                     "argv": entry.argv,
@@ -474,6 +475,7 @@ mod tests {
         assert_eq!(items.len(), 1);
         assert_eq!(items[0]["title"], "Window Rules");
         assert_eq!(items[0]["kind"], "setting");
+        assert_eq!(items[0]["launch"]["completion"], "window");
         assert_eq!(items[0]["payload"]["module"], "kcm_kwinrules");
     }
 

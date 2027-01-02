@@ -713,6 +713,26 @@ pub fn match_window<'a>(windows: &'a [WindowInfo], app: &DesktopEntry) -> Option
     best.map(|(_, win)| win)
 }
 
+/// Prefer an exact app/exec/id match, then fall back to a window title that
+/// contains the app name. This covers launcher apps whose window class is a
+/// wrapper (e.g. a game/launcher) while the window title still names the app.
+pub fn match_window_loose<'a>(
+    windows: &'a [WindowInfo],
+    app: &DesktopEntry,
+) -> Option<&'a WindowInfo> {
+    if let Some(win) = match_window(windows, app) {
+        return Some(win);
+    }
+    let name_key = app_window_keys(app).0;
+    if name_key.is_empty() {
+        return None;
+    }
+    windows.iter().find(|win| {
+        let title_key = window_key(&win.title);
+        !title_key.is_empty() && title_key.contains(&name_key)
+    })
+}
+
 /// Raw WindowsRunner match entries (one busctl call). Empty when KWin
 /// is unreachable. Shared by [`window_snapshot`] and desktop counting
 /// so a panel-open prefetch costs a single subprocess.
@@ -756,6 +776,68 @@ pub fn runner_entries() -> Vec<Value> {
 /// returns an empty list elsewhere or when KWin is unreachable).
 pub fn window_snapshot() -> Vec<WindowInfo> {
     parse_window_entries(&runner_entries())
+}
+
+/// Signatures used for launch completion. Unlike [`window_snapshot`], this
+/// retains entries with partial/empty title or app metadata (WindowsRunner
+/// can report those), so a newly spawned window is still detected instead
+/// of silently disappearing from the snapshot.
+pub fn window_wait_signatures() -> Vec<String> {
+    let mut signatures = window_wait_signatures_from_entries(&runner_entries());
+    signatures.sort();
+    signatures
+}
+
+pub(crate) fn window_wait_signatures_from_entries(entries: &[Value]) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    let mut index: HashMap<String, usize> = HashMap::new();
+    let mut scores: Vec<f64> = Vec::new();
+    for entry in entries {
+        let Some(arr) = entry.as_array() else {
+            continue;
+        };
+        let id = arr
+            .first()
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .trim()
+            .to_string();
+        if id.is_empty() || id.starts_with("8_") {
+            continue;
+        }
+        let title = arr
+            .get(1)
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .trim()
+            .to_string();
+        let app = arr
+            .get(2)
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .trim()
+            .to_string();
+        let app_l = app.to_lowercase();
+        if app_l == "neoscope"
+            || app_l == "neoscope-gui"
+            || title.to_lowercase().contains("neoscope-gui")
+        {
+            continue;
+        }
+        let score = arr.get(4).and_then(Value::as_f64).unwrap_or(0.0);
+        let signature = format!("{id}\u{1f}{title}\u{1f}{app}");
+        if let Some(&pos) = index.get(&id) {
+            if score > scores[pos] {
+                out[pos] = signature;
+                scores[pos] = score;
+            }
+            continue;
+        }
+        index.insert(id.clone(), out.len());
+        out.push(signature);
+        scores.push(score);
+    }
+    out
 }
 
 /// Parse WindowsRunner match entries into deduplicated [`WindowInfo`] values.
@@ -805,7 +887,7 @@ pub(crate) fn parse_window_entries(entries: &[Value]) -> Vec<WindowInfo> {
                 }
             }
         }
-        if title.is_empty() || app.is_empty() {
+        if title.is_empty() && app.is_empty() {
             continue;
         }
         let subtext = arr
@@ -913,9 +995,17 @@ mod window_tests {
             entry("0_plain", "Orphan Window", "", 0.5),
         ];
         let windows = parse_window_entries(&entries);
-        assert_eq!(windows.len(), 1);
+        assert_eq!(windows.len(), 2);
         assert_eq!(windows[0].app, "Brave Origin");
         assert_eq!(windows[0].title, "YouTube");
+        // Windows without a resolvable app class are retained; matching can
+        // still use their title, and the launch wait uses raw signatures.
+        let plain = windows
+            .iter()
+            .find(|w| w.id == "0_plain")
+            .expect("plain window kept");
+        assert!(plain.app.is_empty());
+        assert_eq!(plain.title, "Orphan Window");
     }
 
     #[test]
@@ -987,5 +1077,48 @@ mod window_tests {
             match_window(&windows, &alacritty).map(|w| w.id.as_str()),
             Some("low")
         );
+    }
+
+    #[test]
+    fn match_window_loose_falls_back_to_title_when_class_differs() {
+        let windows = vec![WindowInfo {
+            id: "launcher".into(),
+            title: "Add water - Water".into(),
+            app: "steam".into(),
+        }];
+        let water = app("Add water", &["addwater"]);
+        assert_eq!(match_window(&windows, &water), None);
+        assert_eq!(
+            match_window_loose(&windows, &water).map(|w| w.id.as_str()),
+            Some("launcher")
+        );
+    }
+
+    #[test]
+    fn parser_keeps_windows_with_partial_metadata() {
+        let entries = vec![
+            entry("0_partial", "Add water", "", 0.5),
+            entry("0_titleless", "", "Alacritty", 0.5),
+        ];
+        let windows = parse_window_entries(&entries);
+        assert_eq!(windows.len(), 2);
+        assert!(windows
+            .iter()
+            .any(|w| w.id == "0_partial" && w.title == "Add water"));
+        assert!(windows
+            .iter()
+            .any(|w| w.id == "0_titleless" && w.app == "Alacritty"));
+    }
+
+    #[test]
+    fn wait_signatures_include_partial_metadata_windows() {
+        let entries = vec![
+            entry("0_partial", "Add water", "", 0.5),
+            entry("0_full", "Alacritty", "Alacritty", 0.5),
+            entry("8_desktop", "Desktop", "user-desktop", 1.0),
+        ];
+        let signatures = window_wait_signatures_from_entries(&entries);
+        assert_eq!(signatures.len(), 2);
+        assert!(signatures.iter().any(|s| s.contains("0_partial")));
     }
 }

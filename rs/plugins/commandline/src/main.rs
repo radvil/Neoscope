@@ -512,6 +512,17 @@ fn search(
             },
             "actions": []
         });
+        if def.id == "toggle-dark-mode" {
+            item["launch"] = json!({
+                "completion": "timed",
+                "durationMs": 800,
+                "indicator": "default",
+                "message": "Toggling Dark Mode...",
+                "icon": def.icon,
+                "spinLeadingIcon": false,
+                "animateBorder": false
+            });
+        }
         let badge = def
             .badge
             .clone()
@@ -665,6 +676,18 @@ mod tests {
             .filter_map(|item| item.get("payload")?.get("id")?.as_str())
             .collect();
         assert_eq!(dark_ids, vec!["toggle-dark-mode"]);
+        assert_eq!(
+            dark_items[0]["launch"],
+            json!({
+                "completion": "timed",
+                "durationMs": 800,
+                "indicator": "default",
+                "message": "Toggling Dark Mode...",
+                "icon": "weather-clear-night",
+                "spinLeadingIcon": false,
+                "animateBorder": false
+            })
+        );
     }
 
     #[test]

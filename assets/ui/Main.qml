@@ -122,6 +122,12 @@ Window {
     property int resultsSourceGeneration: -1
     property int pendingLaunchRow: -1
     property int pendingLaunchGeneration: -1
+    property string pendingLaunchIndicator: "default"
+    property string pendingLaunchMessage: "Please wait…"
+    property string pendingLaunchTargetName: ""
+    property string pendingLaunchTargetIcon: ""
+    property bool pendingLaunchSpin: true
+    property bool pendingLaunchAnimateBorder: true
     property int pendingActionRow: -1
     property int pendingActionGeneration: -1
     // Debug timing logs (NEO_SCOPE_DEBUG_TIMING env, off by default).
@@ -155,6 +161,13 @@ Window {
     // loaded it overlays the pill; on error/absent the declarative
     // ui.searchBar decoration below remains the fallback.
     readonly property var searchbarSlot: selectedResult ? backend.uiSlotForResult(selectedResult, "searchbar") : ({})
+
+    // Global launch indicator slot (User > Extras > Builtin), refreshed on
+    // config/theme generation changes; empty falls back to LoadingSpinner.
+    readonly property var launchIndicatorSlot: {
+        root.detailGeneration
+        return backend.globalUiSlot("launchIndicator")
+    }
 
     // Push read-only context into the loaded detail-slot component.
     readonly property var syncDetailItem: () => {
@@ -289,10 +302,34 @@ Window {
             root.searchPositionDirty = false
         }
         backend.clearColorschemePreview()
+        const row = root.results[rowIndex]
+        const launch = (row && row.launch && typeof row.launch === "object") ? row.launch : ({})
+        const targetName = (row && row.title) ? String(row.title) : ""
+        const targetIcon = launch.icon ? String(launch.icon) : ""
+        root.pendingLaunchIndicator = launch.indicator ? String(launch.indicator) : "default"
+        root.pendingLaunchTargetName = targetName
+        root.pendingLaunchTargetIcon = targetIcon
+        root.pendingLaunchSpin = launch.spinLeadingIcon !== false
+        root.pendingLaunchAnimateBorder = launch.animateBorder !== false
+        root.pendingLaunchMessage = launch.message
+            ? String(launch.message)
+            : (targetName !== "" ? "Opening " + targetName + "..." : "Please wait…")
         root.launchInFlight = true
         root.pendingLaunchRow = rowIndex
         root.pendingLaunchGeneration = root.resultsGeneration
-        backend.launchResultAsync(root.results[rowIndex], secondary, rowIndex)
+        backend.launchResultAsync(row, secondary, rowIndex)
+    }
+
+    function cancelLaunchVisual() {
+        root.launchInFlight = false
+        root.pendingLaunchRow = -1
+        root.pendingLaunchGeneration = -1
+        root.pendingLaunchIndicator = "default"
+        root.pendingLaunchMessage = "Please wait…"
+        root.pendingLaunchTargetName = ""
+        root.pendingLaunchTargetIcon = ""
+        root.pendingLaunchSpin = true
+        root.pendingLaunchAnimateBorder = true
     }
 
     function handleLaunchStatus(res, rowIndex) {
@@ -377,6 +414,8 @@ Window {
     // remembered Enter. searchPending stays set until the final results
     // land (apps-stage arrivals don't clear it).
     function requestResults(text, preserveSelection) {
+        if (root.launchInFlight)
+            return
         backend.clearColorschemePreview()
         root.pendingSubmit = false
         root.pendingSecondary = false
@@ -393,7 +432,7 @@ Window {
     }
 
     function handleSearchTextEditedImpl(text) {
-        if (root.suppressTextEdit)
+        if (root.suppressTextEdit || root.launchInFlight)
             return
         if (root.commandMode) {
             // trimStart() is unavailable in some Qt QML JS engines; use regex.
@@ -523,6 +562,17 @@ Window {
 
     function handleKey(event) {
         const ctrl = (event.modifiers & Qt.ControlModifier) !== 0
+        if (root.launchInFlight) {
+            if (event.key === Qt.Key_Escape || (ctrl && event.key === Qt.Key_BracketLeft)) {
+                hideDebounce.stop()
+                root.visible = false
+                root.cancelLaunchVisual()
+                root.resetToEmpty()
+                backend.notifyHidden()
+            }
+            event.accepted = true
+            return
+        }
         // Position toggle first (configurable combos, default Ctrl+K/Ctrl+J):
         // must win over plugin keybindings, whose lookup runs below.
         const combo0 = root.keyCombo(event.modifiers, event.key)
@@ -630,6 +680,8 @@ Window {
             }
         }
         function onQueryInjected(text, submit) {
+            if (root.launchInFlight)
+                return
             root.exitCommandMode()
             root.suppressTextEdit = true
             searchPanel.text = text
@@ -650,6 +702,8 @@ Window {
         // Non-preserve: existing syncResults semantics (selection reset).
         // Preserve: clamped selection kept (post-action refresh).
         function onSearchResultsReady(nextResults, preserveSelection, appsStage) {
+            if (root.launchInFlight)
+                return
             const startedMs = root.timingEnabled ? Date.now() : 0
             if (appsStage) {
                 // Progressive apps stage (T4): runs per keystroke while the
@@ -710,6 +764,8 @@ Window {
         // like the apps stage (T4). searchPending/pendingSubmit are
         // untouched here — only the final results clear/fire them (T2).
         function onSearchChunkReady(chunkResults, pluginId, preserveSelection) {
+            if (root.launchInFlight)
+                return
             if (chunkResults.length === 0)
                 return
             if (pluginId === "") {
@@ -750,6 +806,12 @@ Window {
             root.launchInFlight = false
             root.pendingLaunchRow = -1
             root.pendingLaunchGeneration = -1
+            root.pendingLaunchIndicator = "default"
+            root.pendingLaunchMessage = "Please wait…"
+            root.pendingLaunchTargetName = ""
+            root.pendingLaunchTargetIcon = ""
+            root.pendingLaunchSpin = true
+            root.pendingLaunchAnimateBorder = true
             if (annotate)
                 root.handleLaunchStatus(res, rowIndex)
         }
@@ -782,7 +844,7 @@ Window {
         interval: 40
         repeat: false
         onTriggered: {
-            if (!root.active && root.visible) {
+            if (!root.active && root.visible && !root.launchInFlight) {
                 root.visible = false
                 root.resetToEmpty()
                 backend.notifyHidden()
@@ -791,7 +853,7 @@ Window {
     }
 
     onActiveChanged: {
-        if (!active && visible) {
+        if (!active && visible && !root.launchInFlight) {
             hideDebounce.restart()
         } else if (active) {
             hideDebounce.stop()
@@ -832,6 +894,15 @@ Window {
             decorationWidth: root.searchBarDecoration.borderWidth || 0
             decorationSuppressed: searchbarLoader.status === Loader.Ready
             animateDecor: root.animateSearch
+            busy: root.launchInFlight && root.pendingLaunchIndicator !== "none"
+            locked: root.launchInFlight
+            busyMessage: root.pendingLaunchMessage
+            targetName: root.pendingLaunchTargetName
+            targetIcon: root.pendingLaunchTargetIcon
+            spinIcon: root.pendingLaunchSpin
+            animateBorder: root.pendingLaunchAnimateBorder
+            indicatorSlot: root.launchIndicatorSlot
+            indicatorGeneration: root.detailGeneration
 
             onTextEdited: (text) => root.handleSearchTextEdited(text)
             onClearRequested: {
